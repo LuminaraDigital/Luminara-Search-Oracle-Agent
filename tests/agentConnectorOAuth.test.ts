@@ -124,12 +124,16 @@ describe('agent connector discovery', () => {
     const prod = { ...env, ENVIRONMENT: 'production' } as Env;
     const resource = await call(prod, '/.well-known/oauth-protected-resource/api/mcp');
     expect(resource.status).toBe(200);
-    expect(await resource.json()).toMatchObject({
+    const resourceBody = (await resource.json()) as { scopes_supported: string[] };
+    expect(resourceBody).toMatchObject({
       resource: 'https://luminarasuite.com/api/mcp',
       authorization_servers: ['https://luminarasuite.com'],
     });
     const server = await call(prod, '/.well-known/oauth-authorization-server');
-    expect(await server.json()).toMatchObject({
+    const serverBody = (await server.json()) as { scopes_supported: string[] };
+    expect(resourceBody.scopes_supported).toEqual(['mcp:free', 'mcp:research']);
+    expect(serverBody.scopes_supported).toEqual(resourceBody.scopes_supported);
+    expect(serverBody).toMatchObject({
       issuer: 'https://luminarasuite.com',
       registration_endpoint: 'https://luminarasuite.com/api/oauth/mcp/register',
       revocation_endpoint: 'https://luminarasuite.com/api/oauth/mcp/revoke',
