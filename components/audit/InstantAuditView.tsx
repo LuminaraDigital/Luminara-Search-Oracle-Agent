@@ -9,7 +9,6 @@ import { ReportDisplay } from './ReportDisplay';
 import { WeeklyDecisionCard } from './WeeklyDecisionCard';
 import { PageSpeedPanel } from './PageSpeedPanel';
 import { GscPanel } from './GscPanel';
-import { FixDraftPanel } from './FixDraftPanel';
 import { pickPrimaryFinding, readLastBoardDomain } from '../../services/audit/findingBoardService';
 import { PastReports } from './PastReports';
 import { focusLabel, focusTip } from '../../services/audit/focusLabel';
@@ -37,6 +36,7 @@ import { entitlementsFor } from '../../services/plans/planEntitlements';
 import { buildCursorMcpServersJson, mcpHttpUrlFromApiBase } from '../../services/mcp/cursorMcpSnippet';
 import { Button } from '../ui/Button';
 import { GuestScoutSummaryPanel } from './GuestScoutSummaryPanel';
+import { FixDraftPanel } from './FixDraftPanel';
 import { SuiteCitabilityChecklist } from './SuiteCitabilityChecklist';
 import { isDegradedScout, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
 import { shareAuditTeaser } from '../../services/audit/auditTeaserShare';
@@ -568,6 +568,10 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       onCopy={() => { void shareTeaser('copy'); }}
       onSignIn={isGuest && hostedRail === 'byok_or_signin' ? requestGuestFullAuditSignIn : undefined}
       auditFindings={report ? boardFindings : undefined}
+      businessName={dna?.name}
+      suburb={dna?.suburb}
+      serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb}
+      showDraft={scoutSummary != null}
     />
   ) : null;
 
@@ -778,7 +782,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Error State */}
       {error && (
         <div className="glass-morphism rounded-xl border border-danger-500/40 p-5 mb-8 flex items-center justify-between gap-3 text-xs text-danger-200">
           <div className="flex items-center gap-3 min-w-0">
@@ -873,7 +876,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Audit Report Result */}
       {report && (
         <div className="space-y-6">
           {probeSample ? <AiAnswerSamplePanel sample={probeSample} tone="night" /> : null}
@@ -943,17 +945,11 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
             </div>
           </div>
 
+          {!scoutSummary && <FixDraftPanel domain={url} businessName={dna?.name} suburb={dna?.suburb} serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb} findingTitle={pickPrimaryFinding(boardFindings)?.title} />}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <PageSpeedPanel url={url.startsWith('http') ? url : `https://${url}`} />
             <GscPanel domain={url} />
           </div>
-          <FixDraftPanel
-            domain={url}
-            businessName={dna?.name}
-            suburb={dna?.suburb}
-            serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb}
-            findingTitle={pickPrimaryFinding(boardFindings)?.title}
-          />
           <ReportDisplay
             markdownText={report.text}
             sources={report.sources}

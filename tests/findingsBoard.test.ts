@@ -223,7 +223,7 @@ describe('WDL findings API', () => {
     const rows = sampleAiSaidFixtures('https://www.brand.test/path');
     expect(rows.length).toBeGreaterThanOrEqual(2);
     for (const row of rows) {
-      expect(row.label).toBe('Sample');
+      expect(row.label).toBe('Example');
       expect(row.measurementStatus).toBe('not_measured');
     }
   });

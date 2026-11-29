@@ -80,7 +80,7 @@ describe('free tools pages', () => {
     const OUTPUT: Record<string, string> = {
       'serp-preview': '&lt;title&gt;Hawthorn real estate agent',
       'robots-txt-generator': 'User-agent: *',
-      'llms-txt-generator': '# Example Realty',
+      'llms-txt-generator': '# Your site',
       'schema-generator': '&lt;script type=&quot;application/ld+json&quot;&gt;',
     };
     for (const tool of FREE_TOOLS) {

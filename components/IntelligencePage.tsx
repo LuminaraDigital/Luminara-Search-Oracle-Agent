@@ -82,8 +82,8 @@ const aiAccessRows = [
     capability: 'Hosted LLM & search audit allowance',
     guestByok: 'Use your own keys in Settings',
     freeAccount: '3 hosted checks per UTC day',
-    starterGrowth: 'Higher daily allowance by pass',
-    agencyPass: 'Highest daily allowance + 10 client workspaces',
+    starterGrowth: 'No daily cap while the pass is active',
+    agencyPass: 'No daily cap while the pass is active. 10 client workspaces.',
   },
   {
     capability: 'Bring Your Own Keys (Gemini, Groq, OpenRouter, NIM, Ollama)',
@@ -94,16 +94,16 @@ const aiAccessRows = [
   },
   {
     capability: 'Live ChatGPT, Perplexity & Google AI Overviews checks',
-    guestByok: 'With own DataForSEO login',
-    freeAccount: 'With own DataForSEO login',
-    starterGrowth: 'With own DataForSEO login',
-    agencyPass: 'Included on Agency (or own DataForSEO login)',
+    guestByok: 'With your own search login',
+    freeAccount: 'With your own search login',
+    starterGrowth: 'With your own search login',
+    agencyPass: 'Included on Agency, or your own search login',
   },
   {
     capability: 'MCP Server (/api/mcp) for Claude, Cursor & CMS Fixer tools',
     guestByok: 'Not included',
-    freeAccount: 'Not included',
-    starterGrowth: 'Included on Growth (Starter is web app only)',
+    freeAccount: '100 MCP calls a day',
+    starterGrowth: 'Starter: 300 MCP calls a day. Growth: no daily cap',
     agencyPass: 'Included + Oracle API & Twenty CRM sync',
   },
 ] as const;

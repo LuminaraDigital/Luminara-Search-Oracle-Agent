@@ -27,7 +27,7 @@ import {
 } from '../auditEvidenceGate';
 import { hostedAuthBlocked } from '../../resilience/hostedAuthCircuit';
 import { schemaDeclaresOrganization } from '../../audit/brandName';
-import { countPhrase, findingSummary, joinList, tidySentence, withArticle } from '../../audit/reportSentence';
+import { countPhrase, joinList, tidySentence, withArticle } from '../../audit/reportSentence';
 
 /** Names up to two pages in a finding title and counts the rest, so the reader knows where to look. */
 export function pageList(urls: readonly string[]): string {
@@ -36,6 +36,21 @@ export function pageList(urls: readonly string[]): string {
   if (urls.length <= 1) return first || 'a measured page';
   if (urls.length === 2) return `${first} and ${second}`;
   return `${first}, ${second} and ${rest} more ${rest === 1 ? 'page' : 'pages'}`;
+}
+
+/** Collection, catalog, and paginated indexes are short on purpose. A case study is not one of these. */
+export function isListingIndexUrl(url: string): boolean {
+  let path = '';
+  let search = '';
+  try {
+    const parsed = new URL(url);
+    path = parsed.pathname.toLowerCase();
+    search = parsed.search.toLowerCase();
+  } catch {
+    path = url.toLowerCase();
+  }
+  if (/[?&](?:page|p)=\d+/.test(search) || /\/page\/\d+\/?$/.test(path)) return true;
+  return /\/(?:collections?|categories|category|catalog|all-products)(?:\/|$)/.test(path);
 }
 
 /** The page checks can all pass while crawler files fail, so the card says which checks it means. */
@@ -174,7 +189,7 @@ export class PlaybookAuditorAgent {
         });
       }
 
-      const lowWordCountPages = livePages.filter((p) => p.wordCount > 0 && p.wordCount < 250);
+      const lowWordCountPages = livePages.filter((p) => p.wordCount > 0 && p.wordCount < 250 && !isListingIndexUrl(p.url));
       if (lowWordCountPages.length > 0) {
         const thin = lowWordCountPages.map((page) => `${page.url} (${page.wordCount} words)`).join('; ');
         findings.push({
@@ -211,9 +226,10 @@ export class PlaybookAuditorAgent {
     const healthScore = healthScoreFromFindings(findings);
     const checklist = healthChecklist(findings, { citationRateKnown: liveSerp.length > 0 });
     // The crawler files are counted apart, so an empty list only speaks for the pages.
-    const pageSummary = findings.length > 0
-      ? findingSummary(findings.map((finding) => finding.title))
-      : 'No page issues were found.';
+    const noteTitles = findings.map((finding) => finding.title).filter(Boolean);
+    const pageSummary = noteTitles.length > 0
+      ? `Page notes, separate from the fix list: ${noteTitles.join('; ')}.`
+      : 'No page notes were recorded.';
 
     emit({
       id: `auditor-done-${Date.now()}`,
