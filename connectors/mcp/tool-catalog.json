@@ -258,6 +258,32 @@
     }
   },
   {
+    "name": "run_site_check",
+    "title": "Site check",
+    "description": "Uses no credits and counts toward the daily MCP call limit. Reads one public site: AI crawler access in robots.txt, llms.txt, optional ai.txt, and the homepage business identity tag. Returns Measured or Not measured with evidence URLs and what to fix next. Does not change the site and does not save a report. Refuses localhost, private addresses and internal names.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or url."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Site check",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "get_guide",
     "title": "Workflow guides",
     "description": "Uses no credits. Returns step-by-step Luminara workflows (audit, keyword research, competitors, visibility, reports). With no topic, returns the list of guides.",
@@ -1341,12 +1367,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -1366,12 +1393,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -1391,12 +1419,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {

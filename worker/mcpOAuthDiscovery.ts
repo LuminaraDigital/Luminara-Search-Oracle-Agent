@@ -8,8 +8,12 @@ import { json } from './workerUtils';
 import { SUPPORTED_GRANT_TYPES } from './mcpOAuthRefresh';
 import { canonicalMcpResource } from './mcpOAuthResource';
 
-/** Scope granted by the connector consent screen. */
-const CONNECTOR_SCOPE = 'mcp:free';
+/**
+ * Scopes the protected resource and the authorization server both advertise.
+ * The connector Allow screen still grants mcp:free. mcp:research is granted
+ * only when an Agency plan authorizes it.
+ */
+export const MCP_OAUTH_SCOPES = ['mcp:free', 'mcp:research'] as const;
 
 export function authorizationServerMetadata(origin: string) {
   return {
@@ -23,7 +27,7 @@ export function authorizationServerMetadata(origin: string) {
     grant_types_supported: [...SUPPORTED_GRANT_TYPES],
     token_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
-    scopes_supported: ['mcp:free', 'mcp:research'],
+    scopes_supported: [...MCP_OAUTH_SCOPES],
   };
 }
 
@@ -51,7 +55,7 @@ export function handleOAuthDiscovery(request: Request): Response | null {
         resource: canonicalMcpResource(url.origin),
         resource_name: 'Luminara Suite',
         authorization_servers: [url.origin],
-        scopes_supported: [CONNECTOR_SCOPE],
+        scopes_supported: [...MCP_OAUTH_SCOPES],
         bearer_methods_supported: ['header'],
       },
       200,

@@ -32,13 +32,27 @@
       <pre>{ "mcpServers": { "luminara": { "url": "https://luminarasuite.com/api/mcp" } } }</pre></li>
   </ul>
   <h2>Agents</h2>
-  <p>Three named agents answer in every host, from what Luminara has stored for a project. They are free, and they read only: none of them crawls, re-checks or changes anything.</p>
+  <p>Three named agents answer in every host, from what Luminara has stored for a project. They read only: none of them crawls, re-checks or changes anything. Pass a project id or a domain.</p>
   <ul>
     <li><strong>Luminara Auditor</strong> (<code>ask_auditor</code>): the findings on record, worst first, with the date of the last audit.</li>
     <li><strong>Luminara Fixer</strong> (<code>ask_fixer</code>): the fix drafts stored for the site, and the open findings that have none.</li>
     <li><strong>Luminara Coach</strong> (<code>ask_coach</code>): the decision set for this week, or a candidate when none is set.</li>
   </ul>
-  <p>Hosts that list MCP prompts show the same three as <code>auditor</code>, <code>fixer</code> and <code>coach</code>. With nothing stored yet, each one points to the free Instant Audit.</p>
+  <p>Hosts that list MCP prompts show the same three as <code>auditor</code>, <code>fixer</code> and <code>coach</code>. Pass the same value as <code>projectId</code> or as <code>domain</code>. With nothing stored yet, each one points at <code>run_site_check</code>.</p>
+  <h2>Site check</h2>
+  <p><code>run_site_check</code> takes <code>url</code> or <code>domain</code> (a public domain or http(s) URL). It reads <code>/robots.txt</code>, <code>/llms.txt</code>, <code>/ai.txt</code> and the homepage. Rows are Pass or Fail with evidence Measured, or Not measured, each with the URL that was read, plus what to fix next. A RealEstateAgent, LocalBusiness, ProfessionalService, Corporation, Organization, or a type whose name ends in Organization counts as a business identity tag. Localhost, private addresses and internal names are refused. The call does not change the site and does not save a report. It counts as one call against the daily cap.</p>
+  <h2>API</h2>
+  <p>POST <code>https://www.luminarasuite.com/api/mcp</code> with JSON-RPC 2.0 and header <code>MCP-Protocol-Version: 2025-06-18</code>. Sign in with OAuth, or send a Bearer API key. The protected-resource and authorization-server metadata both list <code>mcp:free</code> and <code>mcp:research</code>. The Allow screen grants <code>mcp:free</code>. Methods: <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>, <code>prompts/list</code>, <code>prompts/get</code>, <code>ping</code>. One <code>tools/call</code> per request. When the daily cap is hit, the call returns JSON-RPC <code>-32000</code> with code <code>MCP_DAILY_LIMIT</code> and the reset time. There is no separate REST OpenAPI file. The markdown copy lists the tool names: <a href="/mcp.md">/mcp.md</a>.</p>
+  <h2>Tools</h2>
+  <ul>
+    <li><code>run_site_check</code> (free, read): the site check above</li>
+    <li><code>whoami</code>, <code>list_projects</code>, <code>get_project_context</code>, <code>list_reports</code>, <code>get_report</code>, <code>get_guide</code> (free, read)</li>
+    <li><code>ask_auditor</code>, <code>ask_fixer</code>, <code>ask_coach</code> (free, read): stored records</li>
+    <li><code>create_project</code>, <code>update_project_context</code>, <code>save_report</code> (free, write)</li>
+    <li><code>research_keywords</code>, <code>get_domain_overview</code>, <code>get_serp_results</code>, <code>get_backlinks_overview</code>, <code>get_visibility_snapshot</code>, <code>get_pagespeed_summary</code> (paid)</li>
+    <li><code>browse_observe</code>, <code>browse_act</code>, <code>browse_goal</code>, <code>browse_close</code> (browser, Growth or Agency)</li>
+  </ul>
+  <p><code>tools/list</code> returns every tool with its input schema. The list above is the short name list.</p>
   <p>When an action needs your approval, the agent gives you a luminarasuite.com link. Sign in, read what it wants to do, and choose Approve once or Deny. The link works for 30 minutes.</p>
   <h2>API key (scripts and servers)</h2>
   <p>For a script with no browser, send a Luminara API key as a Bearer token instead.</p>
@@ -53,6 +67,7 @@
   }
 }</pre>
   <h2>Changes</h2>
+  <p>November 2026: <code>run_site_check</code> reads a public site and does not change it. The Auditor, Fixer and Coach accept a project id or a domain. Stored finding links come back as http or https URLs.</p>
   <p>November 2026: added the Auditor, Fixer and Coach tools and prompts, and approval links.</p>
   <p>October 2026: send one <code>tools/call</code> per request. A JSON-RPC batch with more than one <code>tools/call</code> is refused with HTTP 400 and error <code>-32600</code>. A batch may still carry <code>initialize</code>, <code>tools/list</code> and <code>ping</code> next to its one call.</p>
 </body>
