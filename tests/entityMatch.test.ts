@@ -201,7 +201,7 @@ describe('audited entity matching', () => {
           {
             url: 'https://www.qvc.com/search?q=luminara.digital',
             title: 'Search',
-            content: 'Luminara Digital reviews are listed beside candle products.',
+            content: 'Listed beside Luminara candles.',
           },
           {
             url: 'https://luminara.digital/about',
@@ -269,6 +269,63 @@ describe('audited entity matching', () => {
       'best Atlas alternative reviews atlas.com.au Melbourne VIC Australia',
       'what is atlas.com.au',
     ]);
+  });
+
+  it('counts the full name when a later stem is still this business', () => {
+    const summary = empiricalCitationService.summarizePrefetchedCitations(
+      'https://luminara.digital',
+      'Luminara Digital',
+      [],
+      [{
+        query: 'Luminara Digital',
+        intent: 'informational',
+        results: [{
+          url: 'https://news.example/note',
+          title: 'Weekly note',
+          content: 'Luminara Digital publishes the Luminara weekly note.',
+        }],
+      }],
+    );
+    expect(summary.queriesCitedCount).toBe(1);
+    expect(summary.webResultsMentioned).toBe(1);
+    expect(summary.evidenceList[0].brandCited).toBe(true);
+  });
+
+  it('keeps a sentence that starts with the search question and ignores an echoed question', () => {
+    const real = empiricalCitationService.summarizePrefetchedCitations(
+      'https://luminara.digital',
+      'Luminara Digital',
+      [],
+      [{
+        query: 'Luminara Digital reviews',
+        intent: 'commercial',
+        results: [{
+          url: 'https://news.example/sellers',
+          title: 'Seller guide',
+          content: 'Luminara Digital reviews are excellent for sellers in Melbourne.',
+        }],
+      }],
+    );
+    expect(real.evidenceList[0].brandCited).toBe(true);
+    expect(real.webResultsMentioned).toBe(1);
+
+    const echo = empiricalCitationService.summarizePrefetchedCitations(
+      'https://luminara.digital',
+      'Luminara Digital',
+      [],
+      [{
+        query: 'Luminara Digital reviews',
+        intent: 'commercial',
+        results: [{
+          url: 'https://news.example/echo',
+          title: 'Luminara Digital reviews',
+          content: 'Luminara Digital reviews',
+        }],
+      }],
+    );
+    expect(echo.evidenceList[0].brandCited).toBe(false);
+    expect(echo.webResultsMentioned).toBe(0);
+    expect(echo.queriesCitedCount).toBe(0);
   });
 
   it('does not count a candle or institute answer as an engine citation', async () => {

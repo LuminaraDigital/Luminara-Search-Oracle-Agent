@@ -107,25 +107,33 @@ function namesakeHostInText(text: string, audited: string): boolean {
   return hosts.some((host) => isNamesakeHost(host, audited));
 }
 
-function withoutQuery(text: string, query?: string | null): string {
-  const raw = (query || '').trim();
-  if (raw.length < 3) return text;
-  const bare = raw.replace(/^["']+|["']+$/g, '').trim();
-  const forms = bare && bare !== raw ? [raw, bare] : [raw];
-  let out = text;
-  for (const form of forms) {
-    if (form.length < 3) continue;
-    out = out.replace(new RegExp(escapeRegExp(form), 'ig'), ' ');
-  }
-  return out;
+function queryKey(value: string): string {
+  return value.trim().replace(/^["']+|["']+$/g, '').replace(/[.!?]+$/g, '').trim().toLowerCase();
 }
 
-/** Stem still present after the full brand phrase is removed. */
-function stemOutsidePhrase(text: string, stem: string, phrase: string | null): boolean {
-  if (!phrase) return stemWordPresent(text, stem);
-  const words = phrase.split(' ').map(escapeRegExp);
-  const rest = text.replace(new RegExp(`(?:^|\\W)${words.join('\\W+')}(?:$|\\W)`, 'ig'), ' ');
-  return stemWordPresent(rest, stem);
+/** Drop a field only when it is the search question and nothing else. */
+function keepField(value: string | null | undefined, query?: string | null): string {
+  const text = (value || '').trim();
+  const key = queryKey(query || '');
+  if (!text || key.length < 3) return text;
+  return queryKey(text) === key ? '' : text;
+}
+
+/**
+ * "Question: other business" is an echoed label. The body is what gets classified.
+ * A longer sentence that contains the question is left intact.
+ */
+function echoedLabelBody(text: string, phrase: string | null, query?: string | null): string | null {
+  const idx = text.indexOf(':');
+  if (idx < 1 || idx > 80) return null;
+  const left = text.slice(0, idx).trim();
+  const right = text.slice(idx + 1).trim();
+  if (!right) return null;
+  const key = queryKey(query || '');
+  const labelIsQuery = key.length >= 3 && queryKey(left) === key;
+  const labelIsPhrase = Boolean(phrase && phrasePresent(left, phrase) && !phrasePresent(right, phrase));
+  if (!labelIsQuery && !labelIsPhrase) return null;
+  return right;
 }
 
 export function classifyMention(entity: AuditedEntity, row: MentionRow): MentionKind {
@@ -134,15 +142,21 @@ export function classifyMention(entity: AuditedEntity, row: MentionRow): Mention
   const stem = audited.split('.')[0] || '';
   const urlHost = hostFromUrl(row.url);
   const ownSite = Boolean(urlHost && sameSite(urlHost, audited));
-  const blob = withoutQuery(`${row.title || ''} ${row.text || ''}`, row.query);
+  const urlNamesake = Boolean(urlHost && isNamesakeHost(urlHost, audited));
+  const title = keepField(row.title, row.query);
+  const text = keepField(row.text, row.query);
+  const blob = `${title} ${text}`.trim();
   if (textHasHost(blob, audited)) return 'same';
+  if (urlNamesake || namesakeHostInText(blob, audited)) return 'namesake';
 
   const phrase = distinctPhrase(entity.brandName || '', stem);
-  const collided = namesakeHostInText(blob, audited) || Boolean(urlHost && isNamesakeHost(urlHost, audited));
-  if (collided || (!ownSite && stemOutsidePhrase(blob, stem, phrase))) return 'namesake';
-  if (phrase && phrasePresent(blob, phrase)) return 'same';
+  const body = echoedLabelBody(blob, phrase, row.query);
+  if (body && (stemWordPresent(body, stem) || namesakeHostInText(body, audited)) && !(phrase && phrasePresent(body, phrase))) {
+    return 'namesake';
+  }
+  if (phrase && phrasePresent(blob, phrase) && !urlNamesake) return 'same';
+  if (stemWordPresent(blob, stem) && !ownSite) return 'namesake';
   if (ownSite) return 'source';
-  if (stemWordPresent(blob, stem)) return 'namesake';
   return 'other';
 }
 
