@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { empiricalCitationService } from '../services/audit/empiricalCitationService';
+import { radarSearchQueries } from '../services/agentCore/agents/serpRadarAgent';
 import { groundCustomerReport } from '../services/audit/reportBlocks';
 import { formatCrewSerpForReport } from '../services/audit/reuseCrewEvidence';
 import { scoutAuthoritySources } from '../services/visibility/authorityScoutService';
@@ -63,9 +64,9 @@ describe('audited entity matching', () => {
       ],
     );
 
-    expect(summary.queriesCitedCount).toBe(2);
-    expect(summary.evidenceList[0].brandCited).toBe(true);
-    expect(summary.evidenceList[0].citedUrl).toBe('https://luminara.digital/about');
+    expect(summary.queriesCitedCount).toBe(1);
+    expect(summary.evidenceList[0].brandCited).toBe(false);
+    expect(summary.evidenceList[0].citedUrl).toBeNull();
     expect(summary.evidenceList[1].brandCited).toBe(false);
     expect(summary.evidenceList[1].citedUrl).toBeNull();
     expect(summary.evidenceList[2].brandCited).toBe(true);
@@ -258,6 +259,16 @@ describe('audited entity matching', () => {
     );
     expect(shown).toContain('| Not Cited |');
     expect(shown).not.toMatch(/\| Cited \|/);
+    expect(radarSearchQueries({
+      domain: 'atlas.com.au',
+      brandName: 'Atlas',
+      suburb: 'Melbourne',
+      state: 'VIC',
+    })).toEqual([
+      '"Atlas" atlas.com.au',
+      'best Atlas alternative reviews atlas.com.au Melbourne VIC Australia',
+      'what is atlas.com.au',
+    ]);
   });
 
   it('does not count a candle or institute answer as an engine citation', async () => {

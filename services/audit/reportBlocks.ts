@@ -573,12 +573,29 @@ function radarTable(evidence: readonly GroundEvidence[]): string {
   return lines.join('\n');
 }
 
+function swapRadarTable(markdown: string, evidence: readonly GroundEvidence[]): string {
+  const lines = markdown.split('\n');
+  const bounds = sectionBounds(lines, /visibility radar/i);
+  if (!bounds) {
+    return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', radarTable(evidence));
+  }
+  const body = lines.slice(bounds.start + 1, bounds.end);
+  const tableAt = body.findIndex((line) => line.trim().startsWith('|'));
+  if (tableAt < 0) {
+    return [...lines.slice(0, bounds.end), '', radarTable(evidence), '', ...lines.slice(bounds.end)].join('\n');
+  }
+  let tableEnd = tableAt;
+  while (tableEnd < body.length && body[tableEnd].trim().startsWith('|')) tableEnd += 1;
+  const next = [...body.slice(0, tableAt), ...radarTable(evidence).split('\n'), ...body.slice(tableEnd)];
+  return [...lines.slice(0, bounds.start + 1), ...next, ...lines.slice(bounds.end)].join('\n');
+}
+
 function groundRadar(markdown: string, scope: AuditTextScope, evidence?: readonly GroundEvidence[]): string {
+  if (evidence && evidence.length) return swapRadarTable(markdown, evidence);
   const queries = radarQueries(markdown);
   if (queries.some((query) => namesAudit(query, scope))) return markdown;
-  if (!queries.length && !(evidence && evidence.length)) return markdown;
-  const body = evidence && evidence.length ? radarTable(evidence) : 'Not measured.';
-  return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', body);
+  if (!queries.length) return markdown;
+  return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', 'Not measured.');
 }
 
 const MEASURED_PROSE = [/visibility radar/i, /competitor/i, /budget/i];

@@ -144,7 +144,7 @@ describe('Instant Audit honesty on empty evidence', () => {
         {
           title: 'Example official site',
           url: 'https://example.com/about',
-          content: 'Example describes the product.',
+          content: 'Example describes the product at example.com.',
           score: 0.9,
         },
       ],
@@ -171,7 +171,7 @@ describe('Instant Audit honesty on empty evidence', () => {
         query,
         results: Array.from({ length: perQuery }, (_, index) => (
           index < mentionedPerQuery
-            ? { title: 'Example official site', url: `https://example.com/p${index}`, content: 'Example describes the product.', score: 0.9 }
+            ? { title: 'Example official site', url: `https://example.com/p${index}`, content: 'Example describes the product at example.com.', score: 0.9 }
             : { title: 'Another brand review', url: `https://other.test/p${index}`, content: 'A different product.', score: 0.5 }
         )),
       }));
