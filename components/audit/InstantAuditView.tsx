@@ -607,7 +607,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   return (
     <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-6 sm:py-8 animate-in fade-in duration-700 min-w-0">
       <PastReports onOpen={openSavedAudit} />
-      <FirstRunTour signedInWeb={!isGuest} />
+      <FirstRunTour signedInWeb={!isGuest} running={loading} />
       <div className="text-center mb-6 sm:mb-8">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gold/10 border border-gold/30 mb-4">
           <ICONS.Radar className="w-4 h-4 text-gold-light" />
@@ -700,7 +700,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
                   className="sm:absolute sm:right-2 sm:top-1/2 sm:-translate-y-1/2 w-full sm:w-auto min-h-11 px-4 py-3 sm:py-2 rounded-lg bg-gold text-black font-semibold text-[11px] tracking-wide hover:bg-gold-light active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-md shadow-gold/15 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none whitespace-nowrap"
                 >
                   {loading && <div className="w-3 h-3 border-2 border-black/40 border-t-black rounded-full animate-spin" />}
-                  <span>{instantAuditPrimaryLabel(loading, isFullAudit)}</span>
+                  <span>{instantAuditPrimaryLabel(loading && !scoutSummary, isFullAudit)}</span>
                 </button>
               </div>
               {scoutSummary && !loading && (
@@ -787,17 +787,15 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
 
       {!guestResultFirst && scoutPanel}
 
-      {loading && !report && (
+      {loading && !report && !scoutSummary && (
         <div ref={progressRef}>
           <AuditProgress stage={progressStage} />
         </div>
       )}
 
-      {/* Agent Mission Control: Real-time Multi-Agent Activity Stream */}
-      {crewEvents.length > 0 && !guestNeedsFullAuditSignIn(hostedRail) && (
+      {crewEvents.length > 0 && !scoutSummary && !report && !guestNeedsFullAuditSignIn(hostedRail) && (
         <AgentMissionControl
           events={crewEvents}
-          reportMarkdown={report?.text}
           isComplete={!loading && crewMeasurement != null}
           measurementStatus={crewMeasurement}
           hasAttestation={PROOF_BADGE_ENABLED && Boolean(attestation)}
