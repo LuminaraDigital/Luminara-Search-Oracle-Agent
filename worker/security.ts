@@ -26,18 +26,62 @@ export const HTML_CSP = [
   "img-src 'self' data: blob: https:",
   "connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* data: blob:",
   "worker-src 'self' blob:",
-  "frame-src 'self' https: https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.gstatic.com https://www.recaptcha.net https://recaptcha.google.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.gstatic.com https://www.recaptcha.net https://recaptcha.google.com https://checkout.stripe.com https://js.stripe.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://*.t.me",
 ].join('; ');
 
+/**
+ * Candidate replacement for HTML_CSP, sent as Content-Security-Policy-Report-Only so nothing breaks while
+ * real traffic shows what it would block. Differences from HTML_CSP: connect-src and frame-src name hosts
+ * instead of allowing any https: / wss: origin, and localhost / 127.0.0.1 are dropped (a local Ollama on the
+ * visitor's machine will show up in the reports; decide from them before enforcing). Reports go to
+ * /api/csp-report, which logs only the directive and the blocked origin.
+ */
+export const CSP_REPORT_URI = '/api/csp-report';
+export const HTML_CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' https://telegram.org https://tganalytics.xyz https://www.gstatic.com https://www.google.com https://www.recaptcha.net https://recaptcha.google.com https://apis.google.com https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  [
+    "connect-src 'self' data: blob:",
+    // Firebase Auth, App Check, reCAPTCHA and Google APIs
+    'https://*.googleapis.com https://www.google.com https://www.recaptcha.net https://recaptcha.google.com https://*.firebaseapp.com',
+    // Error reporting
+    'https://*.ingest.us.sentry.io https://*.ingest.sentry.io',
+    // Bring-your-own-key AI and research providers called from the browser
+    'https://api.groq.com https://integrate.api.nvidia.com https://openrouter.ai https://api.tavily.com https://api.firecrawl.dev https://api.exa.ai https://api.dataforseo.com https://api.typesafe.ai',
+    // Public data lookups
+    'https://r.jina.ai https://api.microlink.io https://lite.duckduckgo.com https://api.github.com https://raw.githubusercontent.com',
+    // CMS connectors and the CRM bridge
+    'https://public-api.wordpress.com https://api.webflow.com https://mcp.wix.com https://crm.luminara.digital',
+    // Telegram, the TON Connect wallet list, and chain RPCs named in client code. Each wallet's own
+    // TON Connect bridge host is not listed; those will show in the reports.
+    'https://telegram.org https://tganalytics.xyz https://config.ton.org',
+    'https://rpc.xdcrpc.com https://rpc.apothem.network https://polygon-rpc.com https://rpc-amoy.polygon.technology',
+    'https://cloudflareinsights.com',
+  ].join(' '),
+  "worker-src 'self' blob:",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.gstatic.com https://www.recaptcha.net https://recaptcha.google.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://*.t.me",
+  `report-uri ${CSP_REPORT_URI}`,
+].join('; ');
+
+/** HSTS for every host. preload is the opt-in token for the browser preload list; submitting is a separate owner step. */
+export const HSTS_VALUE = 'max-age=31536000; includeSubDomains; preload';
+
 const COMMON_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()',
-  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Strict-Transport-Security': HSTS_VALUE,
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
 };
 
@@ -80,6 +124,12 @@ export function withSecurityHeaders(res: Response, extraFormOrigin?: string | nu
         ? HTML_CSP.replace("form-action 'self'", `form-action 'self' ${extraFormOrigin}`)
         : HTML_CSP;
     out.headers.set('Content-Security-Policy', csp);
+    // Report-only candidate rides with the enforced policy and never replaces it.
+    const reportOnly =
+      extraFormOrigin && /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(extraFormOrigin)
+        ? HTML_CSP_REPORT_ONLY.replace("form-action 'self'", `form-action 'self' ${extraFormOrigin}`)
+        : HTML_CSP_REPORT_ONLY;
+    out.headers.set('Content-Security-Policy-Report-Only', reportOnly);
   }
   return out;
 }
@@ -177,31 +227,61 @@ export function clampHostedFirecrawlCrawlBody(body: unknown): { ok: true; body: 
 }
 
 /**
- * Clamps Gemini generateContent bodies on hosted keys (generationConfig.maxOutputTokens).
+ * Clamps Gemini generateContent bodies on hosted keys (camelCase and snake_case token and candidate caps).
+ * Fails closed on non-object bodies so malformed payloads cannot bypass clamps.
  */
 export function clampHostedGeminiBody(body: unknown): { ok: true; body: unknown } | { ok: false; error: string } {
   if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
-    return { ok: true, body: body ?? {} };
+    return { ok: false, error: 'Request body must be a JSON object' };
   }
   const b = { ...(body as Record<string, unknown>) };
-  const gen =
-    b.generationConfig && typeof b.generationConfig === 'object' && !Array.isArray(b.generationConfig)
-      ? { ...(b.generationConfig as Record<string, unknown>) }
-      : {};
-  const raw = gen.maxOutputTokens;
-  if (raw === undefined || raw === null) {
-    gen.maxOutputTokens = HOSTED_MAX_TOKENS;
-  } else {
+  const clampTokens = (raw: unknown): number => {
+    if (raw === undefined || raw === null) return HOSTED_MAX_TOKENS;
     const n = Number(raw);
-    gen.maxOutputTokens = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), HOSTED_MAX_TOKENS) : HOSTED_MAX_TOKENS;
+    return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), HOSTED_MAX_TOKENS) : HOSTED_MAX_TOKENS;
+  };
+  const clampCandidates = (raw: unknown): number => {
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0
+      ? Math.min(Math.floor(n), HOSTED_MAX_COMPLETION_CHOICES)
+      : HOSTED_MAX_COMPLETION_CHOICES;
+  };
+  const clampConfig = (
+    rawCfg: unknown,
+    tokenKey: 'maxOutputTokens' | 'max_output_tokens',
+    candKey: 'candidateCount' | 'candidate_count',
+    altTokenKey: 'maxOutputTokens' | 'max_output_tokens',
+    altCandKey: 'candidateCount' | 'candidate_count',
+  ): { ok: true; cfg: Record<string, unknown> } | { ok: false; error: string } => {
+    if (rawCfg !== undefined && (rawCfg === null || typeof rawCfg !== 'object' || Array.isArray(rawCfg))) {
+      return { ok: false, error: 'generationConfig must be a JSON object' };
+    }
+    const cfg = rawCfg ? { ...(rawCfg as Record<string, unknown>) } : {};
+    cfg[tokenKey] = clampTokens(cfg[tokenKey]);
+    if (cfg[altTokenKey] !== undefined) cfg[altTokenKey] = clampTokens(cfg[altTokenKey]);
+    if (cfg[candKey] !== undefined) cfg[candKey] = clampCandidates(cfg[candKey]);
+    if (cfg[altCandKey] !== undefined) cfg[altCandKey] = clampCandidates(cfg[altCandKey]);
+    return { ok: true, cfg };
+  };
+
+  const hasCamel = b.generationConfig !== undefined;
+  const hasSnake = b.generation_config !== undefined;
+  if (hasCamel || !hasSnake) {
+    const res = clampConfig(b.generationConfig, 'maxOutputTokens', 'candidateCount', 'max_output_tokens', 'candidate_count');
+    if (!res.ok) return res;
+    b.generationConfig = res.cfg;
   }
-  b.generationConfig = gen;
+  if (hasSnake) {
+    const res = clampConfig(b.generation_config, 'max_output_tokens', 'candidate_count', 'maxOutputTokens', 'candidateCount');
+    if (!res.ok) return res;
+    b.generation_config = res.cfg;
+  }
   return { ok: true, body: b };
 }
 
 /** Gemini model actions allowed through the Worker proxy. */
 export function isGeminiModelActionAllowed(subPath: string): boolean {
-  return /^\/v1beta\/models\/[A-Za-z0-9._%-]+:(generateContent|streamGenerateContent|countTokens)$/.test(subPath);
+  return !subPath.includes('..') && /^\/v1beta\/models\/[A-Za-z0-9._-]+:(generateContent|streamGenerateContent|countTokens)$/.test(subPath);
 }
 
 /**
