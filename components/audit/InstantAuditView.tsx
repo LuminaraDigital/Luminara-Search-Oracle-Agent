@@ -35,6 +35,7 @@ import { entitlementsFor } from '../../services/plans/planEntitlements';
 import { buildCursorMcpServersJson, mcpHttpUrlFromApiBase } from '../../services/mcp/cursorMcpSnippet';
 import { Button } from '../ui/Button';
 import { GuestScoutSummaryPanel } from './GuestScoutSummaryPanel';
+import { FixDraftPanel } from './FixDraftPanel';
 import { SuiteCitabilityChecklist } from './SuiteCitabilityChecklist';
 import { buildGuestScoutSummary, isDegradedScout, plainScoutVerdict, shouldGenerateAuditReport, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
 import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
@@ -603,6 +604,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       businessName={dna?.name}
       suburb={dna?.suburb}
       serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb}
+      showDraft={scoutSummary != null}
     />
   ) : null;
 
@@ -795,7 +797,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         </div>
       )}
 
-      {/* Agent Mission Control: Real-time Multi-Agent Activity Stream */}
       {crewEvents.length > 0 && !guestNeedsFullAuditSignIn(hostedRail) && (
         <AgentMissionControl
           events={crewEvents}
@@ -815,7 +816,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Error State */}
       {error && (
         <div className="glass-morphism rounded-xl border border-danger-500/40 p-5 mb-8 flex items-center justify-between gap-3 text-xs text-danger-200">
           <div className="flex items-center gap-3 min-w-0">
@@ -910,7 +910,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Audit Report Result */}
       {report && (
         <div className="space-y-6">
           {probeSample ? <AiAnswerSamplePanel sample={probeSample} tone="night" /> : null}
@@ -980,6 +979,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
             </div>
           </div>
 
+          {!scoutSummary && <FixDraftPanel domain={url} businessName={dna?.name} suburb={dna?.suburb} serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb} findingTitle={pickPrimaryFinding(boardFindings)?.title} />}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <PageSpeedPanel url={url.startsWith('http') ? url : `https://${url}`} />
             <GscPanel domain={url} />

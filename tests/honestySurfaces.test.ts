@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { GuestScoutSummaryPanel } from '../components/audit/GuestScoutSummaryPanel';
+import { unmeasuredScoutSummary } from '../services/audit/guestScoutSummary';
 import { sampleAiSaidFixtures } from '../services/audit/sampleAiSaidFixtures';
 import { LLMS_SUMMARY_GAP, llmsTxtDraft } from '../services/audit/fixPackCopy';
 import { nextFixNote } from '../services/audit/reportBlocks';
@@ -119,16 +122,31 @@ describe('honesty surfaces', () => {
     expect(measured.find((row) => row.id === 'chatgpt')?.status).toBe('not_measured');
   });
 
-  it('uses the report mention line on Who gets named when the card has no evidence rows', () => {
-    const tally = webMentionFromReport('Right now, your brand is **mentioned in 7 of 9 web results** this run collected.');
-    expect(tally).toEqual({ mentioned: 7, total: 9 });
+  it('uses this brand mention, not an earlier rival count, when the card has no evidence rows', () => {
+    const markdown = [
+      'A rival is mentioned in 9 of 9 web results.',
+      'Right now, your brand is **mentioned in 1 of 9 web results** this run collected.',
+    ].join('\n');
+    expect(webMentionFromReport(markdown)).toEqual({ mentioned: 1, total: 9 });
+    expect(webMentionFromReport('mentioned in 7 of 9 web results')).toEqual({ mentioned: 7, total: 9 });
     const html = renderToStaticMarkup(createElement(MindshareRadarCard, {
       domain: 'example.com',
       evidence: [],
-      reportMarkdown: 'mentioned in 7 of 9 web results',
+      reportMarkdown: markdown,
     }));
-    expect(html).toContain('Mentioned in 7 of 9 web results');
-    expect(html).not.toContain('>Not measured<');
+    expect(html).toContain('Mentioned in 1 of 9 web results');
+    expect(html).not.toContain('Mentioned in 9 of 9 web results');
+  });
+
+  it('shows the draft form on the report when the saved audit has no scout, and only one form', () => {
+    const summary = unmeasuredScoutSummary('example.com');
+    const onScout = renderToStaticMarkup(createElement(GuestScoutSummaryPanel, { summary, showDraft: true }));
+    const hidden = renderToStaticMarkup(createElement(GuestScoutSummaryPanel, { summary, showDraft: false }));
+    expect(onScout.match(/Draft a fix/g)).toEqual(['Draft a fix']);
+    expect(hidden).not.toContain('Draft a fix');
+    const view = readFileSync('components/audit/InstantAuditView.tsx', 'utf8');
+    expect(view).toContain('showDraft={scoutSummary != null}');
+    expect(view.match(/<FixDraftPanel/g)).toEqual(['<FixDraftPanel']);
   });
 
   it('counts page-check steps and crawler fixes in separate words', async () => {

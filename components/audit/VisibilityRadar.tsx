@@ -104,9 +104,10 @@ export function mentionLabel(tally: MentionTally, unit: 'queries' | 'web results
     return `mentioned in ${tally.mentioned} of ${tally.total} ${unit}`;
 }
 
-/** The web-result sentence the brief prints. Same shape as mentionLabel. */
+/** The brief's own brand sentence. A rival line earlier in the report is a different count. */
 export function webMentionFromReport(markdown: string): MentionTally | null {
-    const match = markdown.match(/mentioned in (\d+) of (\d+) web results/i);
+    const brand = /your brand is\s+\**\s*mentioned in (\d+) of (\d+) web results/i.exec(markdown);
+    const match = brand ?? /mentioned in (\d+) of (\d+) web results/i.exec(markdown);
     if (!match) return null;
     return wholePair(Number(match[1]), Number(match[2]));
 }
