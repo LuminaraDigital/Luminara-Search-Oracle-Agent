@@ -52,6 +52,8 @@ export type TourAnchors = {
   hasResult: boolean;
   hasFix: boolean;
   hasRecheck: boolean;
+  /** True only while an audit request is in flight. */
+  running?: boolean;
 };
 
 type Kv = {
@@ -101,33 +103,48 @@ export function tourCopy(step: TourStep): TourAnchor {
   }
 }
 
-/** Step 2 was requested and the result is not on screen yet. The tour stays visible. */
+/** Step 2 was requested, the audit is still running, and the result is not on screen yet. */
 export function tourIsWaiting(input: {
   signedInWeb: boolean;
   flag: TourFlag;
   anchors: TourAnchors;
 }): boolean {
-  return input.signedInWeb && input.flag === '2' && !input.anchors.hasResult;
+  return input.signedInWeb
+    && input.flag === '2'
+    && !input.anchors.hasResult
+    && input.anchors.running === true;
 }
 
-/** Which step to show. Null means wait, or the tour is finished. */
+/**
+ * Which step to show. Null means the waiting card, or the tour is finished.
+ * A saved report (result on screen, website field gone) does not start or resume the tour.
+ * Step 2 stays on the live form. Once that form leaves, the caller marks the tour done.
+ */
 export function tourStepToShow(input: {
   signedInWeb: boolean;
   flag: TourFlag;
   anchors: TourAnchors;
 }): TourStep | null {
   if (!input.signedInWeb || input.flag === 'done') return null;
-  const { hasUrl, hasResult, hasFix, hasRecheck } = input.anchors;
-  if (input.flag == null) {
-    if (hasUrl) return 1;
-    if (hasResult) return 2;
-    return null;
+  const { hasUrl, hasResult, hasFix, hasRecheck, running } = input.anchors;
+  if (input.flag == null) return hasUrl ? 1 : null;
+  if (input.flag === '2') {
+    if (hasResult && hasUrl) return 2;
+    if (!hasResult && running) return null;
+    return hasUrl ? 1 : null;
   }
-  if (input.flag === '2') return hasResult ? 2 : null;
-  if (input.flag === '3') return hasFix ? 3 : null;
-  if (input.flag === '4') return hasRecheck ? 4 : null;
+  if (input.flag === '3') return hasFix && hasUrl ? 3 : null;
+  if (input.flag === '4') return hasRecheck && hasUrl ? 4 : null;
   const _exhaustive: never = input.flag;
   return _exhaustive;
+}
+
+/** End the tour once a result is showing and the website field has left the page. */
+export function tourShouldFinish(input: { flag: TourFlag; anchors: TourAnchors }): boolean {
+  return input.flag !== 'done'
+    && input.flag != null
+    && input.anchors.hasResult
+    && !input.anchors.hasUrl;
 }
 
 /** Next flag. 'stay' keeps the current step when the next anchor is not on screen. */
