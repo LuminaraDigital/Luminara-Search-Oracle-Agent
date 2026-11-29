@@ -126,3 +126,18 @@ export function sampleEngineRowsForHost(host: string): DemoEngineRow[] {
     note: row.note.replace('the domain you typed', host),
   }));
 }
+
+/**
+ * Named AI products stay not measured on the free check.
+ * The Search results row uses the Tavily sample label when that sample was measured.
+ */
+export function engineRowsForProbe(
+  host: string,
+  sample?: { status: string; label: string } | null,
+): DemoEngineRow[] {
+  const rows = sampleEngineRowsForHost(host);
+  if (!sample || sample.status !== 'measured' || !sample.label.trim()) return rows;
+  return rows.map((row) => (
+    row.id === 'web_serp' ? { ...row, status: 'measured', note: sample.label } : row
+  ));
+}

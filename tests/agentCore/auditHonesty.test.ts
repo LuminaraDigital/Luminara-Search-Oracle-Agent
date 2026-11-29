@@ -637,7 +637,7 @@ describe('Instant Audit honesty on empty evidence', () => {
     const one = await executiveTranslatorAgent.execute(
       'https://example.com', { passed: 3, total: 4 }, null, [failedCheck('finding-thin-content')], [], null, noop,
     );
-    expect(one).toContain('#### 1 step for the check that failed:');
+    expect(one).toContain('#### 1 step for the page check that failed:');
     expect(steps(one)).toHaveLength(1);
     expect(steps(one)[0]).toContain('**Write fuller answers on thin pages:**');
     expect(one).not.toContain('Organization tag');
@@ -653,7 +653,7 @@ describe('Instant Audit honesty on empty evidence', () => {
       null,
       noop,
     );
-    expect(all).toContain('#### 4 steps for the checks that failed:');
+    expect(all).toContain('#### 4 steps for the page checks that failed:');
     expect(steps(all).map((line) => line.slice(0, line.indexOf(':**')))).toEqual([
       '1. **Say plainly what you offer',
       '2. **Add a business identity tag',

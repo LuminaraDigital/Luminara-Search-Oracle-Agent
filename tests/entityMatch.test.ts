@@ -177,7 +177,7 @@ describe('audited entity matching', () => {
     );
     expect(found.topCompetitors).toEqual([]);
     expect(found.competitorGaps).toEqual([]);
-    expect(messages.join(' ')).toContain('No competitors found in this search sample.');
+    expect(messages.join(' ')).toContain('Search returned 3 results. This step does not name competitors from them.');
     expect(messages.join(' ')).not.toContain('rival-agency.com');
     expect(messages.join(' ')).not.toContain('keyword gap');
     expect(messages.join(' ')).not.toContain('competitor(s)');

@@ -596,7 +596,7 @@ export const PaywallModal: React.FC<Props> = ({ isOpen: controlledOpen, onClose,
             <div className="text-left">
               <p className="text-xs font-bold text-white">Card checkout (30 days)</p>
               <p className="text-[11px] text-gray-400">
-                Secure hosted checkout. One-time 30-day plan grant (not auto-renew unless stated at purchase).
+                Secure hosted checkout. One-time 30-day plan grant. It does not renew on its own.
               </p>
             </div>
           </div>

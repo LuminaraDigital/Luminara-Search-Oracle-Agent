@@ -246,6 +246,15 @@ type RankedFinding = {
   status?: string;
 };
 
+/**
+ * Why a short page can sit above a partial schema note. llms.txt is not in this ranking.
+ * Critical and high page checks still win. This sentence does not predict a search result.
+ */
+export function nextFixNote(findingId: string | null | undefined): string | null {
+  if (findingId !== 'finding-thin-content') return null;
+  return 'Short pages are ranked high, so this is the next fix when no critical page check is open. A missing llms.txt file and a partial schema note stay in the fix list. This does not say a longer page will change search results.';
+}
+
 /** The open fix the report calls "Your next fix". Critical before high, then medium, then low. */
 export function pickPrimaryFinding<T extends RankedFinding>(findings: readonly T[]): T | null {
   const eligible = findings.filter((finding) => !isDowngradedFinding(finding));

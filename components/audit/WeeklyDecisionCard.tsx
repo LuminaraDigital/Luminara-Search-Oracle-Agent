@@ -13,6 +13,7 @@ import {
   offSiteMentionPackDraft,
   organizationJsonLd,
 } from '../../services/audit/fixPackCopy';
+import { nextFixNote } from '../../services/audit/reportBlocks';
 import { brandNameFor } from '../../services/audit/brandName';
 import { firstVerifiedRivalFromReport } from './CompetitorMap';
 import { scoutAuthoritySources } from '../../services/visibility/authorityScoutService';
@@ -65,6 +66,7 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
   const [persistNote, setPersistNote] = useState<string | null>(null);
   const cleanDomain = (domain || 'domain').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   const rememberedBrand = brandNameFor(cleanDomain);
+  const thinNote = nextFixNote(primary?.id);
   const aiSaid = useMemo(() => sampleAiSaidFixtures(domain, rememberedBrand), [domain, rememberedBrand]);
   const llmsPreview = useMemo(() => llmsTxtDraft(domain, rememberedBrand), [domain, rememberedBrand]);
   const verifyBy = useMemo(() => {
@@ -249,8 +251,11 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
       <p className="text-sm text-gray-400 max-w-2xl leading-relaxed mb-6">
         {primary
           ? primary.description
-          : 'Commit to one fix from Instant Audit. Sample AI-said rows below explain the Why until Live probes are connected.'}
+          : 'Commit to one fix from Instant Audit. The rows below are examples. They are not a measurement of this site.'}
       </p>
+      {thinNote && (
+        <p className="text-sm text-gray-400 max-w-2xl leading-relaxed mb-6">{thinNote}</p>
+      )}
 
       {primary && (
         <div className="mb-6 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm">
@@ -426,7 +431,7 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
 
       <div className="mb-4">
         <h3 className="text-[11px] font-mono uppercase tracking-wider text-gray-500 mb-3">
-          Why (Sample AI said)
+          Examples, not a measurement of this site
         </h3>
         <ul className="space-y-3">
           {aiSaid.map((row) => {
@@ -434,10 +439,10 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
             return (
               <li
                 key={row.id}
-                className="rounded-xl border border-white/10 px-4 py-3 text-xs text-gray-300 leading-relaxed"
+                className="rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-gray-500 leading-relaxed opacity-80"
               >
                 <div className="flex flex-wrap gap-2 mb-1">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300/90">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-gray-400">
                     {row.label}
                   </span>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-gray-500">
@@ -445,9 +450,6 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
                   </span>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-gray-500">
                     {honestyChipLabel(status)}
-                  </span>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-gray-500">
-                    {row.presence}
                   </span>
                 </div>
                 <p className="text-gray-400 mb-1">
