@@ -45,7 +45,7 @@ apps/android/app/src/main/kotlin/com/luminarasuite/app/
     model/         # Shared domain & kotlinx.serialization API models + EvaluationEngine (llms.txt/bot matrix)
     network/       # LuminaraApi (Retrofit 3), DefaultLuminaraRepository
   feature/
-    audit/         # Instant Audit screen + AuditViewModel (live crawl probe, 5 checks, 10-bot matrix, gateway verdict, live recheck)
+    audit/         # Instant Audit screen + AuditViewModel (live crawl probe, 5 checks, crawler matrix, gateway verdict, live recheck)
     ask/           # Ask Oracle screen + AskViewModel (BYOK + hosted Groq/Tavily grounding, verdict + one action, AI report flag)
     dashboard/     # Dashboard screen + DashboardViewModel (offline-first Audit History + Findings Action Board)
     settings/      # Settings screen + SettingsViewModel (Email/Password auth, BYOK keys, GDPR export, Account Deletion)

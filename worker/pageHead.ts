@@ -7,7 +7,7 @@
  * comments are cut with indexOf, tag openers stop at the next `<` (`[^<>]*`), closers are found
  * with indexOf, and no text or tag longer than MAX_SPAN is matched, since output is MAX_TEXT long.
  */
-import { brandFromEvidence, cleanScrapedName } from '../services/audit/brandName';
+import { brandFromEvidence, cleanScrapedName, isOrganizationEntityType } from '../services/audit/brandName';
 import { cleanPlace } from '../services/audit/freeAiAnswer';
 import { decodeEntities } from '../utils/html';
 import { jsonLdBlocks } from './deployReadback';
@@ -162,7 +162,6 @@ export function readPageHead(html: string): Omit<HomepageHead, 'finalUrl'> {
   };
 }
 
-const BUSINESS_TYPES = new Set(['RealEstateAgent', 'LocalBusiness', 'ProfessionalService']);
 const LD_NODES = 200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -221,7 +220,6 @@ export function readBusinessSignals(html: string, title: string | null): {
   const siteName = text(meta(metas, 'og:site_name'));
   const geo = cleanPlace(text(meta(metas, 'geo.placename')));
   let businessName = '';
-  let organizationName = '';
   let locality = '';
   let region = '';
   let country = '';
@@ -245,8 +243,7 @@ export function readBusinessSignals(html: string, title: string | null): {
       if (!isRecord(node)) continue;
       const types = typeList(node['@type']);
       const name = typeof node.name === 'string' ? plainName(cleanScrapedName(node.name)) : '';
-      if (name && types.some((type) => BUSINESS_TYPES.has(type)) && !businessName) businessName = name;
-      if (name && types.includes('Organization') && !organizationName) organizationName = name;
+      if (name && types.some((type) => isOrganizationEntityType(type)) && !businessName) businessName = name;
       const address = node.address;
       if (isRecord(address)) {
         if (!locality && typeof address.addressLocality === 'string') locality = cleanPlace(address.addressLocality);
@@ -262,7 +259,7 @@ export function readBusinessSignals(html: string, title: string | null): {
   }
   const agencyName = plainName(brandFromEvidence({
     siteName,
-    organizationName: businessName || organizationName,
+    organizationName: businessName,
     title,
   }) || '');
   return { agencyName, suburb: locality || areaServed || geo, region, country };
