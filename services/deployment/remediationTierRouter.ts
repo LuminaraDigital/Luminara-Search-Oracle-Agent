@@ -367,7 +367,10 @@ export function buildVerifiedRemediationPrBundle(input: {
   const llmsTrimmed = (input.llmsTxtContent || '').trim();
   const hasH1 = /^#\s+\S+/m.test(llmsTrimmed);
   const hasHttpsLink = new RegExp(`https://${cleanDomain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(llmsTrimmed);
-  const llmsPassed = hasH1 && hasHttpsLink;
+  // Comparison outlines keep <verify> cells on purpose. Only llms.txt and JSON-LD can block ready.
+  const stagedForReady = `${llmsTrimmed}\n${input.jsonLdContent || ''}`;
+  const hasPlaceholder = /<[^>\n]{1,80}>/.test(stagedForReady) || /your (agency|business) name/i.test(stagedForReady);
+  const llmsPassed = hasH1 && hasHttpsLink && !hasPlaceholder;
 
   let jsonLdPassed = false;
   let jsonLdDetail = 'Valid JSON-LD with @context https://schema.org, @type, and canonical url.';
@@ -399,9 +402,11 @@ export function buildVerifiedRemediationPrBundle(input: {
       id: 'llms_txt_structure',
       label: 'llms.txt structure (# H1 + canonical HTTPS link)',
       passed: llmsPassed,
-      detail: llmsPassed
-        ? `Verified H1 entity header and https://${cleanDomain} reference.`
-        : 'llms.txt is missing a top-level # H1 header or canonical https:// link.',
+      detail: hasPlaceholder
+        ? 'A placeholder such as <Your agency name> is still in the draft.'
+        : llmsPassed
+          ? `Draft has an H1 and a link to https://${cleanDomain}. The live file was not fetched.`
+          : 'llms.txt is missing a top-level # H1 header or canonical https:// link.',
     },
     {
       id: 'jsonld_schema_valid',
@@ -452,7 +457,7 @@ export function buildVerifiedRemediationPrBundle(input: {
     `## Luminara AEO/GEO Handoff (${cleanDomain})`,
     '',
     `**Finding:** ${title}${input.findingId ? ` (\`${input.findingId}\`)` : ''}`,
-    `**Pre-flight checks:** ${allPassed ? 'PASSED (3/3 deterministic checks)' : 'NEEDS ATTENTION'}`,
+    `**Draft checks:** ${allPassed ? '3 of 3 passed on this text. The live site was not fetched.' : 'Needs attention. Do not treat this draft as ready.'}`,
     '',
     '### Automated Pre-Flight Receipt',
     checkLines,
@@ -488,7 +493,7 @@ export function buildVerifiedRemediationPrBundle(input: {
   const cursorDeepLinkPrompt = [
     `Apply the Luminara AEO fix for ${cleanDomain}:`,
     `1. Write public/llms.txt and inject the validated Organization JSON-LD into the root layout head.`,
-    `2. Verify zero U+2014 em dashes and valid JSON-LD syntax (${allPassed ? 'pre-validated 3/3 pass' : 'check receipt'}).`,
+    `2. Check the draft for a placeholder name, an em dash (U+2014), and JSON-LD syntax (${allPassed ? 'draft text passed 3 of 3' : 'the receipt needs attention'}). The live site was not fetched.`,
     `3. Open branch ${branchName} and run read-back verification against https://${cleanDomain}/llms.txt.`,
   ].join('\n');
 

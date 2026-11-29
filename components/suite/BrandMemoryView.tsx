@@ -5,7 +5,7 @@ import { brandMemoryVaultService, type BrandMemoryEvent } from '../../services/m
 import { auditHistoryService, type AuditHistoryEntry } from '../../services/audit/auditHistoryService';
 import { formatAuDate } from '../../utils/formatAuDate';
 import { labsVisible } from '../../services/ui/labsAccess';
-import { auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
+import { CHECKLIST_POINTS_LABEL, CHECKLIST_POINTS_NOTE, auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
 import { auditQueryService } from '../../services/audit/auditQueryService';
 import {
   agencyWorkspaceService,
@@ -28,9 +28,10 @@ interface Props {
   dna: BusinessDNA | null;
   onNavigate: (view: AppView) => void;
   onOpenPaywall?: () => void;
+  initialTab?: 'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0';
 }
 
-export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall }) => {
+export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall, initialTab }) => {
   const [events, setEvents] = useState<BrandMemoryEvent[]>([]);
   const [audits, setAudits] = useState<AuditHistoryEntry[]>([]);
   const [diff, setDiff] = useState<AuditPeriodDiff | null>(null);
@@ -47,11 +48,12 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
   const [sentinelMsg, setSentinelMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const showDreaming = labsVisible();
-  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(showDreaming ? 'dreaming' : 'diff');
+  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(initialTab ?? (showDreaming ? 'dreaming' : 'diff'));
   const [mem0Facts, setMem0Facts] = useState<MemoryFact[]>([]);
 
   const planId = quota?.plan || 'free';
   const entitlements = entitlementsFor(planId);
+  const agencyLocked = entitlements.agencyClientLimit <= 0;
   const primaryDomain = audits[0]?.domain || '';
 
   const refresh = () => {
@@ -199,7 +201,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             Audits, chat notes, and competitor mentions stay in this workspace.
             Plan: <span className="text-gold-light font-semibold">{entitlements.title}</span>
             {' · '}
-            {entitlements.domainLimit} domains · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
+            Plan limit: {entitlements.domainLimit} {entitlements.domainLimit === 1 ? 'domain' : 'domains'} · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -271,7 +273,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                 </div>
                 <p className="text-[11px] text-gray-400 mt-2 line-clamp-2">{a.summary}</p>
                 <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-gray-400 tabular-nums">
-                  <span>Score {a.healthScore ?? 'n/a'}</span>
+                  <span title={CHECKLIST_POINTS_NOTE}>{CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'}</span>
                   <span>Citation {a.citationRatePercent ?? 'n/a'}%</span>
                   {a.competitorsMentioned.slice(0, 4).map((c) => (
                     <span key={c} className="text-gold/80">
@@ -301,7 +303,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             What changed{diff?.domain ? ` for ${diff.domain}` : ''}
           </h3>
           <p className="text-[11px] text-gray-400">
-            {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'} in memory. Each comparison stays on one domain.
+            Saved: {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'}. Each comparison stays on one domain. {CHECKLIST_POINTS_NOTE}
           </p>
           {!diff?.after ? (
             <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02] space-y-3">
@@ -382,7 +384,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
           <p className="text-[10px] text-gray-400 tabular-nums">{queryHits.length} match(es)</p>
           {queryHits.map((a) => (
             <div key={a.id} className="p-3 rounded-xl border border-white/10 text-xs text-gray-300 tabular-nums">
-              {a.domain} · {a.focus} · score {a.healthScore ?? 'n/a'} · {formatAuDate(a.measuredAt)}
+              {a.domain} · {a.focus} · {CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'} · {formatAuDate(a.measuredAt)}
             </div>
           ))}
         </div>
@@ -439,15 +441,27 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             Agency unlocks up to {entitlements.agencyClientLimit || 10} client workspaces (DNA + history).
             Current plan allows {entitlements.agencyClientLimit}.
           </p>
+          {agencyLocked && (
+            <p id="agency-add-locked" className="text-[11px] text-gray-400">
+              Add client stays off. This list is saved in the browser and needs the Agency plan. Clients on the dashboard are the account workspace.
+            </p>
+          )}
           <div className="flex gap-2">
             <input
               aria-label="New client workspace name"
+              aria-describedby={agencyLocked ? 'agency-add-locked' : undefined}
               value={newClientName}
               onChange={(e) => setNewClientName(e.target.value)}
-              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+              disabled={agencyLocked}
+              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
               placeholder="Client name"
             />
-            <button type="button" onClick={handleCreateClient} className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none">
+            <button
+              type="button"
+              onClick={handleCreateClient}
+              disabled={agencyLocked}
+              className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none"
+            >
               Add client
             </button>
           </div>
@@ -456,7 +470,9 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               <span className="text-2xl block mb-1">🏢</span>
               <p className="text-xs font-bold text-white">No Client Workspaces Created Yet</p>
               <p className="text-[11px] text-gray-400 max-w-sm mx-auto">
-                Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.
+                {agencyLocked
+                  ? 'Nothing is saved in this browser yet.'
+                  : 'Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.'}
               </p>
             </div>
           )}
@@ -497,7 +513,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               </div>
             </div>
           ))}
-          {entitlements.agencyClientLimit <= 0 && (
+          {agencyLocked && (
             <button
               type="button"
               onClick={() => onOpenPaywall?.()}
@@ -564,8 +580,11 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                       </span>
                     </div>
                     <div className="text-xs font-mono text-info-300 font-semibold mb-1">
-                      {fact.key}
+                      {fact.key === 'latest_health_score' ? CHECKLIST_POINTS_LABEL : fact.key}
                     </div>
+                    {fact.key === 'latest_health_score' && (
+                      <p className="text-[10px] text-gray-400 mb-1">{CHECKLIST_POINTS_NOTE}</p>
+                    )}
                     <p className="text-xs text-slate-200 leading-relaxed font-sans">
                       {fact.value}
                     </p>

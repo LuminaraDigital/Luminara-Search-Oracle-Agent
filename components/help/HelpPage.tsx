@@ -46,10 +46,21 @@ function FaqBody({ playSafe = false }: { playSafe?: boolean }) {
 function ContactBody({ playSafe = false }: { playSafe?: boolean }) {
   const emailId = useId();
   const messageId = useId();
+  function send(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const from = String(data.get('email') || '').trim();
+    const message = String(data.get('message') || '').trim();
+    const body = `From: ${from}\n\n${message}`;
+    window.location.href = `mailto:${CONTACT_EMAIL}?body=${encodeURIComponent(body)}`;
+  }
   return (
     <>
       <div className="mx-auto mt-16 max-w-xl text-left text-[15px] leading-relaxed text-[var(--color-ink-2)]">
-        <form className="space-y-4" action={`mailto:${CONTACT_EMAIL}`} method="post" encType="text/plain">
+        <p className="mb-4">
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </p>
+        <form className="space-y-4" onSubmit={send}>
           <div className="space-y-1.5">
             <label htmlFor={emailId} className="block text-sm text-ink">Your email</label>
             <div className="rounded-xl border border-gold/20 bg-black/50 transition-colors focus-within:border-gold/60">

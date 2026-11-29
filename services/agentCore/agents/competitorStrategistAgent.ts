@@ -168,7 +168,7 @@ export class CompetitorStrategistAgent {
     const competitorGaps: string[] = [];
     const message = serpEvidence.length === 0
       ? 'No search results collected. Competitor signals not measured.'
-      : 'No competitors found in this search sample.';
+      : `Search returned ${serpEvidence.length} ${serpEvidence.length === 1 ? 'result' : 'results'}. This step does not name competitors from them.`;
 
     emit({
       id: `strat-done-${Date.now()}`,
@@ -181,7 +181,7 @@ export class CompetitorStrategistAgent {
       evidenceSnippet: serpEvidence.length === 0
         ? 'Search returned 0 results. Competitor gaps omitted.'
         : message,
-      confidenceScore: serpEvidence.length === 0 ? 0 : 0.88,
+      confidenceScore: 0,
     });
 
     return { topCompetitors, competitorGaps };

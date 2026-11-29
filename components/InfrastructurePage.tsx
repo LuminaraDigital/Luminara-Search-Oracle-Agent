@@ -105,7 +105,7 @@ const accessRows = [
     capability: 'Hosted Instant Audit checks',
     guest: 'Not measured (or use own keys)',
     freeAccount: '3 checks per UTC day',
-    paidPass: 'Higher daily allowance by tier',
+    paidPass: 'No daily cap while the pass is active',
   },
   {
     capability: 'Ready-to-paste JSON-LD schema & /llms.txt Fix Pack',
@@ -133,9 +133,9 @@ const accessRows = [
   },
   {
     capability: 'Live ChatGPT, Perplexity & Google AI Overviews checks',
-    guest: 'With own DataForSEO login',
-    freeAccount: 'With own DataForSEO login',
-    paidPass: 'Included on Agency (or own DataForSEO login)',
+    guest: 'With your own search login',
+    freeAccount: 'With your own search login',
+    paidPass: 'Included on Agency, or your own search login',
   },
 ] as const;
 

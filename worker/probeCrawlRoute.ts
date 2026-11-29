@@ -52,15 +52,15 @@ export type ProbeCrawlResult = {
   /** When this result was read. A cached result keeps its original time. */
   checkedAt: string;
   /** Name and suburb stated on the homepage. Empty when the page did not say. */
-  detected: { agencyName: string; suburb: string };
+  detected: { agencyName: string; suburb: string; region: string; country: string };
 };
 
 type HomepageRead =
-  | { page: HomepageHead; pageReason: null; signals: { agencyName: string; suburb: string } }
+  | { page: HomepageHead; pageReason: null; signals: { agencyName: string; suburb: string; region: string; country: string } }
   | { page: null; pageReason: HomepageReadFailure };
 
 const failed = (pageReason: HomepageReadFailure): HomepageRead => ({ page: null, pageReason });
-const EMPTY_SIGNALS = { agencyName: '', suburb: '' };
+const EMPTY_SIGNALS = { agencyName: '', suburb: '', region: '', country: '' };
 
 /**
  * One GET of the homepage: public host and default port on every hop (fetchPublicUrl), 5 seconds
@@ -258,6 +258,8 @@ export async function handleProbeCrawlRoute(request: Request, env: Env): Promise
     host,
     agencyName: body.detected.agencyName,
     suburb: body.detected.suburb,
+    region: body.detected.region,
+    country: body.detected.country,
   });
   return json({ ...body, aiSample }, 200, {
     'cache-control': seconds ? 'private, no-store' : 'no-store',
@@ -274,6 +276,8 @@ async function withSample(request: Request, env: Env, parsed: unknown): Promise<
   const detected = isRecord(parsed.detected) ? parsed.detected : {};
   const agencyName = typeof detected.agencyName === 'string' ? detected.agencyName : '';
   const suburb = typeof detected.suburb === 'string' ? detected.suburb : '';
-  const aiSample = await collectAiAnswerSample(request, env, { host: parsed.host, agencyName, suburb });
+  const region = typeof detected.region === 'string' ? detected.region : '';
+  const country = typeof detected.country === 'string' ? detected.country : '';
+  const aiSample = await collectAiAnswerSample(request, env, { host: parsed.host, agencyName, suburb, region, country });
   return json({ ...parsed, aiSample }, 200, { 'cache-control': 'private, no-store' });
 }
