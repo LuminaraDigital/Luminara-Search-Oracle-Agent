@@ -24,6 +24,19 @@ describe('brand name from a host', () => {
     expect(organizationNameFromJson([
       { type: 'ProfessionalService', rawJson: JSON.stringify({ name: 'Luminara Digital' }) },
     ])).toBe('Luminara Digital');
+    expect(organizationNameFromJson([
+      { type: 'Dentist', rawJson: JSON.stringify({ name: 'Ada Clinic' }) },
+    ])).toBe('Ada Clinic');
+    expect(organizationNameFromJson([
+      {
+        type: 'WebPage',
+        rawJson: JSON.stringify({
+          '@type': 'WebPage',
+          name: 'Home',
+          '@graph': [{ '@type': 'Restaurant', name: 'Ada Kitchen' }],
+        }),
+      },
+    ])).toBe('Ada Kitchen');
     expect(brandNameFor('raywhite.com.au')).toBeNull();
     expect(brandNameFor('www.mcgrath.com.au', 'McGrath')).toBe('McGrath');
   });

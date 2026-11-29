@@ -20,6 +20,7 @@ import type { AiAnswerSample } from '../../services/audit/aiAnswerSample';
 import { FirstRunTour } from '../onboarding/FirstRunTour';
 import { ReportPdfButton } from './ReportPdfButton';
 import type { AuditHistoryEntry } from '../../services/audit/auditHistoryService';
+import { boardFindingsFromRestore, restoreSavedAudit } from '../../services/audit/savedAuditView';
 import { AgentMissionControl } from './AgentMissionControl';
 import { ProofOfAuditBadgeModal } from './ProofOfAuditBadgeModal';
 import { PROOF_BADGE_ENABLED } from '../../services/agentCore/tonAttestationService';
@@ -37,13 +38,11 @@ import { buildCursorMcpServersJson, mcpHttpUrlFromApiBase } from '../../services
 import { Button } from '../ui/Button';
 import { GuestScoutSummaryPanel } from './GuestScoutSummaryPanel';
 import { SuiteCitabilityChecklist } from './SuiteCitabilityChecklist';
-import { buildGuestScoutSummary, isDegradedScout, plainScoutVerdict, shouldGenerateAuditReport, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
+import { isDegradedScout, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
+import { shareAuditTeaser } from '../../services/audit/auditTeaserShare';
 import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import { guestNeedsFullAuditSignIn, hostedScoutPreRunCopy, requestGuestFullAuditSignIn, type HostedScoutRail } from '../../services/audit/hostedScoutRail';
 import { probeLlmCrawlerReadiness } from '../../services/audit/llmCrawlerProbe';
-import { canMintTeaserShare, createShareTeaser } from '../../services/share/shareReportClient';
-import { shareExternalLink } from '../../services/telegram/tma';
-import { TELEGRAM_MINI_APP_URL } from '../paywall/paymentOptions';
 import { qualifyHonestScout } from '../../services/referrals/referralClient';
 import { clearScoutReceipt, takeScoutReceipt } from '../../services/referrals/scoutReceiptCapture';
 import { beginHostedAuditRun, finishHostedAuditRun } from '../../services/audit/hostedAuditRun';
@@ -397,7 +396,8 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       if (crewResult.plainEnglishBrief && !result.plainEnglishBrief) {
         result.plainEnglishBrief = crewResult.plainEnglishBrief;
       }
-      setReport(result);
+      const { historySave, ...storedReport } = result;
+      setReport(storedReport);
       publishReportHash(formattedUrl);
       draftPersistenceService.clearDraft(DRAFT_KEYS.AUDIT_URL);
       if (crewResult.measurementStatus === 'measured' && !summary.evidenceEmpty) {
@@ -416,6 +416,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         }
       });
 
+      const accountSave = await historySave;
       try {
         const { saveAuditStrategyToProject } = await import('../../services/projects/projectClient');
         const saved = await saveAuditStrategyToProject({
@@ -440,6 +441,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       } catch {
         setStrategySaved(false);
         setPersistHint(withInvite(instantAuditPersistHint(sessionSignedIn, 'unsaved')));
+      }
+      if (!accountSave.ok && 'error' in accountSave) {
+        setPersistHint(withInvite(accountSave.error));
       }
 
       try {
@@ -474,45 +478,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
     setSharing(true);
     setShareNote(null);
     try {
-      let url = `${TELEGRAM_MINI_APP_URL}?startapp=${encodeURIComponent(`audit_${scoutSummary.domain}`)}`;
-      if (canMintTeaserShare()) {
-        const minted = await createShareTeaser({
-          domain: scoutSummary.domain,
-          verdict: plainScoutVerdict(scoutSummary.verdict),
-          topFix: scoutSummary.topFix,
-          evidenceNote: scoutSummary.evidenceUsed,
-          badges: scoutSummary.badges.map((badge) => ({
-            label: badge.label,
-            status: 'not_measured' as const,
-          })),
-          crawlerChecks: scoutSummary.crawlerChecks.map((check) => ({
-            id: check.id,
-            label: check.label,
-            status: 'not_measured' as const,
-            detail: check.detail,
-          })),
-          failed: scoutSummary.failureCodes,
-        });
-        if (minted.ok && minted.url) url = minted.url;
-        else if (mode === 'share') {
-          setShareNote(minted.error || 'Public teaser needs a Telegram or signed-in session. Sharing the Mini App link instead.');
-        }
-      } else if (mode === 'share') {
-        setShareNote('Public teaser links need Telegram or a signed-in session. Sharing the Mini App link instead.');
-      }
-      const text = `${plainScoutVerdict(scoutSummary.verdict)} Next: ${scoutSummary.topFix}`;
-      if (mode === 'copy') {
-        try {
-          await navigator.clipboard.writeText(`${text}\n${url}`);
-          setShareNote('Copied. The link is a redacted teaser or the Mini App, with no account secrets.');
-        } catch {
-          setShareNote(url);
-        }
-        return;
-      }
-      const shared = await shareExternalLink(url, text);
-      if (shared === 'copied') setShareNote('Copied. Open Telegram to paste it, or use Share teaser inside the Mini App.');
-      else if (shared === 'failed') setShareNote(url);
+      await shareAuditTeaser({ mode, summary: scoutSummary, note: setShareNote });
     } finally {
       setSharing(false);
     }
@@ -536,14 +502,15 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   };
 
   const openSavedAudit = (entry: AuditHistoryEntry) => {
-    const nextFocus: ReportFocus = entry.focus === 'SEO' || entry.focus === 'GEO' ? entry.focus : 'AEO';
-    const saved: GuardedAuditReport = { text: entry.reportExcerpt, sources: [], healthSite: false };
-    setFocus(nextFocus);
-    setUrl(entry.domain);
-    setReport(saved);
+    const restored = restoreSavedAudit(entry);
+    setFocus(restored.focus);
+    setUrl(restored.domain);
+    setReport(restored.report);
+    setScoutSummary(restored.scout);
+    setBoardFindings(boardFindingsFromRestore(restored.findings));
+    setCrewMeasurement(restored.measurement);
     window.history.replaceState(null, '', `/${auditReportHash(entry.id)}`);
     setError(null);
-    setScoutSummary(null);
   };
 
   const mintMcpKey = async () => {
@@ -911,7 +878,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         <div className="space-y-6">
           {probeSample ? <AiAnswerSamplePanel sample={probeSample} tone="night" /> : null}
           {dna?.suburb && dna.state ? (
-            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} />
+            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} domain={url} />
           ) : null}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 glass-morphism rounded-xl border border-gold/30">
             <div className="flex flex-wrap items-center gap-3">
