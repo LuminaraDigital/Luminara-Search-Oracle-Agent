@@ -468,6 +468,12 @@ describe('stored Organization cards on read', () => {
       }),
       row({
         id: 'finding-schema-org',
+        stableKey: 'url-type',
+        title: 'Add a business identity tag on https://clinic.example',
+        description: 'Tags on the page: https://schema.org/Hotel. A business identity tag was not among them.',
+      }),
+      row({
+        id: 'finding-schema-org',
         stableKey: 'faq-only',
         title: 'Add a business identity tag on https://clinic.example/faq',
         description: 'Tags on the page: faqpage. A business identity tag was not among them.',

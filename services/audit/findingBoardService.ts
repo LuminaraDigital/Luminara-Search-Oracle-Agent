@@ -3,6 +3,7 @@
  * Never map Oracle ValidatorFinding into this board.
  */
 import type { AuditFinding, FindingWorkStatus } from '../agentCore/types';
+import { isOrganizationEntityType } from './brandName';
 import { findingStableKey } from './findingStableKey';
 import { workerFetchWithAuthRetry, apiBase } from '../apiClient';
 import { noteWorkspaceDirty } from '../sync/workspaceSyncService';
@@ -249,13 +250,42 @@ export async function ingestCrewFindings(opts: {
   return merged;
 }
 
+function recordedTypeList(text: string): string[] {
+  const match = /Tags on the page:\s*([\s\S]+?)(?:\.\s+[A-Z]|\.\s*$|$)/i.exec(text);
+  if (!match) return [];
+  return match[1]
+    .split(/,|\band\b/i)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && part.toLowerCase() !== 'none');
+}
+
+function evidenceText(row: BoardFinding): string {
+  const evidence = row.evidence;
+  const how = evidence && typeof evidence === 'object' && 'howWeKnowItFailed' in evidence
+    ? evidence.howWeKnowItFailed
+    : '';
+  return `${row.description || ''}\n${typeof how === 'string' ? how : ''}`;
+}
+
+/**
+ * A stored critical identity card whose recorded tags now pass.
+ * shortcut: a card with no "Tags on the page" sentence stays until the next audit. This read has no page HTML.
+ */
+function orgMissResolvedOnRead(row: BoardFinding): boolean {
+  const criticalOrg = row.severity === 'critical'
+    && (row.id === 'finding-schema-org' || /^(Missing Organization|Organization markup is not on)\b/i.test(row.title || ''));
+  if (!criticalOrg) return false;
+  const types = recordedTypeList(evidenceText(row));
+  if (types.length === 0) return false;
+  return types.some((type) => isOrganizationEntityType(type));
+}
+
 export function listLocalFindings(domain: string): BoardFinding[] {
   const local = readLocal(domain);
-  if (local.length) return local;
-  const saved = readBag()[normalizeDomain(domain)];
+  const saved = local.length ? local : readBag()[normalizeDomain(domain)];
   if (!saved?.length) return [];
-  writeLocal(domain, saved);
-  return saved;
+  if (!local.length) writeLocal(domain, saved);
+  return saved.filter((row) => !orgMissResolvedOnRead(row));
 }
 
 /** Updates the board in place and marks the workspace dirty. It does not PATCH the findings API. */

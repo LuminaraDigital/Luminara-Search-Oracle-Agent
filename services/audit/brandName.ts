@@ -84,28 +84,276 @@ function schemaLeaf(type: string): string {
 }
 
 /**
- * Organization, a name ending in Organization, Corporation, LocalBusiness,
- * ProfessionalService, or RealEstateAgent.
- * shortcut: other LocalBusiness leaves (Dentist, Store, Hotel) still look missing. Add one when a live page uses it.
+ * schema.org Organization subtypes whose names do not already end in Organization.
+ * LocalBusiness and its subtypes are in this tree. Organization itself matches the suffix.
+ * shortcut: schema.org release 29.4. Add a leaf when a later release adds an Organization subtype whose name does not end in Organization.
  */
+const ORGANIZATION_SUBTYPES = new Set([
+  'accountingservice',
+  'adultentertainment',
+  'airline',
+  'amusementpark',
+  'animalshelter',
+  'artgallery',
+  'attorney',
+  'autobodyshop',
+  'autodealer',
+  'automatedteller',
+  'automotivebusiness',
+  'autopartsstore',
+  'autorental',
+  'autorepair',
+  'autowash',
+  'bakery',
+  'bankorcreditunion',
+  'barorpub',
+  'beautysalon',
+  'bedandbreakfast',
+  'bikestore',
+  'bookstore',
+  'bowlingalley',
+  'brewery',
+  'cafeorcoffeeshop',
+  'campground',
+  'casino',
+  'childcare',
+  'clothingstore',
+  'collegeoruniversity',
+  'comedyclub',
+  'communityhealth',
+  'computerstore',
+  'consortium',
+  'conveniencestore',
+  'cooperative',
+  'corporation',
+  'covidtestingfacility',
+  'dancegroup',
+  'dayspa',
+  'dentist',
+  'departmentstore',
+  'dermatology',
+  'diagnosticlab',
+  'dietnutrition',
+  'distillery',
+  'drycleaningorlaundry',
+  'electrician',
+  'electronicsstore',
+  'elementaryschool',
+  'emergency',
+  'emergencyservice',
+  'employmentagency',
+  'entertainmentbusiness',
+  'exercisegym',
+  'fastfoodrestaurant',
+  'financialservice',
+  'firestation',
+  'florist',
+  'foodestablishment',
+  'fundingagency',
+  'fundingscheme',
+  'furniturestore',
+  'gardenstore',
+  'gasstation',
+  'generalcontractor',
+  'geriatric',
+  'golfcourse',
+  'governmentoffice',
+  'grocerystore',
+  'gynecologic',
+  'hairsalon',
+  'hardwarestore',
+  'healthandbeautybusiness',
+  'healthclub',
+  'highschool',
+  'hobbyshop',
+  'homeandconstructionbusiness',
+  'homegoodsstore',
+  'hospital',
+  'hostel',
+  'hotel',
+  'housepainter',
+  'hvacbusiness',
+  'icecreamshop',
+  'individualphysician',
+  'insuranceagency',
+  'internetcafe',
+  'jewelrystore',
+  'legalservice',
+  'library',
+  'librarysystem',
+  'liquorstore',
+  'localbusiness',
+  'locksmith',
+  'lodgingbusiness',
+  'medicalbusiness',
+  'medicalclinic',
+  'mensclothingstore',
+  'middleschool',
+  'midwifery',
+  'mobilephonestore',
+  'motel',
+  'motorcycledealer',
+  'motorcyclerepair',
+  'movierentalstore',
+  'movietheater',
+  'movingcompany',
+  'musicgroup',
+  'musicstore',
+  'nailsalon',
+  'ngo',
+  'nightclub',
+  'notary',
+  'nursing',
+  'obstetric',
+  'officeequipmentstore',
+  'oncologic',
+  'onlinebusiness',
+  'onlinemarketplace',
+  'onlinestore',
+  'optician',
+  'optometric',
+  'otolaryngologic',
+  'outletstore',
+  'pawnshop',
+  'pediatric',
+  'performinggroup',
+  'petstore',
+  'pharmacy',
+  'physician',
+  'physiciansoffice',
+  'physiotherapy',
+  'plasticsurgery',
+  'plumber',
+  'podiatric',
+  'policestation',
+  'politicalparty',
+  'postoffice',
+  'preschool',
+  'primarycare',
+  'professionalservice',
+  'project',
+  'psychiatric',
+  'publichealth',
+  'publicswimmingpool',
+  'radiostation',
+  'realestateagent',
+  'recyclingcenter',
+  'researchproject',
+  'resort',
+  'restaurant',
+  'roofingcontractor',
+  'school',
+  'selfstorage',
+  'shoestore',
+  'shoppingcenter',
+  'skiresort',
+  'sportinggoodsstore',
+  'sportsactivitylocation',
+  'sportsclub',
+  'sportsteam',
+  'stadiumorarena',
+  'store',
+  'tattooparlor',
+  'televisionstation',
+  'tenniscomplex',
+  'theatergroup',
+  'tireshop',
+  'touristinformationcenter',
+  'toystore',
+  'travelagency',
+  'vacationrental',
+  'veterinarycare',
+  'wholesalestore',
+  'winery',
+  'workersunion',
+]);
+
 export function isOrganizationEntityType(type: string): boolean {
   const leaf = schemaLeaf(type);
   if (!leaf) return false;
   if (leaf.endsWith('organization')) return true;
-  return leaf === 'corporation' || leaf === 'localbusiness' || leaf === 'professionalservice' || leaf === 'realestateagent';
+  return ORGANIZATION_SUBTYPES.has(leaf);
 }
 
-/** Name on an Organization block or a clear org-equivalent type such as ProfessionalService. */
+const JSON_LD_NODE_CAP = 200;
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function typeTokens(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : [value];
+  const out: string[] = [];
+  for (const item of list) {
+    if (typeof item === 'string' && item.trim()) out.push(item);
+  }
+  return out;
+}
+
+function walkJsonLd(
+  node: unknown,
+  budget: { n: number },
+  visit: (record: Record<string, unknown>) => string | undefined,
+): string | null {
+  if (budget.n >= JSON_LD_NODE_CAP) return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = walkJsonLd(item, budget, visit);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isJsonRecord(node)) return null;
+  budget.n += 1;
+  const hit = visit(node);
+  if (hit) return hit;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '@type' || key === '@context') continue;
+    if (value && typeof value === 'object') {
+      const found = walkJsonLd(value, budget, visit);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function recordName(record: Record<string, unknown>): string {
+  return cleanScrapedName(typeof record.name === 'string' ? record.name : '');
+}
+
+/** True when the type field or the JSON-LD body (@graph, @type array, or a nested entity) is an organization type. */
+export function schemaDeclaresOrganization(schema: { type?: string | null; rawJson?: string | null }): boolean {
+  if (schema.type && isOrganizationEntityType(schema.type)) return true;
+  if (!schema.rawJson) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(schema.rawJson);
+  } catch {
+    return false;
+  }
+  return walkJsonLd(parsed, { n: 0 }, (record) => (
+    typeTokens(record['@type']).some((type) => isOrganizationEntityType(type)) ? 'yes' : undefined
+  )) === 'yes';
+}
+
+/** Name on an organization block, including one nested in @graph or under another type. */
 export function organizationNameFromJson(schemas: Array<{ type: string; rawJson: string }>): string | null {
   for (const schema of schemas) {
-    if (!isOrganizationEntityType(schema.type)) continue;
+    let parsed: unknown;
     try {
-      const raw = JSON.parse(schema.rawJson) as { name?: unknown };
-      const name = cleanScrapedName(typeof raw.name === 'string' ? raw.name : '');
-      if (name) return name;
+      parsed = JSON.parse(schema.rawJson);
     } catch {
       continue;
     }
+    if (isOrganizationEntityType(schema.type) && isJsonRecord(parsed)) {
+      const name = recordName(parsed);
+      if (name) return name;
+    }
+    const nested = walkJsonLd(parsed, { n: 0 }, (record) => {
+      if (!typeTokens(record['@type']).some((type) => isOrganizationEntityType(type))) return undefined;
+      return recordName(record) || undefined;
+    });
+    if (nested) return nested;
   }
   return null;
 }
