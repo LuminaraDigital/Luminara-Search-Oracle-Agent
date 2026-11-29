@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { handleFindingsRoute } from '../worker/findingsService';
 import { findingStableKey } from '../services/audit/findingStableKey';
-import { retireStaleOrgFindings, type BoardFinding } from '../services/audit/findingBoardService';
+import { listLocalFindings, retireStaleOrgFindings, type BoardFinding } from '../services/audit/findingBoardService';
 import { sampleAiSaidFixtures } from '../services/audit/sampleAiSaidFixtures';
 import type { Env } from '../worker/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
@@ -439,5 +439,60 @@ describe('retireStaleOrgFindings', () => {
     ];
     expect(retireStaleOrgFindings(previous, incoming)).toEqual([]);
     expect(retireStaleOrgFindings(previous, [])).toEqual([]);
+  });
+});
+
+describe('stored Organization cards on read', () => {
+  const row = (partial: Partial<BoardFinding> & Pick<BoardFinding, 'id' | 'stableKey' | 'title'>): BoardFinding => ({
+    domain: 'clinic.example',
+    category: 'schema',
+    severity: 'critical',
+    description: '',
+    status: 'open',
+    ...partial,
+  });
+
+  it('hides a critical card when the recorded tags now count as a business identity', () => {
+    const session = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => session.get(key) ?? null,
+      setItem: (key: string, value: string) => { session.set(key, value); },
+      removeItem: (key: string) => { session.delete(key); },
+    });
+    session.set('luminara_findings_v1_clinic.example', JSON.stringify([
+      row({
+        id: 'finding-schema-org',
+        stableKey: 'dentist',
+        title: 'Add a business identity tag on https://clinic.example',
+        description: 'Tags on the page: dentist and faqpage. A business identity tag was not among them.',
+      }),
+      row({
+        id: 'finding-schema-org',
+        stableKey: 'url-type',
+        title: 'Add a business identity tag on https://clinic.example',
+        description: 'Tags on the page: https://schema.org/Hotel. A business identity tag was not among them.',
+      }),
+      row({
+        id: 'finding-schema-org',
+        stableKey: 'faq-only',
+        title: 'Add a business identity tag on https://clinic.example/faq',
+        description: 'Tags on the page: faqpage. A business identity tag was not among them.',
+      }),
+      row({
+        id: 'finding-schema-org',
+        stableKey: 'legacy',
+        title: 'Missing Organization markup',
+        description: 'Schema types found: none.',
+      }),
+      row({
+        id: 'finding-thin-content',
+        stableKey: 'thin',
+        title: 'These pages are too short',
+        category: 'content_quality',
+        severity: 'high',
+      }),
+    ]));
+    expect(listLocalFindings('clinic.example').map((finding) => finding.stableKey)).toEqual(['faq-only', 'legacy', 'thin']);
+    vi.unstubAllGlobals();
   });
 });
