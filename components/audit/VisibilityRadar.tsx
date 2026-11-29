@@ -104,6 +104,13 @@ export function mentionLabel(tally: MentionTally, unit: 'queries' | 'web results
     return `mentioned in ${tally.mentioned} of ${tally.total} ${unit}`;
 }
 
+/** The web-result sentence the brief prints. Same shape as mentionLabel. */
+export function webMentionFromReport(markdown: string): MentionTally | null {
+    const match = markdown.match(/mentioned in (\d+) of (\d+) web results/i);
+    if (!match) return null;
+    return wholePair(Number(match[1]), Number(match[2]));
+}
+
 /** Header for the rows on screen, including rows that were not measured. */
 export function radarRowCaption(rows: ReadonlyArray<{ status: RadarStatus }>): string | null {
     if (!rows.length) return null;

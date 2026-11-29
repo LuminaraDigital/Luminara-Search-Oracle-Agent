@@ -1,4 +1,5 @@
 import { LIVE_ANSWER_CHECKS } from './engineCoverage';
+import { PLAN_ENTITLEMENTS } from '../plans/planEntitlements';
 
 /** Audience line for home and pricing. It does not claim clients or offices. */
 export const REAL_ESTATE_AUDIENCE =
@@ -43,7 +44,7 @@ export const PRICING_HERO: MarketingHeroCopy = {
   eyebrow: 'Pricing',
   titleLead: 'Plans for audits, share links,',
   titleEm: 'and reminders.',
-  lede: `${REAL_ESTATE_AUDIENCE} Free covers Sample scouts and a daily hosted Instant Audit allowance after you create an account. Starter is web audits only. Growth adds IDE access and shareable reports. Agency adds API access and client workspaces. ${LIVE_ANSWER_CHECKS}`,
+  lede: `${REAL_ESTATE_AUDIENCE} A free account includes 3 hosted Instant Audit checks a day, ${PLAN_ENTITLEMENTS.free.mcpDailyCallLimit} MCP calls a day, and ${PLAN_ENTITLEMENTS.free.shareDailyLimit} share links a day. Starter adds white-label PDFs, ${PLAN_ENTITLEMENTS.starter.shareDailyLimit} share links a day, and ${PLAN_ENTITLEMENTS.starter.mcpDailyCallLimit} MCP calls a day. Growth removes the daily cap on share links and MCP. Agency adds API access and client workspaces. ${LIVE_ANSWER_CHECKS}`,
 };
 
 export const METHODOLOGY_HERO: MarketingHeroCopy = {

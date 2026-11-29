@@ -67,7 +67,7 @@ const CHECK_LABEL: Record<LlmCrawlerCheckId, string> = {
   llms_txt: 'AI guide file',
   llms_structure: 'AI guide file shape',
   ai_bot_directives: 'Crawler access',
-  cite_paths: 'Pages crawlers can open',
+  cite_paths: 'Paths robots.txt does not block',
   ai_txt: 'Optional AI notes file',
 };
 
@@ -267,7 +267,7 @@ function evaluateCitePaths(bots: LlmCrawlerCheck, groups: Map<string, RobotGroup
     return check('cite_paths', 'not_measured', 'robots.txt was not available, so cite paths were not measured.');
   }
   if (!groups) {
-    return check('cite_paths', 'pass', 'No robots.txt was found. Homepage, /llms.txt and /sitemap.xml are not blocked by a robots rule.');
+    return check('cite_paths', 'pass', 'No robots.txt was found, so no robots rule blocks /, /llms.txt, or /sitemap.xml. This does not mean those files exist.');
   }
   const hits: string[] = [];
   for (const bot of LLM_CRAWLER_BOTS) {
@@ -276,7 +276,7 @@ function evaluateCitePaths(bots: LlmCrawlerCheck, groups: Map<string, RobotGroup
     }
   }
   if (hits.length === 0) {
-    return check('cite_paths', 'pass', 'Homepage, /llms.txt and /sitemap.xml are not blocked for the named AI crawlers.');
+    return check('cite_paths', 'pass', 'No robots rule blocks /, /llms.txt, or /sitemap.xml for the named AI crawlers. This does not mean those files exist.');
   }
   const shown = hits.slice(0, 4);
   const extra = hits.length - shown.length;

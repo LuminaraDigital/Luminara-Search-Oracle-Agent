@@ -5,7 +5,7 @@ import { brandMemoryVaultService, type BrandMemoryEvent } from '../../services/m
 import { auditHistoryService, type AuditHistoryEntry } from '../../services/audit/auditHistoryService';
 import { formatAuDate } from '../../utils/formatAuDate';
 import { labsVisible } from '../../services/ui/labsAccess';
-import { auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
+import { CHECKLIST_POINTS_LABEL, CHECKLIST_POINTS_NOTE, auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
 import { auditQueryService } from '../../services/audit/auditQueryService';
 import {
   agencyWorkspaceService,
@@ -199,7 +199,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             Audits, chat notes, and competitor mentions stay in this workspace.
             Plan: <span className="text-gold-light font-semibold">{entitlements.title}</span>
             {' · '}
-            {entitlements.domainLimit} domains · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
+            Plan limit: {entitlements.domainLimit} {entitlements.domainLimit === 1 ? 'domain' : 'domains'} · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -271,7 +271,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                 </div>
                 <p className="text-[11px] text-gray-400 mt-2 line-clamp-2">{a.summary}</p>
                 <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-gray-400 tabular-nums">
-                  <span>Score {a.healthScore ?? 'n/a'}</span>
+                  <span title={CHECKLIST_POINTS_NOTE}>{CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'}</span>
                   <span>Citation {a.citationRatePercent ?? 'n/a'}%</span>
                   {a.competitorsMentioned.slice(0, 4).map((c) => (
                     <span key={c} className="text-gold/80">
@@ -301,7 +301,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             What changed{diff?.domain ? ` for ${diff.domain}` : ''}
           </h3>
           <p className="text-[11px] text-gray-400">
-            {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'} in memory. Each comparison stays on one domain.
+            Saved: {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'}. Each comparison stays on one domain. {CHECKLIST_POINTS_NOTE}
           </p>
           {!diff?.after ? (
             <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02] space-y-3">
@@ -382,7 +382,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
           <p className="text-[10px] text-gray-400 tabular-nums">{queryHits.length} match(es)</p>
           {queryHits.map((a) => (
             <div key={a.id} className="p-3 rounded-xl border border-white/10 text-xs text-gray-300 tabular-nums">
-              {a.domain} · {a.focus} · score {a.healthScore ?? 'n/a'} · {formatAuDate(a.measuredAt)}
+              {a.domain} · {a.focus} · {CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'} · {formatAuDate(a.measuredAt)}
             </div>
           ))}
         </div>
@@ -564,8 +564,11 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                       </span>
                     </div>
                     <div className="text-xs font-mono text-info-300 font-semibold mb-1">
-                      {fact.key}
+                      {fact.key === 'latest_health_score' ? CHECKLIST_POINTS_LABEL : fact.key}
                     </div>
+                    {fact.key === 'latest_health_score' && (
+                      <p className="text-[10px] text-gray-400 mb-1">{CHECKLIST_POINTS_NOTE}</p>
+                    )}
                     <p className="text-xs text-slate-200 leading-relaxed font-sans">
                       {fact.value}
                     </p>

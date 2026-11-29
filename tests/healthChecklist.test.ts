@@ -65,7 +65,7 @@ describe('unmeasured page-health checks', () => {
     expect(brief).toContain('mentioned in 7 of 9 web results');
     expect(brief).not.toContain('not measured this run');
     expect(brief).not.toContain('There are no steps to list for this run.');
-    expect(brief).toContain('#### 2 steps for the checks that failed:');
+    expect(brief).toContain('#### 2 steps for the page checks that failed:');
     expect(brief).toContain('**The takeaway:** 2 checks failed.');
     expect(scoreLine(line, true)).toBe('2 of 4 checks passed, 2 failed');
     expect(measuredChecks(line, true)).toEqual({ passed: 2, total: 4 });
