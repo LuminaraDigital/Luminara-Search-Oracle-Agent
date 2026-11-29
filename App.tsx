@@ -141,6 +141,7 @@ import {
   marketingViewFromPathname,
   pathForMarketingView,
   resolveAppView,
+  sameDocumentProductView,
   urlForView,
 } from './utils/marketingRoutes';
 import { applyDocumentMetaForView } from './services/marketing/documentMeta';
@@ -395,6 +396,16 @@ const App: React.FC = () => {
   const [activeTool, setActiveTool] = useState<{ name: string; stage: string; output?: string } | null>(null);
   const [_headerSearch, setHeaderSearch] = useState('');
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const logoutRef = useRef(logoutToLanding);
+  logoutRef.current = logoutToLanding;
+  useEffect(() => {
+    const onSignOut = () => {
+      setIsKeyModalOpen(false);
+      void logoutRef.current();
+    };
+    window.addEventListener('luminara-sign-out', onSignOut);
+    return () => window.removeEventListener('luminara-sign-out', onSignOut);
+  }, []);
   const { requestConfirm, confirmModal } = useConfirm();
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
   const moreBtnContainerRef = useRef<HTMLDivElement>(null);
@@ -561,19 +572,19 @@ const App: React.FC = () => {
   const navSignedIn = marketingNavSignedIn(appAuth.loading, appAuth.authenticated, hasPersistedAuthSession());
   const marketingChrome: MarketingChrome = {
     links: [
-      { label: 'Why', onClick: () => setView(AppView.WHY_US), current: view === AppView.WHY_US },
-      { label: 'How it works', onClick: () => setView(AppView.INFRASTRUCTURE), current: view === AppView.INFRASTRUCTURE },
-      { label: 'AI', onClick: () => setView(AppView.INTELLIGENCE), current: view === AppView.INTELLIGENCE },
-      { label: 'Pricing', onClick: () => setView(AppView.PRICING), current: view === AppView.PRICING },
+      { label: 'Why', href: '/why', onClick: () => setView(AppView.WHY_US), current: view === AppView.WHY_US },
+      { label: 'How it works', href: '/how-it-works', onClick: () => setView(AppView.INFRASTRUCTURE), current: view === AppView.INFRASTRUCTURE },
+      { label: 'AI', href: '/ai', onClick: () => setView(AppView.INTELLIGENCE), current: view === AppView.INTELLIGENCE },
+      { label: 'Pricing', href: '/pricing', onClick: () => setView(AppView.PRICING), current: view === AppView.PRICING },
       // Path-driven view: no single view URL, so the link loads /free-tools like the footer link does.
-      { label: 'Free tools', onClick: () => window.location.assign(FREE_TOOLS_PATH), current: view === AppView.FREE_TOOLS },
-      { label: 'Learn', onClick: () => window.location.assign(LEARN_PATH), current: view === AppView.LEARN },
+      { label: 'Free tools', href: FREE_TOOLS_PATH, onClick: () => window.location.assign(FREE_TOOLS_PATH), current: view === AppView.FREE_TOOLS },
+      { label: 'Learn', href: LEARN_PATH, onClick: () => window.location.assign(LEARN_PATH), current: view === AppView.LEARN },
     ],
     primaryCta: navSignedIn
-      ? { label: 'New audit', onClick: () => enterInstantAudit() }
+      ? { label: 'New audit', href: '/#instant_audit', onClick: () => enterInstantAudit() }
       : { label: 'Start free', onClick: () => openLoginWall('signup') },
     secondaryCta: navSignedIn
-      ? { label: 'Dashboard', onClick: () => enterApp(AppView.DASHBOARD) }
+      ? { label: 'Dashboard', href: '/#dashboard', onClick: () => enterApp(AppView.DASHBOARD) }
       : { label: 'Sign in', onClick: () => openLoginWall('signin') },
     onHome: () => setView(AppView.LANDING),
     userLabel: appAuth.authenticated ? appAuth.label || null : null,
@@ -662,22 +673,53 @@ const App: React.FC = () => {
       }
     };
 
-    const handleLocation = () => {
-      const h = window.location.hash.replace('#', '').toUpperCase();
-      if (h === 'SETTINGS' || h === 'INTEGRATIONS') {
+    const applyUrl = (withContinuum: boolean) => {
+      const h = window.location.hash.replace(/^#/, '').toUpperCase();
+      if (h === 'SETTINGS' || h === 'INTEGRATIONS' || h === 'KEYS') {
         setIsKeyModalOpen(true);
-        return;
+        if (h === 'SETTINGS' || h === 'INTEGRATIONS') return;
       }
       const next = viewFromLocation();
-      if (next) {
-        applyContinuumForView(next);
-        setViewState(next);
+      if (!next || next === viewRef.current) return;
+      if (withContinuum) applyContinuumForView(next);
+      setViewState(next);
+    };
+    const onAnchorClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest('a');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('mailto:') || href.startsWith('tel:')) return;
+      let url: URL;
+      try {
+        url = new URL(href, window.location.href);
+      } catch {
+        return;
       }
+      if (url.origin !== window.location.origin) return;
+      const next = sameDocumentProductView(window.location.pathname, url.pathname, url.hash);
+      if (!next) return;
+      event.preventDefault();
+      setView(next);
     };
     // #settings / #integrations deep links open the key modal on first load too.
     if (['SETTINGS', 'INTEGRATIONS'].includes(window.location.hash.replace('#', '').toUpperCase())) setIsKeyModalOpen(true);
-    window.addEventListener('hashchange', handleLocation);
-    window.addEventListener('popstate', handleLocation);
+    const previousPush = history.pushState;
+    const previousReplace = history.replaceState;
+    history.pushState = function (data: unknown, unused: string, url?: string | URL | null) {
+      previousPush.call(history, data, unused, url);
+      applyUrl(false);
+    };
+    history.replaceState = function (data: unknown, unused: string, url?: string | URL | null) {
+      previousReplace.call(history, data, unused, url);
+      applyUrl(false);
+    };
+    const onHash = () => applyUrl(true);
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    document.addEventListener('click', onAnchorClick);
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -685,10 +727,13 @@ const App: React.FC = () => {
       unsubRem();
       unsubAgent();
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('hashchange', handleLocation);
-      window.removeEventListener('popstate', handleLocation);
+      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
+      document.removeEventListener('click', onAnchorClick);
+      history.pushState = previousPush;
+      history.replaceState = previousReplace;
     };
-  }, [applyContinuumForView]);
+  }, [applyContinuumForView, setView]);
 
   const liveServiceRef = useRef<{ start: () => Promise<void>; stop: () => Promise<void> } | null>(null);
 
@@ -1304,7 +1349,7 @@ const App: React.FC = () => {
     >
       <PremiumAtmosphere intensity="subtle" />
       {/* Universal Top Header - Responsive, guaranteed no overflow */}
-      <header data-testid="app-header" className="flex flex-wrap sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center items-center justify-between gap-1 sm:gap-2 px-2.5 sm:px-6 py-1 sm:py-2.5 z-50 border-b border-[color:var(--color-rule)] shrink-0 bg-[var(--color-paper)] w-full max-w-full min-w-0">
+      <header data-testid="app-header" className="flex flex-nowrap sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center items-center justify-between gap-1 sm:gap-2 px-2.5 sm:px-6 py-1 sm:py-2.5 z-50 border-b border-[color:var(--color-rule)] shrink-0 bg-[var(--color-paper)] w-full max-w-full min-w-0">
         {/* Left: Brand Identity */}
         <button
           type="button"
@@ -1332,14 +1377,14 @@ const App: React.FC = () => {
         </button>
 
         {/* Center: Suite Switcher & Quick Navigation */}
-        <nav className="order-last flex basis-full flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar overscroll-x-contain [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] sm:order-none sm:basis-auto sm:min-w-0 sm:overflow-visible sm:[mask-image:none] px-0.5" aria-label="Primary tools">
+        <nav className="flex min-w-0 items-center gap-1 px-0.5 xl:min-w-0 xl:flex-1" aria-label="Primary tools">
           <Button
             variant="ghost"
             size="none"
             onClick={() => setView(AppView.ORACLE_AGENT)}
             data-header-item="ask"
             aria-pressed={view === AppView.ORACLE_AGENT}
-            className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
+            className={`hidden xl:inline-flex px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
               view === AppView.ORACLE_AGENT ? 'bg-gold/20 text-gold-light hover:text-gold-light hover:bg-gold/20 border border-gold/40' : ''
             }`}
           >
@@ -1365,7 +1410,7 @@ const App: React.FC = () => {
             onClick={() => setView(AppView.INSTANT_AUDIT)}
             data-header-item="instant-audit"
             aria-pressed={view === AppView.INSTANT_AUDIT}
-            className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
+            className={`hidden xl:inline-flex px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
               view === AppView.INSTANT_AUDIT ? 'bg-gold/20 text-gold-light hover:text-gold-light hover:bg-gold/20 border border-gold/40' : ''
             }`}
           >
@@ -1407,6 +1452,7 @@ const App: React.FC = () => {
               data-header-item="more"
               aria-haspopup="menu"
               aria-expanded={showSuiteMenu}
+              aria-label="Menu"
               aria-pressed={[AppView.DASHBOARD, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)}
               className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
                 [AppView.DASHBOARD, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)
@@ -1414,8 +1460,9 @@ const App: React.FC = () => {
                   : ''
               }`}
             >
-              <span>More</span>
-              <ICONS.ChevronDown className="w-3 h-3 text-gold" />
+              <ICONS.List className="w-4 h-4 xl:hidden" />
+              <span className="hidden xl:inline">More</span>
+              <ICONS.ChevronDown className="hidden xl:inline w-3 h-3 text-gold" />
             </Button>
 
             {/* Portal: the header nav scrolls sideways and would otherwise clip this phone sheet. */}
@@ -1466,6 +1513,20 @@ const App: React.FC = () => {
                     {inDesktop && <span className="sr-only"> (opens in browser)</span>}
                   </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
+                  <button
+                    type="button"
+                    onClick={() => { setView(AppView.ORACLE_AGENT); setShowSuiteMenu(false); }}
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <span>Ask</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setView(AppView.INSTANT_AUDIT); setShowSuiteMenu(false); }}
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <span>Instant Audit</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => { setView(AppView.IDEA_SCOUT); setShowSuiteMenu(false); }}
@@ -1607,14 +1668,14 @@ const App: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => { setMode(OracleMode.FLASH); setAnswerDepth('quick'); setShowSuiteMenu(false); }}
-                    className="hidden lg:flex xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
                     Quick answers
                   </button>
                   <button
                     type="button"
                     onClick={() => { setMode(OracleMode.DEEP_THINK); setAnswerDepth('thorough'); setShowSuiteMenu(false); }}
-                    className="hidden lg:flex xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
                     Thorough answers
                   </button>
@@ -1651,7 +1712,7 @@ const App: React.FC = () => {
             onClick={() => setIsOmnibarOpen(true)}
             data-testid="header-search"
             data-header-item="search"
-            className="inline-flex items-center gap-1.5 px-1.5 py-2 min-h-11 rounded-full bg-white/5 hover:bg-gold/10 border border-white/10 hover:border-gold/40 text-xs font-mono font-normal normal-case tracking-normal shrink-0"
+            className="hidden lg:inline-flex items-center gap-1.5 px-1.5 py-2 min-h-11 rounded-full bg-white/5 hover:bg-gold/10 border border-white/10 hover:border-gold/40 text-xs font-mono font-normal normal-case tracking-normal shrink-0"
             title="Open Omnibar (Cmd+K)"
             aria-label="Jump to a tool"
           >
@@ -1662,7 +1723,7 @@ const App: React.FC = () => {
         </nav>
 
         {/* Right: Native LLM Trinity HUD, Omnibar, Theme, Agent Badge, DNA, Mode, Settings, Log out */}
-        <div className="flex flex-nowrap items-center justify-end gap-1 max-sm:overflow-x-auto no-scrollbar sm:gap-2.5 sm:shrink-0 sm:overflow-visible">
+        <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1 overflow-x-auto no-scrollbar sm:gap-2.5 sm:shrink-0 sm:overflow-visible">
           {/* Native Trinity (Groq, NVIDIA NIM, Ollama) Engine Status & Priority */}
           {advancedUi && <NativeEngineHUD />}
 
@@ -1740,7 +1801,7 @@ const App: React.FC = () => {
             <ICONS.Settings className="w-4 h-4" />
           </Button>
 
-          <div className="hidden max-lg:flex xl:flex items-center bg-[var(--color-paper-2)] rounded p-0.5 border border-[var(--color-rule)] shrink-0" role="group" aria-label="Answer mode">
+          <div className="hidden xl:flex items-center bg-[var(--color-paper-2)] rounded p-0.5 border border-[var(--color-rule)] shrink-0" role="group" aria-label="Answer mode">
             <Button
               variant="ghost"
               size="none"

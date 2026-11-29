@@ -410,6 +410,8 @@ describe('Instant Audit public target', () => {
   it('rejects localhost, IP literals, and special-use suffixes before a hosted run', () => {
     expect(validateAuditTargetUrl('')).toMatch(/website address/i);
     expect(validateAuditTargetUrl('https://stripe.com/pricing')).toBeNull();
+    expect(validateAuditTargetUrl('not a url !!')).toBe('That is not a website address. Use a domain such as yourbrand.com.');
+    expect(validateAuditTargetUrl('not a url !!')).not.toMatch(/local hosts/i);
     for (const host of ['localhost', 'http://127.0.0.1/', '10.0.0.1', '169.254.169.254', '192.168.1.9', '8.8.8.8', 'printer.local', 'db.internal', '[::1]']) {
       expect(validateAuditTargetUrl(host), host).toMatch(/public website/i);
     }
