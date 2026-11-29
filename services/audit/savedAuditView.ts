@@ -18,6 +18,7 @@ export type SavedScoutBadge = {
 };
 const SEVERITY = ['critical', 'high', 'medium', 'low'] as const;
 const FINDING_STATUS = ['open', 'in_progress', 'done', 'wont_fix'] as const;
+const FINDING_CATEGORY = ['schema', 'technical', 'content_quality', 'eeat', 'citations', 'competitor_gap'] as const;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 export type SavedAuditFinding = {
@@ -26,6 +27,7 @@ export type SavedAuditFinding = {
   description: string;
   severity: (typeof SEVERITY)[number];
   status: (typeof FINDING_STATUS)[number];
+  category?: (typeof FINDING_CATEGORY)[number];
 };
 
 export type SavedAuditView = {
@@ -54,20 +56,6 @@ export type RestoredAuditReport = {
   text: string;
   sources: Array<{ uri: string; title: string }>;
   healthSite: boolean;
-  empiricalSummary?: {
-    targetDomain: string;
-    brandName: string;
-    totalQueriesTested: number;
-    queriesCitedCount: number;
-    citationRatePercent: number | null;
-    topCitedCompetitor: string | null;
-    evidenceList: [];
-    entityClarityScore: null;
-    lastAudited: number;
-    measurementStatus: 'measured';
-    webResultsMentioned: number;
-    webResultsTotal: number;
-  };
 };
 
 export type RestoredAudit = {
@@ -95,7 +83,7 @@ export type RestoredAudit = {
     id: string;
     domain: string;
     stableKey: string;
-    category: 'content_quality';
+    category?: (typeof FINDING_CATEGORY)[number];
     severity: SavedAuditFinding['severity'];
     title: string;
     description: string;
@@ -180,12 +168,14 @@ function parseFindings(raw: unknown): SavedAuditFinding[] {
     if (!row || typeof row.id !== 'string' || !ID_RE.test(row.id)) continue;
     const title = clip(row.title, 200);
     if (!title) continue;
+    const category = oneOf(row.category, FINDING_CATEGORY);
     findings.push({
       id: row.id,
       title,
       description: clip(row.description, 500),
       severity: oneOf(row.severity, SEVERITY) || 'medium',
       status: oneOf(row.status, FINDING_STATUS) || 'open',
+      ...(category ? { category } : {}),
     });
     if (findings.length === 20) break;
   }
@@ -275,7 +265,7 @@ export function buildSavedAuditView(input: {
   measurementStatus: 'measured' | 'not_measured';
   healthSite: boolean;
   sources?: Array<{ uri: string; title: string }>;
-  findings?: ReadonlyArray<{ id?: string; title?: string; description?: string; severity?: string; status?: string }>;
+  findings?: ReadonlyArray<{ id?: string; title?: string; description?: string; severity?: string; status?: string; category?: string }>;
 }): SavedAuditView | null {
   return parseSavedView({
     domain: input.summary.domain,
@@ -305,18 +295,26 @@ function focusOf(value: string): ReportFocus {
   return 'AEO';
 }
 
-function percentOrNull(value: number | null): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return null;
-  return value;
+export function boardFindingsFromRestore(findings: RestoredAudit['findings']) {
+  return findings.flatMap((finding) => {
+    if (!finding.category) return [];
+    return [{
+      id: finding.id,
+      domain: finding.domain,
+      stableKey: finding.stableKey,
+      category: finding.category,
+      severity: finding.severity,
+      title: finding.title,
+      description: finding.description,
+      status: finding.status,
+    }];
+  });
 }
 
 export function restoreSavedAudit(entry: {
   focus: string;
   domain: string;
-  measuredAt: number;
   reportExcerpt: string;
-  citationRatePercent: number | null;
-  topCompetitor: string | null;
   savedView?: unknown;
 }): RestoredAudit {
   const view = parseSavedView(entry.savedView);
@@ -328,22 +326,6 @@ export function restoreSavedAudit(entry: {
   };
   if (!view) {
     return { focus: focusOf(entry.focus), domain: entry.domain, scout: null, measurement: null, findings: [], report };
-  }
-  if (view.mentions && view.measurementStatus === 'measured') {
-    report.empiricalSummary = {
-      targetDomain: view.domain,
-      brandName: view.brand || view.domain,
-      totalQueriesTested: 0,
-      queriesCitedCount: 0,
-      citationRatePercent: percentOrNull(entry.citationRatePercent),
-      topCitedCompetitor: entry.topCompetitor,
-      evidenceList: [],
-      entityClarityScore: null,
-      lastAudited: entry.measuredAt,
-      measurementStatus: 'measured',
-      webResultsMentioned: view.mentions.mentioned,
-      webResultsTotal: view.mentions.total,
-    };
   }
   const scout = {
     domain: view.domain,
@@ -373,7 +355,7 @@ export function restoreSavedAudit(entry: {
       id: finding.id,
       domain: view.domain,
       stableKey: finding.id,
-      category: 'content_quality',
+      ...(finding.category ? { category: finding.category } : {}),
       severity: finding.severity,
       title: finding.title,
       description: finding.description,

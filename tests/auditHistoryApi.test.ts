@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EmpiricalEvidenceDrawer } from '../components/audit/EmpiricalEvidenceDrawer';
 import { GuestScoutSummaryPanel } from '../components/audit/GuestScoutSummaryPanel';
+import { ReportDisplay } from '../components/audit/ReportDisplay';
 import { restoreSavedAudit } from '../services/audit/savedAuditView';
 import { handleAuditHistoryRoute } from '../worker/auditHistoryRoute';
 import { eraseAccountRows } from '../worker/privacyService';
@@ -450,8 +452,9 @@ describe('audit history client (API first)', () => {
     expect(restored.scout?.evidenceUsed).toBe('Pages with text or schema: 1. Found 9 web results.');
     expect(restored.scout?.topFix).toBe('Add Organization schema.');
     expect(restored.findings.map((finding) => finding.title)).toEqual(['Add Organization schema.']);
-    expect(restored.report.empiricalSummary?.webResultsMentioned).toBe(7);
-    expect(restored.report.empiricalSummary?.webResultsTotal).toBe(9);
+    expect(restored.findings[0]).not.toHaveProperty('category');
+    expect(restored.report).not.toHaveProperty('empiricalSummary');
+    expect(restored.scout?.badges[0]?.value).toBe('mentioned in 7 of 9 web results');
     expect(restored.report.text).toContain('3 of 4 checks passed');
     const html = renderToStaticMarkup(createElement(GuestScoutSummaryPanel, {
       summary: restored.scout!,
@@ -464,5 +467,43 @@ describe('audit history client (API first)', () => {
     const view = readFileSync(new URL('../components/audit/InstantAuditView.tsx', import.meta.url), 'utf8');
     expect(view).toContain('const restored = restoreSavedAudit(entry)');
     expect(view).toContain('setScoutSummary(restored.scout)');
+  });
+
+  it('keeps a schema finding as schema and never renders 0 of 0', async () => {
+    const env = makeEnv();
+    const savedView = {
+      ...luminaraSavedView,
+      findings: [
+        { ...luminaraSavedView.findings[0], category: 'schema' },
+        { ...luminaraSavedView.findings[0], id: 'fix-other', title: 'Rewrite the intro.', category: 'not_a_category' },
+      ],
+    };
+    const put = await call(env, 42, 'PUT', '', {
+      entry: entry('audit-schema', { savedView, citationRatePercent: 70 }),
+    });
+    expect(put.status).toBe(200);
+    expect(put.body.entry.savedView.findings[0].category).toBe('schema');
+    expect(put.body.entry.savedView.findings[1]).not.toHaveProperty('category');
+    const restored = restoreSavedAudit({ ...put.body.entry, citationRatePercent: 70 });
+    expect(restored.findings[0]?.category).toBe('schema');
+    expect(restored.findings[1]).not.toHaveProperty('category');
+    expect(restored.scout?.badges.map((badge) => badge.value)).toContain('mentioned in 7 of 9 web results');
+    const attached = Object.getOwnPropertyDescriptor(restored.report, 'empiricalSummary')?.value;
+    const reportHtml = renderToStaticMarkup(createElement(ReportDisplay, {
+      markdownText: restored.report.text,
+      sources: restored.report.sources,
+      healthSite: restored.report.healthSite,
+      targetDomain: restored.domain,
+      empiricalSummary: attached,
+    }));
+    const drawerHtml = attached
+      ? renderToStaticMarkup(createElement(EmpiricalEvidenceDrawer, {
+        isOpen: true,
+        onClose: () => {},
+        summary: attached,
+      }))
+      : '';
+    expect(`${reportHtml}${drawerHtml}`).not.toContain('0 of 0');
+    expect(`${reportHtml}${drawerHtml}`).not.toContain('Probed across 0');
   });
 });

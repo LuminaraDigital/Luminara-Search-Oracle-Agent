@@ -20,7 +20,7 @@ import type { AiAnswerSample } from '../../services/audit/aiAnswerSample';
 import { FirstRunTour } from '../onboarding/FirstRunTour';
 import { ReportPdfButton } from './ReportPdfButton';
 import type { AuditHistoryEntry } from '../../services/audit/auditHistoryService';
-import { restoreSavedAudit } from '../../services/audit/savedAuditView';
+import { boardFindingsFromRestore, restoreSavedAudit } from '../../services/audit/savedAuditView';
 import { AgentMissionControl } from './AgentMissionControl';
 import { ProofOfAuditBadgeModal } from './ProofOfAuditBadgeModal';
 import { PROOF_BADGE_ENABLED } from '../../services/agentCore/tonAttestationService';
@@ -507,7 +507,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
     setUrl(restored.domain);
     setReport(restored.report);
     setScoutSummary(restored.scout);
-    setBoardFindings(restored.findings);
+    setBoardFindings(boardFindingsFromRestore(restored.findings));
     setCrewMeasurement(restored.measurement);
     window.history.replaceState(null, '', `/${auditReportHash(entry.id)}`);
     setError(null);
