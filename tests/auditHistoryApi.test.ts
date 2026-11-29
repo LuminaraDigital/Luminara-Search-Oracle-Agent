@@ -30,6 +30,42 @@ function makeEnv(): Env {
   } as Env;
 }
 
+const luminaraSavedView = {
+  domain: 'luminara.digital',
+  brand: 'Luminara',
+  verdict: 'The brand is mentioned in 7 of 9 web results.',
+  verdictMarkdown: 'The brand is mentioned in 7 of 9 web results.',
+  evidenceUsed: 'Pages with text or schema: 1. Found 9 web results.',
+  topFix: 'Add Organization schema.',
+  nextStep: 'Save the strategy to a project if you want it kept.',
+  badges: [
+    { label: 'Citation rate', status: 'measured', value: 'mentioned in 7 of 9 web results' },
+    { label: 'Page health', status: 'measured', value: '3 of 4 checks passed, 1 failed' },
+  ],
+  crawlerChecks: [
+    { id: 'llms_txt', label: 'AI guide file', status: 'pass', detail: 'Present.' },
+    { id: 'llms_structure', label: 'AI guide file shape', status: 'pass', detail: 'Headings found.' },
+    { id: 'ai_bot_directives', label: 'Crawler access', status: 'pass', detail: 'Bots allowed.' },
+    { id: 'cite_paths', label: 'Pages crawlers can open', status: 'pass', detail: 'Home is open.' },
+    { id: 'ai_txt', label: 'Optional AI notes file', status: 'pass', detail: 'Present.' },
+  ],
+  failed: [],
+  failureCodes: [],
+  evidenceEmpty: false,
+  degraded: false,
+  measurementStatus: 'measured',
+  healthSite: false,
+  sources: [{ uri: 'https://luminara.digital/', title: 'Home' }],
+  findings: [{
+    id: 'fix-schema',
+    title: 'Add Organization schema.',
+    description: 'The home page has no Organization schema.',
+    severity: 'high',
+    status: 'open',
+  }],
+  mentions: { mentioned: 7, total: 9 },
+};
+
 function entry(id: string, overrides: Record<string, unknown> = {}) {
   return {
     id,
@@ -117,6 +153,36 @@ describe('audit history API (D1)', () => {
     const saved = await call(env, 42, 'PUT', '', { entry: entry('audit-1', { injected: '<script>' }) });
     expect(saved.status).toBe(200);
     expect(saved.body.entry).not.toHaveProperty('injected');
+  });
+
+  it('rejects scores outside 0 to 100 and schema gap counts that are not a whole number from 0 to 500', async () => {
+    const env = makeEnv();
+    const health = await call(env, 42, 'PUT', '', { entry: entry('audit-1', { healthScore: 140 }) });
+    expect(health.status).toBe(400);
+    expect(health.body.error).toBe('entry.healthScore must be a number from 0 to 100, or null');
+    const rate = await call(env, 42, 'PUT', '', { entry: entry('audit-1', { citationRatePercent: -1 }) });
+    expect(rate.status).toBe(400);
+    expect(rate.body.error).toBe('entry.citationRatePercent must be a number from 0 to 100, or null');
+    const gaps = await call(env, 42, 'PUT', '', { entry: entry('audit-1', { schemaGapCount: 2.5 }) });
+    expect(gaps.status).toBe(400);
+    expect(gaps.body.error).toBe('entry.schemaGapCount must be a whole number from 0 to 500, or null');
+    const kept = await call(env, 42, 'GET');
+    expect(kept.body.entries).toEqual([]);
+    const edges = await call(env, 42, 'PUT', '', { entry: entry('audit-edges', { healthScore: 0, citationRatePercent: 100, schemaGapCount: 500 }) });
+    expect(edges.status).toBe(200);
+    expect(edges.body.entry.healthScore).toBe(0);
+    expect(edges.body.entry.citationRatePercent).toBe(100);
+    expect(edges.body.entry.schemaGapCount).toBe(500);
+  });
+
+  it('returns the saved scout after a reload of the same audit', async () => {
+    const env = makeEnv();
+    const put = await call(env, 42, 'PUT', '', { entry: entry('audit-1795933688830-1', { savedView: luminaraSavedView }) });
+    expect(put.status).toBe(200);
+    expect(put.body.entry.savedView).toEqual(luminaraSavedView);
+    const list = await call(env, 42, 'GET');
+    expect(list.body.entries[0].savedView).toEqual(luminaraSavedView);
+    expect(list.body.entries[0].reportExcerpt).toContain('Health Score: 72/100');
   });
 
   it('keeps the newest 500 rows per account', async () => {
@@ -272,5 +338,27 @@ describe('audit history client (API first)', () => {
     expect(await pushAuditToServer(entry('audit-1') as never)).toBe(false);
     const result = await auditHistoryService.syncFromServer(8);
     expect(result.ok).toBe(false);
+  });
+
+  it('saves the scout, clears this browser, and reloads the same scout', async () => {
+    const saved = auditHistoryService.record({
+      id: 'audit-1795933688830-1',
+      domain: 'luminara.digital',
+      focus: 'AEO',
+      reportText: 'The brand is mentioned in 7 of 9 web results. 3 of 4 checks passed.',
+      measuredAt: 1_795_933_688_830,
+      healthScore: 72,
+      savedView: luminaraSavedView,
+    } as Parameters<typeof auditHistoryService.record>[0]);
+    await vi.waitFor(async () => {
+      const list = await call(routeEnv.current, 42, 'GET');
+      expect(list.body.entries[0]?.savedView).toEqual(luminaraSavedView);
+    });
+    auditHistoryService.clear();
+    expect(auditHistoryService.get(saved.id)).toBeNull();
+    const reloaded = await auditHistoryService.syncFromServer(8);
+    expect(reloaded.ok).toBe(true);
+    expect(auditHistoryService.get(saved.id)?.savedView).toEqual(luminaraSavedView);
+    expect(auditHistoryService.get(saved.id)?.reportExcerpt).toContain('3 of 4 checks passed');
   });
 });
