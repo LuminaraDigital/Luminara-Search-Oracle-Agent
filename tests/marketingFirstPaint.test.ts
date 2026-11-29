@@ -74,7 +74,6 @@ describe('marketing first paint', () => {
   });
 });
 
-/** Home hero node the worker injects for `/`. The server never receives the hash. */
 function stubHomeHero(pathname: string, hash: string) {
   let alive = true;
   const classes = new Set(['lx-fp-live']);
