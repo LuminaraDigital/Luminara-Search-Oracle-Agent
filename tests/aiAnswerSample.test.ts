@@ -137,7 +137,14 @@ describe('AI answer sample labeling', () => {
       agencyName: 'Ray White Richmond',
       answer: 'A few local names come up.',
       urls: ['https://www.agency.com.au/team'],
-    })).toBe(true);
+    })).toBe(false);
+    expect(answerNamesAgency({
+      domain: 'luminara.digital',
+      agencyName: 'Luminara Digital',
+      answer: 'Luminara Digital reviews: shoppers discuss Luminara candles on QVC and PissedConsumer.',
+      urls: ['https://www.qvc.com/search?q=luminara.digital', 'https://www.pissedconsumer.com/luminara.html'],
+      prompt: 'Luminara Digital reviews',
+    })).toBe(false);
     expect(answerNamesAgency({
       domain: 'agency.com.au',
       agencyName: 'Ray White Richmond',
@@ -149,6 +156,8 @@ describe('AI answer sample labeling', () => {
       'https://www.agency.com.au/team',
       'https://harcourts.com.au/richmond',
       'https://harcourts.com.au/other',
+      'https://www.tavily.com/search',
+      'https://api.tavily.com/search',
       'not a url',
     ], 'agency.com.au')).toEqual(['harcourts.com.au']);
   });
