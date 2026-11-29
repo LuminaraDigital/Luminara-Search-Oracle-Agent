@@ -49,6 +49,8 @@ describe('help pages', () => {
     expect(faq).toContain('How Luminara works');
     expect(faq).toContain('LUMINARA DIGITAL PTY LTD (ABN 90 693 125 281)');
     expect(contact).toContain('mailto:info@luminara.digital');
+    expect(contact).not.toContain('action="mailto:');
+    expect(CONTACT_CRAWLER).not.toContain('action="mailto:');
     expect(contact).toContain('There is no phone line.');
     expect(contact).toContain('Email support');
     expect(`${faq}${contact}`).not.toMatch(/0402|0422|GST/i);

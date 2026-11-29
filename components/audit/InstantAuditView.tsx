@@ -880,7 +880,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         <div className="space-y-6">
           {probeSample ? <AiAnswerSamplePanel sample={probeSample} tone="night" /> : null}
           {dna?.suburb && dna.state ? (
-            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} />
+            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} domain={url} />
           ) : null}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 glass-morphism rounded-xl border border-gold/30">
             <div className="flex flex-wrap items-center gap-3">

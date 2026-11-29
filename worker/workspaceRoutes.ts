@@ -3,7 +3,7 @@
  *   GET  /industries
  *   GET  /account/industry
  *   PUT  /account/industry          { industryId }
- *   GET  /workspaces/current
+ *   GET  /workspaces/current        200 and workspace null when the account has none
  *   POST /workspaces/current        { name }
  *   PATCH /workspaces/current       brand fields, owner only
  *   GET  /workspaces/current/members
@@ -13,7 +13,7 @@
  *   GET  /workspaces/invites                    pending invites, or a count when email is unverified
  *   POST /workspaces/invites/:id/accept
  *   POST /workspaces/invites/:id/decline
- *   GET  /workspaces/current/clients
+ *   GET  /workspaces/current/clients  200 and an empty list when the account has none
  *   POST /workspaces/current/clients { name, domain, industryId? }
  *   DELETE /workspaces/current/clients/:clientId  owner or staff
  *   DELETE /workspaces/current  owner; refuses while clients remain unless confirm is true
@@ -103,7 +103,7 @@ export async function handleIndustryWorkspaceRoute(
   }
 
   if (path === '/workspaces/current' && request.method === 'GET') {
-    if (!current) return json({ ok: false, error: 'No workspace yet' }, 404);
+    if (!current) return json({ ok: true, workspace: null });
     return json({ ok: true, workspace: current.workspace, role: current.role });
   }
   if (path === '/workspaces/current' && request.method === 'POST') {
@@ -141,6 +141,9 @@ export async function handleIndustryWorkspaceRoute(
     return json({ ok: true, workspace: updated });
   }
 
+  if (path === '/workspaces/current/clients' && request.method === 'GET' && !current) {
+    return json({ ok: true, clients: [], clientCount: 0, clientLimit: 0 });
+  }
   if (!current) return json({ ok: false, error: 'No workspace yet' }, 404);
   const workspace = current.workspace;
 

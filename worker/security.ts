@@ -80,7 +80,7 @@ export const HSTS_VALUE = 'max-age=31536000; includeSubDomains; preload';
 const COMMON_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=()',
   'Strict-Transport-Security': HSTS_VALUE,
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
 };

@@ -276,14 +276,14 @@ function displayAnswer(body: CachedAnswer): string {
   return `The live results name ${body.agencies.join(', ')}.`;
 }
 
-function present(body: CachedAnswer, brand: string, suburb: string, state: string): Response {
+function present(body: CachedAnswer, brand: string, suburb: string, state: string, domain: string): Response {
   return json({
     hidden: false,
     label: FREE_AI_ANSWER_LABEL,
     question: body.question,
     answer: displayAnswer(body),
     agencies: body.agencies,
-    userNamed: userIsNamed(body.answer, brand),
+    userNamed: userIsNamed(body.answer, brand, domain),
     sources: body.sources.map((source) => ({ title: source.title, url: source.url })),
     answeredAt: body.answeredAt,
     fix: realEstateAgentFix(brand, suburb, state),
@@ -293,7 +293,7 @@ function present(body: CachedAnswer, brand: string, suburb: string, state: strin
 export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Response> {
   const who = await identify(request, env);
   if (who.error || !who.user) return json({ hidden: true, error: who.error || 'Sign in required.' }, 401);
-  let payload: { suburb?: unknown; state?: unknown; brandName?: unknown };
+  let payload: { suburb?: unknown; state?: unknown; brandName?: unknown; domain?: unknown };
   try {
     payload = (await request.json()) as typeof payload;
   } catch {
@@ -302,6 +302,7 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
   const suburb = cleanPlace(payload.suburb);
   const state = cleanPlace(payload.state);
   const brand = typeof payload.brandName === 'string' ? payload.brandName.slice(0, 80) : '';
+  const domain = typeof payload.domain === 'string' ? payload.domain.slice(0, 200) : '';
   if (!suburb || !state) return json({ hidden: true, error: 'Add a suburb and state to the business profile.' }, 400);
   if (await getActiveSubscription(env, who.user)) return hidden();
 
@@ -311,7 +312,7 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
 
   const key = cacheUrl(suburb, state);
   const cached = await readCached(key);
-  if (cached) return present(cached, brand, suburb, state);
+  if (cached) return present(cached, brand, suburb, state, domain);
 
   const question = questionFor(suburb, state);
   const sources = await searchTavily(env, question);
@@ -332,5 +333,5 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
   };
   await writeCached(key, body);
   console.info(JSON.stringify({ event: 'free_ai_answer', cached: false }));
-  return present(body, brand, suburb, state);
+  return present(body, brand, suburb, state, domain);
 }
