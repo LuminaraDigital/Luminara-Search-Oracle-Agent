@@ -9,9 +9,10 @@ import {
   AI_SAMPLE_ANON_DAILY,
   AI_SAMPLE_FREE_DAILY,
   AI_SAMPLE_PROVIDER,
-  answerNamesAgency,
   buyerPrompts,
   citedDomains,
+  clipSampleAnswer,
+  sampleMention,
   sampleBudget,
   sampleLabel,
   sampleNextStep,
@@ -38,6 +39,8 @@ type Tier = 'guest' | 'free' | 'paid';
 type CachedSample = {
   answeredAt: string;
   named: boolean;
+  siteIsSource: boolean;
+  namesake: boolean;
   citedDomains: string[];
   prompts: AiSamplePrompt[];
 };
@@ -56,12 +59,15 @@ function isPrompt(value: unknown): value is AiSamplePrompt {
   return typeof value.prompt === 'string'
     && typeof value.answer === 'string'
     && typeof value.named === 'boolean'
+    && typeof value.siteIsSource === 'boolean'
+    && typeof value.namesake === 'boolean'
     && Array.isArray(value.citedDomains)
     && value.citedDomains.every((item) => typeof item === 'string');
 }
 
 function isCached(value: unknown): value is CachedSample {
   if (!isRecord(value) || typeof value.answeredAt !== 'string' || typeof value.named !== 'boolean') return false;
+  if (typeof value.siteIsSource !== 'boolean' || typeof value.namesake !== 'boolean') return false;
   if (!Array.isArray(value.prompts) || !value.prompts.every(isPrompt)) return false;
   return Array.isArray(value.citedDomains) && value.citedDomains.every((item) => typeof item === 'string');
 }
@@ -77,7 +83,7 @@ function answerCache(): AnswerCache | null {
 }
 
 function cacheKey(host: string): string {
-  return `https://ai-sample-cache.invalid/v1/${encodeURIComponent(host)}`;
+  return `https://ai-sample-cache.invalid/v2/${encodeURIComponent(host)}`;
 }
 
 function missed(code: AiSampleReasonCode, reason: string, tier: Tier): AiAnswerSample {
@@ -97,6 +103,8 @@ function present(body: CachedSample, tier: Tier): AiAnswerSample {
     provider: AI_SAMPLE_PROVIDER,
     answeredAt: body.answeredAt,
     named: body.named,
+    siteIsSource: body.siteIsSource,
+    namesake: body.namesake,
     citedDomains: body.citedDomains,
     prompts: body.prompts,
     nextStep: sampleNextStep(tier),
@@ -158,7 +166,7 @@ async function callerOf(request: Request, env: Env): Promise<{ tier: Tier; accou
 
 function tavilyHit(value: unknown): { answer: string; urls: string[] } | null {
   if (!isRecord(value) || typeof value.answer !== 'string') return null;
-  const answer = value.answer.trim().slice(0, 500);
+  const answer = clipSampleAnswer(value.answer);
   if (!answer) return null;
   const urls = urlsInText(answer);
   if (Array.isArray(value.results)) {
@@ -194,13 +202,19 @@ async function askTavily(key: string, query: string): Promise<{ answer: string; 
 export async function collectAiAnswerSample(
   request: Request,
   env: Env,
-  input: { host: string; agencyName: string; suburb: string },
+  input: { host: string; agencyName: string; suburb: string; region?: string; country?: string },
 ): Promise<AiAnswerSample> {
   const caller = await callerOf(request, env);
   const cached = await readCached(input.host);
   if (cached) return present(cached, caller.tier);
 
-  const prompts = buyerPrompts(input);
+  const prompts = buyerPrompts({
+    agencyName: input.agencyName,
+    suburb: input.suburb,
+    host: input.host,
+    region: input.region,
+    country: input.country,
+  });
   if (prompts.length === 0) {
     return missed('no_signal', 'The homepage did not name a suburb or an agency, so no buyer question was asked.', caller.tier);
   }
@@ -238,15 +252,19 @@ export async function collectAiAnswerSample(
     if (!hit) continue;
     const domains = citedDomains(hit.urls, input.host);
     for (const domain of domains) cited.add(domain);
+    const mention = sampleMention({
+      domain: input.host,
+      agencyName: input.agencyName,
+      answer: hit.answer,
+      urls: hit.urls,
+      prompt,
+    });
     rows.push({
       prompt,
       answer: hit.answer,
-      named: answerNamesAgency({
-        domain: input.host,
-        agencyName: input.agencyName,
-        answer: hit.answer,
-        urls: hit.urls,
-      }),
+      named: mention.named,
+      siteIsSource: mention.siteIsSource,
+      namesake: mention.namesake,
       citedDomains: domains,
     });
   }
@@ -262,6 +280,8 @@ export async function collectAiAnswerSample(
   const body: CachedSample = {
     answeredAt: new Date().toISOString(),
     named: rows.some((row) => row.named),
+    siteIsSource: rows.some((row) => row.siteIsSource),
+    namesake: rows.some((row) => row.namesake),
     citedDomains: [...cited].slice(0, 8),
     prompts: rows,
   };
