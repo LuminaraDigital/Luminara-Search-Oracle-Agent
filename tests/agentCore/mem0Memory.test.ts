@@ -103,4 +103,30 @@ describe('Mem0MemoryEngine (4-Tier Memory & Delta Extractor)', () => {
     expect(compFact?.value).toBe('beta.com, gamma.com');
     expect(citationFact?.value).toBe('78%');
   });
+
+  it('stores the web-result count, not a percent, when search rows exist', () => {
+    mem0MemoryEngine.extractAndSyncAuditContext({
+      targetUrl: 'https://atlas.com.au',
+      focus: 'AEO',
+      scrapedPages: [],
+      serpEvidence: [
+        { query: 'Atlas', engine: 'tavily', title: 'Atlas CRM', url: 'https://g2.com/atlas', snippet: 'A CRM.', brandMentioned: false },
+        { query: 'Atlas', engine: 'tavily', title: 'Home', url: 'https://atlas.com.au', snippet: 'Home', brandMentioned: false },
+      ],
+      citationRatePercent: 44,
+      shareOfVoiceScore: 0,
+      healthScore: 10,
+      measurementStatus: 'measured',
+      findings: [],
+      topCompetitors: [],
+      competitorGaps: [],
+      patches: [],
+      plainEnglishBrief: '',
+      criticRejections: 0,
+      criticPass: true,
+      errors: [],
+    });
+    const fact = mem0MemoryEngine.getFacts({ entityId: 'atlas.com.au' }).find((row) => row.key === 'ai_citation_rate');
+    expect(fact?.value).toBe('mentioned in 0 of 2 web results');
+  });
 });

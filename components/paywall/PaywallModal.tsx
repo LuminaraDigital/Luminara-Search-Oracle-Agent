@@ -370,7 +370,7 @@ export const PaywallModal: React.FC<Props> = ({ isOpen: controlledOpen, onClose,
           </div>
           <button
             type="button"
-            aria-label="Close dialog"
+            aria-label="Close"
             onClick={handleClose}
             className="text-gray-400 hover:text-white p-2 rounded-xl hover:bg-white/5 transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
           >

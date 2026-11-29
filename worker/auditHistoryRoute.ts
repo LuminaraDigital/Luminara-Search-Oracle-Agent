@@ -10,6 +10,7 @@ import { DataPlaneConfigError, readPlane, type DataPlaneDeps } from './dataPlane
 import { openAuditHistoryStore } from './auditHistoryRepo';
 import { mirrorSnapshotForDomain } from './projectHistoryService';
 import { instantAuditSnapshot } from '../services/history/snapshotCapture';
+import { parseSavedView, type SavedAuditView } from '../services/audit/savedAuditView';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -31,6 +32,7 @@ export type StoredAuditEntry = {
   reportExcerpt: string;
   clientId: string | null;
   tags: string[];
+  savedView?: SavedAuditView;
 };
 
 function normalizeDomain(raw: string): string {
@@ -51,6 +53,25 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function boundedScore(
+  value: unknown,
+  label: string,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (value == null) return { ok: true, value: null };
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    return { ok: false, error: `${label} must be a number from 0 to 100, or null` };
+  }
+  return { ok: true, value };
+}
+
+function gapCount(value: unknown): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (value == null) return { ok: true, value: null };
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 500) {
+    return { ok: false, error: 'entry.schemaGapCount must be a whole number from 0 to 500, or null' };
+  }
+  return { ok: true, value };
+}
+
 function strings(value: unknown, maxItems: number, maxLength: number): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === 'string').slice(0, maxItems).map((v) => v.slice(0, maxLength));
@@ -69,6 +90,13 @@ export function sanitizeAuditEntry(raw: unknown): { ok: true; entry: StoredAudit
   if (typeof r.reportExcerpt === 'string' && r.reportExcerpt.length > MAX_EXCERPT) {
     return { ok: false, error: `entry.reportExcerpt is over ${MAX_EXCERPT} characters` };
   }
+  const healthScore = boundedScore(r.healthScore, 'entry.healthScore');
+  if (!healthScore.ok) return healthScore;
+  const citationRatePercent = boundedScore(r.citationRatePercent, 'entry.citationRatePercent');
+  if (!citationRatePercent.ok) return citationRatePercent;
+  const schemaGapCount = gapCount(r.schemaGapCount);
+  if (!schemaGapCount.ok) return schemaGapCount;
+  const savedView = parseSavedView(r.savedView);
   return {
     ok: true,
     entry: {
@@ -76,9 +104,9 @@ export function sanitizeAuditEntry(raw: unknown): { ok: true; entry: StoredAudit
       domain,
       focus: text(r.focus, 120),
       measuredAt: Math.round(measuredAt),
-      healthScore: numberOrNull(r.healthScore),
-      citationRatePercent: numberOrNull(r.citationRatePercent),
-      schemaGapCount: numberOrNull(r.schemaGapCount),
+      healthScore: healthScore.value,
+      citationRatePercent: citationRatePercent.value,
+      schemaGapCount: schemaGapCount.value,
       topCompetitor: typeof r.topCompetitor === 'string' ? r.topCompetitor.slice(0, 200) : null,
       competitorsMentioned: strings(r.competitorsMentioned, 20, 200),
       title: text(r.title, 300),
@@ -86,6 +114,7 @@ export function sanitizeAuditEntry(raw: unknown): { ok: true; entry: StoredAudit
       reportExcerpt: text(r.reportExcerpt, MAX_EXCERPT),
       clientId: typeof r.clientId === 'string' && r.clientId ? r.clientId.slice(0, 128) : null,
       tags: strings(r.tags, 10, 120),
+      ...(savedView ? { savedView } : {}),
     },
   };
 }

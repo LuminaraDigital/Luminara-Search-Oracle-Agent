@@ -26,7 +26,7 @@ import {
   unmeasuredHealthMessage,
 } from '../auditEvidenceGate';
 import { hostedAuthBlocked } from '../../resilience/hostedAuthCircuit';
-import { isOrganizationEntityType } from '../../audit/brandName';
+import { schemaDeclaresOrganization } from '../../audit/brandName';
 import { countPhrase, joinList, tidySentence, withArticle } from '../../audit/reportSentence';
 
 /** Names up to two pages in a finding title and counts the rest, so the reader knows where to look. */
@@ -123,10 +123,13 @@ export class PlaybookAuditorAgent {
     if (livePages.length > 0) {
       const typesOn = (page: ScrapedPageEvidence): string[] =>
         [...new Set(page.schemasFound.map((schema) => schema.type.trim().toLowerCase()).filter(Boolean))];
-      const measured = livePages.map((page) => ({ url: page.url, types: typesOn(page) }));
+      const measured = livePages.map((page) => ({
+        url: page.url,
+        types: typesOn(page),
+        hasOrg: page.schemasFound.some((schema) => schemaDeclaresOrganization(schema)),
+      }));
       const schemaTypes = new Set(measured.flatMap((page) => page.types));
-      const hasOrgType = (types: readonly string[]) => types.some((type) => isOrganizationEntityType(type));
-      const covered = measured.some((page) => hasOrgType(page.types));
+      const covered = measured.some((page) => page.hasOrg);
 
       if (!covered) {
         const urlList = joinList(measured.map((page) => page.url).slice(0, 3));
@@ -145,7 +148,7 @@ export class PlaybookAuditorAgent {
           criticConfidence: 0.9,
         });
       } else {
-        const missing = measured.filter((page) => !hasOrgType(page.types));
+        const missing = measured.filter((page) => !page.hasOrg);
         if (missing.length > 0) {
           const quoted = missing.slice(0, 3).map((page) => {
             const seen = page.types.length ? page.types.join(', ') : 'no tags';
