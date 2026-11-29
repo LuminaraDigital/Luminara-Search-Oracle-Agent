@@ -28,9 +28,10 @@ interface Props {
   dna: BusinessDNA | null;
   onNavigate: (view: AppView) => void;
   onOpenPaywall?: () => void;
+  initialTab?: 'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0';
 }
 
-export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall }) => {
+export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall, initialTab }) => {
   const [events, setEvents] = useState<BrandMemoryEvent[]>([]);
   const [audits, setAudits] = useState<AuditHistoryEntry[]>([]);
   const [diff, setDiff] = useState<AuditPeriodDiff | null>(null);
@@ -47,11 +48,12 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
   const [sentinelMsg, setSentinelMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const showDreaming = labsVisible();
-  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(showDreaming ? 'dreaming' : 'diff');
+  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(initialTab ?? (showDreaming ? 'dreaming' : 'diff'));
   const [mem0Facts, setMem0Facts] = useState<MemoryFact[]>([]);
 
   const planId = quota?.plan || 'free';
   const entitlements = entitlementsFor(planId);
+  const agencyLocked = entitlements.agencyClientLimit <= 0;
   const primaryDomain = audits[0]?.domain || '';
 
   const refresh = () => {
@@ -439,15 +441,27 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             Agency unlocks up to {entitlements.agencyClientLimit || 10} client workspaces (DNA + history).
             Current plan allows {entitlements.agencyClientLimit}.
           </p>
+          {agencyLocked && (
+            <p id="agency-add-locked" className="text-[11px] text-gray-400">
+              Add client stays off. This list is saved in the browser and needs the Agency plan. Clients on the dashboard are the account workspace.
+            </p>
+          )}
           <div className="flex gap-2">
             <input
               aria-label="New client workspace name"
+              aria-describedby={agencyLocked ? 'agency-add-locked' : undefined}
               value={newClientName}
               onChange={(e) => setNewClientName(e.target.value)}
-              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+              disabled={agencyLocked}
+              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
               placeholder="Client name"
             />
-            <button type="button" onClick={handleCreateClient} className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none">
+            <button
+              type="button"
+              onClick={handleCreateClient}
+              disabled={agencyLocked}
+              className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none"
+            >
               Add client
             </button>
           </div>
@@ -456,7 +470,9 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               <span className="text-2xl block mb-1">🏢</span>
               <p className="text-xs font-bold text-white">No Client Workspaces Created Yet</p>
               <p className="text-[11px] text-gray-400 max-w-sm mx-auto">
-                Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.
+                {agencyLocked
+                  ? 'Nothing is saved in this browser yet.'
+                  : 'Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.'}
               </p>
             </div>
           )}
@@ -497,7 +513,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               </div>
             </div>
           ))}
-          {entitlements.agencyClientLimit <= 0 && (
+          {agencyLocked && (
             <button
               type="button"
               onClick={() => onOpenPaywall?.()}

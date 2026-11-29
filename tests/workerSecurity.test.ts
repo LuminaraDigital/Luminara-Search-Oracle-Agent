@@ -23,6 +23,7 @@ import {
   immutableAssetCache,
   withAssetCache,
   withSecurityHeaders,
+  HSTS_VALUE,
 } from '../worker/security';
 
 function kv(store = new Map<string, string>()): KVNamespace {
@@ -78,8 +79,10 @@ describe('security headers', () => {
     expect(HTML_CSP).toContain("connect-src 'self' https: wss:");
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
-    expect(res.headers.get('permissions-policy')).toContain('camera=()');
-    expect(res.headers.get('strict-transport-security')).toContain('max-age=');
+    expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(self), geolocation=(), payment=(), usb=()');
+    expect(res.headers.get('permissions-policy')).not.toContain('interest-cohort');
+    expect(res.headers.get('strict-transport-security')).toBe(HSTS_VALUE);
+    expect(HSTS_VALUE).toBe('max-age=31536000; includeSubDomains; preload');
   });
 
   it('redirects naked luminarasuite.com to www.luminarasuite.com with 301 in production', async () => {

@@ -1,5 +1,6 @@
 /**
  * Read-only Search Console connect. Off unless GSC_OAUTH_ENABLED is on.
+ * GET /gsc/status is 200 with enabled false while the flag is off.
  * The only scope requested or stored is webmasters.readonly. No Search Console read runs here.
  */
 import type { Env } from './env';
@@ -107,7 +108,12 @@ export async function handleGscRoute(
   if (path !== '/gsc/status' && path !== '/gsc/connect' && path !== '/gsc/disconnect' && path !== '/gsc/callback') {
     return null;
   }
-  if (!gscOauthEnabled(env)) return json({ ok: false, error: 'Search Console connect is off.' }, 404);
+  if (!gscOauthEnabled(env)) {
+    if (path === '/gsc/status' && request.method === 'GET') {
+      return json({ ok: true, enabled: false, connected: false });
+    }
+    return json({ ok: false, error: 'Search Console connect is off.' }, 404);
+  }
   const user = await signedIn(request, env);
   if (!isUser(user)) return user;
   const accountId = billingId(user);
