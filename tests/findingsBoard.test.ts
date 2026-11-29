@@ -454,12 +454,15 @@ describe('stored Organization cards on read', () => {
 
   it('hides a critical card when the recorded tags now count as a business identity', () => {
     const session = new Map<string, string>();
-    vi.stubGlobal('sessionStorage', {
-      getItem: (key: string) => session.get(key) ?? null,
-      setItem: (key: string, value: string) => { session.set(key, value); },
-      removeItem: (key: string) => { session.delete(key); },
+    const bag = new Map<string, string>();
+    const store = (map: Map<string, string>) => ({
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value); },
+      removeItem: (key: string) => { map.delete(key); },
     });
-    session.set('luminara_findings_v1_clinic.example', JSON.stringify([
+    vi.stubGlobal('sessionStorage', store(session));
+    vi.stubGlobal('localStorage', store(bag));
+    const rows = [
       row({
         id: 'finding-schema-org',
         stableKey: 'dentist',
@@ -471,6 +474,12 @@ describe('stored Organization cards on read', () => {
         stableKey: 'url-type',
         title: 'Add a business identity tag on https://clinic.example',
         description: 'Tags on the page: https://schema.org/Hotel. A business identity tag was not among them.',
+      }),
+      row({
+        id: 'finding-schema-org',
+        stableKey: 'pediatric',
+        title: 'Add a business identity tag on https://clinic.example',
+        description: 'Tags on the page: pediatric. A business identity tag was not among them.',
       }),
       row({
         id: 'finding-schema-org',
@@ -491,8 +500,15 @@ describe('stored Organization cards on read', () => {
         category: 'content_quality',
         severity: 'high',
       }),
-    ]));
-    expect(listLocalFindings('clinic.example').map((finding) => finding.stableKey)).toEqual(['faq-only', 'legacy', 'thin']);
+    ];
+    session.set('luminara_findings_v1_clinic.example', JSON.stringify(rows));
+    bag.set('luminara_findings_board_v1', JSON.stringify({ 'clinic.example': rows }));
+    const kept = ['pediatric', 'faq-only', 'legacy', 'thin'];
+    expect(listLocalFindings('clinic.example').map((finding) => finding.stableKey)).toEqual(kept);
+    const sessionRows = JSON.parse(session.get('luminara_findings_v1_clinic.example') || '[]') as BoardFinding[];
+    const bagRows = (JSON.parse(bag.get('luminara_findings_board_v1') || '{}') as Record<string, BoardFinding[]>)['clinic.example'];
+    expect(sessionRows.map((finding) => finding.stableKey)).toEqual(kept);
+    expect(bagRows.map((finding) => finding.stableKey)).toEqual(kept);
     vi.unstubAllGlobals();
   });
 });

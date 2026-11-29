@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readPageHead, robotsSaysNoindex } from '../worker/pageHead';
+import { readBusinessSignals, readPageHead, robotsSaysNoindex } from '../worker/pageHead';
 import { handleProbeCrawlRoute, readHomepage, summarizeProbeCrawl } from '../worker/probeCrawlRoute';
 import { loadCrawlerSnapshot } from '../worker/llmCrawlerRoute';
 import { resolvesToPublicAddress } from '../worker/security';
@@ -491,5 +491,14 @@ describe('security review fixes', () => {
       // The quadratic version took seconds on these inputs; linear parsing takes a few milliseconds.
       expect(performance.now() - started, page.slice(0, 20)).toBeLessThan(500);
     }
+  });
+});
+
+describe('business name from JSON-LD', () => {
+  it('reads a Dentist name and does not read a Pediatric specialty', () => {
+    const dentist = '<script type="application/ld+json">{"@type":"Dentist","name":"Ada Clinic","address":{"addressLocality":"Richmond"}}</script>';
+    expect(readBusinessSignals(dentist, null)).toEqual({ agencyName: 'Ada Clinic', suburb: 'Richmond' });
+    const pediatric = '<script type="application/ld+json">{"@type":"Pediatric","name":"Child Health"}</script>';
+    expect(readBusinessSignals(pediatric, null).agencyName).toBe('');
   });
 });

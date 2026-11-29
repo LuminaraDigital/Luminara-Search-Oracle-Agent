@@ -284,8 +284,16 @@ export function listLocalFindings(domain: string): BoardFinding[] {
   const local = readLocal(domain);
   const saved = local.length ? local : readBag()[normalizeDomain(domain)];
   if (!saved?.length) return [];
-  if (!local.length) writeLocal(domain, saved);
-  return saved.filter((row) => !orgMissResolvedOnRead(row));
+  const visible = saved.filter((row) => !orgMissResolvedOnRead(row));
+  // Write the shorter list back so the session copy and the shared bag agree.
+  // Does not schedule a workspace push. The remote copy waits for the next audit.
+  if (visible.length !== saved.length) {
+    writeLocal(domain, visible);
+    writeBag(domain, visible);
+  } else if (!local.length) {
+    writeLocal(domain, saved);
+  }
+  return visible;
 }
 
 /** Updates the board in place and marks the workspace dirty. It does not PATCH the findings API. */

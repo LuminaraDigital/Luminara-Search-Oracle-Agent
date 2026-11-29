@@ -123,6 +123,15 @@ describe('organization markup already on the page', () => {
       expect(result.findings.some((finding) => finding.id === 'finding-schema-org'), type).toBe(false);
     }
 
+    const pediatric = await playbookAuditorAgent.execute(
+      'AEO',
+      [page({ schemasFound: [{ type: 'Pediatric', rawJson: '{"@type":"Pediatric","name":"Child Health"}', isValid: true }] })],
+      [serp()],
+      null,
+      () => {},
+    );
+    expect(pediatric.findings.some((finding) => finding.id === 'finding-schema-org')).toBe(true);
+
     const graph = await playbookAuditorAgent.execute(
       'AEO',
       [page({
