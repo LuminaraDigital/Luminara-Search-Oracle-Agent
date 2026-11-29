@@ -53,6 +53,13 @@ describe('Search Console OAuth scaffolding', () => {
     );
     expect(off?.status).toBe(404);
     expect(fetcher).not.toHaveBeenCalled();
+    const status = await handleGscRoute(
+      new Request('https://www.luminarasuite.com/api/gsc/status'),
+      envFor(),
+      '/gsc/status',
+    );
+    expect(status?.status).toBe(200);
+    expect(await status?.json()).toEqual({ ok: true, enabled: false, connected: false });
   });
 
   it('names the missing secret and requests only the read-only scope', async () => {

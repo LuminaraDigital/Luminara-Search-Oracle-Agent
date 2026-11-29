@@ -6,7 +6,7 @@ import { handleFreeAiAnswer } from '../worker/freeAiAnswer';
 import { invokeDailyQuota, meterName } from '../worker/dailyQuota';
 import { readFreeUsed } from '../worker/quotaMiddleware';
 import { memoryDailyQuotaNamespace } from './helpers/memoryDailyQuota';
-import { agenciesFromAnswer, FREE_AI_ANSWER_LABEL, questionFor, realEstateAgentFix } from '../services/audit/freeAiAnswer';
+import { agenciesFromAnswer, FREE_AI_ANSWER_LABEL, questionFor, realEstateAgentFix, userIsNamed } from '../services/audit/freeAiAnswer';
 import { JEV_MODEL, JEV_NOUL_MIN, JEV_URL } from '../services/audit/jevVerifier';
 import { FREE_ANSWER_JEV_MODEL, FREE_ANSWER_JEV_NOUL_MIN, FREE_ANSWER_JEV_URL } from '../worker/freeAiAnswer';
 import type { Env } from '../worker/env';
@@ -115,6 +115,18 @@ function installCache() {
   };
   return store;
 }
+
+describe('free AI answer naming', () => {
+  it('does not treat a repeated brand phrase about another business as this agency', () => {
+    expect(userIsNamed('Ray White Richmond leads local coverage.', 'Ray White Richmond')).toBe(true);
+    expect(userIsNamed(
+      'Luminara Digital reviews: shoppers discuss Luminara candles on QVC.',
+      'Luminara Digital',
+    )).toBe(false);
+    expect(userIsNamed('Luminara candles are sold on QVC.', 'Luminara', 'luminara.digital')).toBe(false);
+    expect(userIsNamed('The agency site is atlas.com.au.', 'Atlas', 'atlas.com.au')).toBe(true);
+  });
+});
 
 describe('free AI answer', () => {
   const originalFetch = globalThis.fetch;

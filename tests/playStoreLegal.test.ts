@@ -54,6 +54,7 @@ describe('Play-safe Android legal pages', () => {
     expect(privacy).toContain('x-provider-key');
     expect(privacy).not.toContain('stay in this browser');
     expect(contact).toContain('mailto:info@luminara.digital');
+    expect(contact).not.toContain('action="mailto:');
     expect(contact).toContain('support@luminarasuite.com');
     expect(contact).toContain('does not list prices');
     expect(DELETE_ACCOUNT_HTML).toContain('Delete from the Android app');

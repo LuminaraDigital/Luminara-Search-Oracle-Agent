@@ -7,6 +7,8 @@ import {
   AI_SAMPLE_PROVIDER,
   answerNamesAgency,
   buyerPrompts,
+  clipSampleAnswer,
+  sampleMention,
   citedDomains,
   sampleLabel,
   sampleNextStep,
@@ -117,6 +119,30 @@ describe('AI answer sample labeling', () => {
       'Ray White Richmond reviews',
       'who should I use to sell my home in Richmond',
     ]);
+    expect(buyerPrompts({
+      agencyName: 'Luminara Digital',
+      suburb: 'Melbourne',
+      host: 'luminara.digital',
+      region: 'VIC',
+    })).toEqual([
+      'best real estate agent in Melbourne, VIC',
+      'Luminara Digital reviews',
+      'who should I use to sell my home in Melbourne, VIC',
+    ]);
+    expect(buyerPrompts({ agencyName: '', suburb: 'Melbourne', host: 'atlas.com.au' })).toEqual([
+      'best real estate agent in Melbourne, Australia',
+      'who should I use to sell my home in Melbourne, Australia',
+    ]);
+    const clipped = clipSampleAnswer(`${'The agency serves Melbourne. '.repeat(30)}`, 80);
+    expect(clipped.endsWith('.')).toBe(true);
+    expect(clipped.length).toBeLessThanOrEqual(80);
+    expect(sampleMention({
+      domain: 'luminara.digital',
+      agencyName: 'Luminara Digital',
+      answer: 'Luminara Digital reviews: shoppers discuss Luminara candles on QVC.',
+      urls: ['https://luminara.digital/about', 'https://www.qvc.com/search?q=luminara.digital'],
+      prompt: 'Luminara Digital reviews',
+    })).toEqual({ named: false, namesake: true, siteIsSource: true });
     const label = sampleLabel(1, '2026-11-15T01:00:00.000Z');
     expect(label).toBe(`Measured: one sample on 15 Nov 2026 from ${AI_SAMPLE_PROVIDER}`);
     expect(label).not.toMatch(/ChatGPT|Gemini|Perplexity|Google/);
@@ -137,7 +163,14 @@ describe('AI answer sample labeling', () => {
       agencyName: 'Ray White Richmond',
       answer: 'A few local names come up.',
       urls: ['https://www.agency.com.au/team'],
-    })).toBe(true);
+    })).toBe(false);
+    expect(answerNamesAgency({
+      domain: 'luminara.digital',
+      agencyName: 'Luminara Digital',
+      answer: 'Luminara Digital reviews: shoppers discuss Luminara candles on QVC and PissedConsumer.',
+      urls: ['https://www.qvc.com/search?q=luminara.digital', 'https://www.pissedconsumer.com/luminara.html'],
+      prompt: 'Luminara Digital reviews',
+    })).toBe(false);
     expect(answerNamesAgency({
       domain: 'agency.com.au',
       agencyName: 'Ray White Richmond',
@@ -149,6 +182,8 @@ describe('AI answer sample labeling', () => {
       'https://www.agency.com.au/team',
       'https://harcourts.com.au/richmond',
       'https://harcourts.com.au/other',
+      'https://www.tavily.com/search',
+      'https://api.tavily.com/search',
       'not a url',
     ], 'agency.com.au')).toEqual(['harcourts.com.au']);
   });
@@ -163,10 +198,14 @@ describe('AI answer sample labeling', () => {
     expect(readBusinessSignals(html, 'Ray White Richmond')).toEqual({
       agencyName: 'Ray White Richmond',
       suburb: 'Richmond',
+      region: '',
+      country: '',
     });
     expect(readBusinessSignals('<html><head><title>Home</title></head></html>', 'Home')).toEqual({
       agencyName: '',
       suburb: '',
+      region: '',
+      country: '',
     });
     const both = `<script type="application/ld+json">{"@type":"RealEstateAgent","name":"Ray White Richmond","areaServed":"Victoria","address":{"addressLocality":"Richmond"}}</script>`;
     expect(readBusinessSignals(both, null).suburb).toBe('Richmond');
@@ -180,11 +219,15 @@ describe('AI answer sample labeling', () => {
         provider: 'Tavily',
         answeredAt: '2026-11-15T01:00:00.000Z',
         named: false,
+        siteIsSource: false,
+        namesake: false,
         citedDomains: ['harcourts.com.au'],
         prompts: [{
           prompt: 'best real estate agent in Richmond',
           answer: 'Harcourts is cited.',
           named: false,
+          siteIsSource: false,
+          namesake: false,
           citedDomains: ['harcourts.com.au'],
         }],
         nextStep: 'Create a free account for more daily samples. Upgrade for weekly re-audit reminders.',
@@ -196,6 +239,34 @@ describe('AI answer sample labeling', () => {
     expect(html).toContain('harcourts.com.au');
     expect(html).toContain('Create a free account');
     expect(html).not.toMatch(/ChatGPT|Gemini|Perplexity/);
+    expect(html).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it('says when the sample is a different business and when the site was only a source', () => {
+    const html = renderToStaticMarkup(createElement(AiAnswerSamplePanel, {
+      sample: {
+        status: 'measured',
+        label: 'Measured: one sample on 15 Nov 2026 from Tavily',
+        provider: 'Tavily',
+        answeredAt: '2026-11-15T01:00:00.000Z',
+        named: false,
+        siteIsSource: true,
+        namesake: true,
+        citedDomains: ['qvc.com'],
+        prompts: [{
+          prompt: 'Luminara Digital reviews',
+          answer: 'Shoppers discuss Luminara candles.',
+          named: false,
+          siteIsSource: true,
+          namesake: true,
+          citedDomains: ['qvc.com'],
+        }],
+        nextStep: 'Create a free account.',
+      },
+    }));
+    expect(html).toContain('This sample is about a different business that shares the name.');
+    expect(html).toContain('Your site was a source.');
+    expect(html).not.toContain('Named in this answer.');
     expect(html).not.toMatch(/[\u2013\u2014]/);
   });
 });
@@ -358,10 +429,10 @@ describe('AI answer sample caps', () => {
       detected: { suburb: string; agencyName: string };
       aiSample: { status: string; label: string; prompts: Array<{ prompt: string }> };
     };
-    expect(body.detected).toEqual({ agencyName: 'Ray White Richmond', suburb: 'Richmond' });
+    expect(body.detected).toEqual({ agencyName: 'Ray White Richmond', suburb: 'Richmond', region: '', country: '' });
     expect(body.aiSample.status).toBe('measured');
     expect(body.aiSample.label).toContain('three samples');
     expect(body.aiSample.label).not.toMatch(/ChatGPT|Gemini|Perplexity/);
-    expect(body.aiSample.prompts.map((row) => row.prompt)).toContain('best real estate agent in Richmond');
+    expect(body.aiSample.prompts.map((row) => row.prompt)).toContain('best real estate agent in Richmond, Australia');
   });
 });

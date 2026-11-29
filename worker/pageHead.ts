@@ -205,7 +205,12 @@ function plainName(value: string): string {
  * Agency name and suburb the homepage itself states. Title, og:site_name, and JSON-LD only.
  * A missing field stays empty. Nothing here is guessed from the domain.
  */
-export function readBusinessSignals(html: string, title: string | null): { agencyName: string; suburb: string } {
+export function readBusinessSignals(html: string, title: string | null): {
+  agencyName: string;
+  suburb: string;
+  region: string;
+  country: string;
+} {
   const page = withoutComments(html);
   const lower = page.toLowerCase();
   const closeHead = lower.indexOf('</head');
@@ -216,6 +221,8 @@ export function readBusinessSignals(html: string, title: string | null): { agenc
   const geo = cleanPlace(text(meta(metas, 'geo.placename')));
   let businessName = '';
   let locality = '';
+  let region = '';
+  let country = '';
   let areaServed = '';
   for (const block of jsonLdBlocks(page)) {
     let parsed: unknown;
@@ -238,8 +245,10 @@ export function readBusinessSignals(html: string, title: string | null): { agenc
       const name = typeof node.name === 'string' ? plainName(cleanScrapedName(node.name)) : '';
       if (name && types.some((type) => isOrganizationEntityType(type)) && !businessName) businessName = name;
       const address = node.address;
-      if (!locality && isRecord(address) && typeof address.addressLocality === 'string') {
-        locality = cleanPlace(address.addressLocality);
+      if (isRecord(address)) {
+        if (!locality && typeof address.addressLocality === 'string') locality = cleanPlace(address.addressLocality);
+        if (!region && typeof address.addressRegion === 'string') region = cleanPlace(address.addressRegion);
+        if (!country && typeof address.addressCountry === 'string') country = cleanPlace(address.addressCountry);
       }
       if (!areaServed) areaServed = placeLabel(node.areaServed);
       for (const value of Object.values(node)) {
@@ -253,5 +262,5 @@ export function readBusinessSignals(html: string, title: string | null): { agenc
     organizationName: businessName,
     title,
   }) || '');
-  return { agencyName, suburb: locality || areaServed || geo };
+  return { agencyName, suburb: locality || areaServed || geo, region, country };
 }
