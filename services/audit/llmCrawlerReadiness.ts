@@ -71,6 +71,10 @@ const CHECK_LABEL: Record<LlmCrawlerCheckId, string> = {
   ai_txt: 'Optional AI notes file',
 };
 
+export function isLlmCrawlerCheckId(value: string): value is LlmCrawlerCheckId {
+  return Object.prototype.hasOwnProperty.call(CHECK_LABEL, value);
+}
+
 function check(id: LlmCrawlerCheckId, status: LlmCrawlerStatus, detail: string): LlmCrawlerCheck {
   return { id, label: CHECK_LABEL[id], status, detail };
 }
