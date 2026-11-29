@@ -1,7 +1,13 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GuestScoutSummaryPanel } from '../components/audit/GuestScoutSummaryPanel';
+import { restoreSavedAudit } from '../services/audit/savedAuditView';
 import { handleAuditHistoryRoute } from '../worker/auditHistoryRoute';
 import { eraseAccountRows } from '../worker/privacyService';
+import { createProject } from '../worker/projectService';
 import type { Env } from '../worker/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
@@ -185,6 +191,31 @@ describe('audit history API (D1)', () => {
     expect(list.body.entries[0].reportExcerpt).toContain('Health Score: 72/100');
   });
 
+  it('returns 200 when the follow-up snapshot throws after the audit row is stored', async () => {
+    const env = makeEnv();
+    const first = await call(env, 42, 'PUT', '', { entry: entry('audit-1') });
+    expect(first.status).toBe(200);
+    const accountId = (await env.DB!.prepare(`SELECT account_id FROM audit_history`).first<{ account_id: string }>())!.account_id;
+    const owned = await createProject(env, accountId, { domain: 'acme.example' });
+    expect(owned.ok).toBe(true);
+    const db = env.DB!;
+    const prepare = db.prepare.bind(db);
+    let threw = false;
+    db.prepare = (sql: string) => {
+      if (/INSERT INTO project_measurement_snapshots/i.test(sql)) {
+        threw = true;
+        throw new Error('snapshot write failed');
+      }
+      return prepare(sql);
+    };
+    const again = await call(env, 42, 'PUT', '', { entry: entry('audit-2', { measuredAt: 1_760_000_100_000 }) });
+    expect(threw).toBe(true);
+    expect(again.status).toBe(200);
+    expect(again.body.entry.id).toBe('audit-2');
+    const list = await call(env, 42, 'GET');
+    expect(list.body.entries.map((row: { id: string }) => row.id)).toEqual(['audit-2', 'audit-1']);
+  });
+
   it('keeps the newest 500 rows per account', async () => {
     const env = makeEnv();
     await call(env, 42, 'PUT', '', { entry: entry('audit-seed') });
@@ -219,6 +250,9 @@ describe('audit history API (D1)', () => {
 const routeEnv = { current: makeEnv() };
 const signedIn = { current: true };
 const workspaceOwner: { current: string | undefined } = { current: undefined };
+const historyTransport: {
+  current: ((url: string, init?: RequestInit) => Promise<Response>) | null;
+} = { current: null };
 
 vi.mock('../services/apiClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/apiClient')>();
@@ -227,6 +261,7 @@ vi.mock('../services/apiClient', async (importOriginal) => {
     apiBase: () => ORIGIN,
     accountKnownSignedIn: () => signedIn.current,
     workerFetchWithAuthRetry: async (url: string, init: RequestInit = {}) => {
+      if (historyTransport.current) return historyTransport.current(url, init);
       const headers = new Headers(init.headers || {});
       headers.set('x-telegram-init-data', initDataFor(42));
       return handleAuditHistoryRoute(new Request(url, { ...init, headers }), routeEnv.current);
@@ -255,7 +290,10 @@ describe('audit history client (API first)', () => {
     // The account id the API reports for Telegram user 42, so the browser copy can be marked as its own.
     workspaceOwner.current = (await call(routeEnv.current, 42, 'GET')).body.accountId;
   });
-  afterEach(() => auditHistoryService.clear());
+  afterEach(() => {
+    historyTransport.current = null;
+    auditHistoryService.clear();
+  });
 
   it('saves a new audit to the account history', async () => {
     const saved = auditHistoryService.record({ domain: 'acme.example', focus: 'AEO', reportText: 'Health Score: 64/100' });
@@ -335,9 +373,54 @@ describe('audit history client (API first)', () => {
 
   it('does not call the API for guests', async () => {
     signedIn.current = false;
-    expect(await pushAuditToServer(entry('audit-1') as never)).toBe(false);
+    expect(await pushAuditToServer(entry('audit-1') as never)).toEqual({ ok: false, skipped: true });
     const result = await auditHistoryService.syncFromServer(8);
     expect(result.ok).toBe(false);
+  });
+
+  it('retries one Cloudflare HTML 403 and stores the scout when the next try works', async () => {
+    let calls = 0;
+    historyTransport.current = async (url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response('<!DOCTYPE html><html>blocked</html>', {
+          status: 403,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      const headers = new Headers(init?.headers || {});
+      headers.set('x-telegram-init-data', initDataFor(42));
+      return handleAuditHistoryRoute(new Request(url, { ...init, headers }), routeEnv.current);
+    };
+    auditHistoryService.record({
+      id: 'audit-retry',
+      domain: 'luminara.digital',
+      focus: 'AEO',
+      reportText: 'The brand is mentioned in 7 of 9 web results.',
+      savedView: luminaraSavedView,
+    } as Parameters<typeof auditHistoryService.record>[0]);
+    await vi.waitFor(async () => {
+      const list = await call(routeEnv.current, 42, 'GET');
+      expect(list.body.entries.map((row: { id: string }) => row.id)).toEqual(['audit-retry']);
+    });
+    expect(calls).toBe(2);
+    expect((await call(routeEnv.current, 42, 'GET')).body.entries[0].savedView).toEqual(luminaraSavedView);
+  });
+
+  it('does not retry a rejected score and says what was wrong', async () => {
+    let calls = 0;
+    historyTransport.current = async (url, init) => {
+      calls += 1;
+      const headers = new Headers(init?.headers || {});
+      headers.set('x-telegram-init-data', initDataFor(42));
+      return handleAuditHistoryRoute(new Request(url, { ...init, headers }), routeEnv.current);
+    };
+    const result = await pushAuditToServer({ ...entry('audit-bad'), healthScore: 140 } as never);
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      ok: false,
+      error: 'entry.healthScore must be a number from 0 to 100, or null. This report is still in this browser.',
+    });
   });
 
   it('saves the scout, clears this browser, and reloads the same scout', async () => {
@@ -358,7 +441,28 @@ describe('audit history client (API first)', () => {
     expect(auditHistoryService.get(saved.id)).toBeNull();
     const reloaded = await auditHistoryService.syncFromServer(8);
     expect(reloaded.ok).toBe(true);
-    expect(auditHistoryService.get(saved.id)?.savedView).toEqual(luminaraSavedView);
-    expect(auditHistoryService.get(saved.id)?.reportExcerpt).toContain('3 of 4 checks passed');
+    const loaded = auditHistoryService.get(saved.id);
+    expect(loaded?.savedView).toEqual(luminaraSavedView);
+    expect(loaded?.reportExcerpt).toContain('3 of 4 checks passed');
+    const restored = restoreSavedAudit(loaded!);
+    expect(restored.scout?.badges).toEqual(luminaraSavedView.badges);
+    expect(restored.scout?.crawlerChecks.filter((check) => check.status === 'pass')).toHaveLength(5);
+    expect(restored.scout?.evidenceUsed).toBe('Pages with text or schema: 1. Found 9 web results.');
+    expect(restored.scout?.topFix).toBe('Add Organization schema.');
+    expect(restored.findings.map((finding) => finding.title)).toEqual(['Add Organization schema.']);
+    expect(restored.report.empiricalSummary?.webResultsMentioned).toBe(7);
+    expect(restored.report.empiricalSummary?.webResultsTotal).toBe(9);
+    expect(restored.report.text).toContain('3 of 4 checks passed');
+    const html = renderToStaticMarkup(createElement(GuestScoutSummaryPanel, {
+      summary: restored.scout!,
+      auditFindings: restored.findings,
+    }));
+    expect(html).toContain('mentioned in 7 of 9 web results');
+    expect(html).toContain('3 of 4 checks passed, 1 failed');
+    expect(html).toContain('AI guide file');
+    expect(html).toContain('Add Organization schema.');
+    const view = readFileSync(new URL('../components/audit/InstantAuditView.tsx', import.meta.url), 'utf8');
+    expect(view).toContain('const restored = restoreSavedAudit(entry)');
+    expect(view).toContain('setScoutSummary(restored.scout)');
   });
 });
