@@ -40,6 +40,7 @@ import { draftPersistenceService, DRAFT_KEYS } from './services/state/draftPersi
 import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } from './services/apiClient';
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
+import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
 import { entitlementsFor } from './services/plans/planEntitlements';
 import { fetchAccountMemory, NO_ACCOUNT_MEMORY, rememberFromMessage, type AccountMemoryContext } from './services/memory/accountMemoryClient';
@@ -141,9 +142,9 @@ import {
   marketingViewFromPathname,
   pathForMarketingView,
   resolveAppView,
-  sameDocumentProductView,
   urlForView,
 } from './utils/marketingRoutes';
+import { bindAppLocation } from './utils/appLocation';
 import { applyDocumentMetaForView } from './services/marketing/documentMeta';
 import { hubPageForPath } from './services/marketing/seoHubPages';
 import { FREE_TOOLS_PATH, freeToolsPageForPath } from './services/marketing/freeTools';
@@ -398,14 +399,6 @@ const App: React.FC = () => {
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const logoutRef = useRef(logoutToLanding);
   logoutRef.current = logoutToLanding;
-  useEffect(() => {
-    const onSignOut = () => {
-      setIsKeyModalOpen(false);
-      void logoutRef.current();
-    };
-    window.addEventListener('luminara-sign-out', onSignOut);
-    return () => window.removeEventListener('luminara-sign-out', onSignOut);
-  }, []);
   const { requestConfirm, confirmModal } = useConfirm();
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
   const moreBtnContainerRef = useRef<HTMLDivElement>(null);
@@ -518,14 +511,20 @@ const App: React.FC = () => {
       const h = window.location.hash.toUpperCase();
       if (h.includes('SETTINGS') || h.includes('KEYS')) openSettings();
     };
+    const onSignOut = () => {
+      setIsKeyModalOpen(false);
+      void logoutRef.current();
+    };
     checkHash();
     window.addEventListener('hashchange', checkHash);
     window.addEventListener('luminara-open-settings', openSettings);
     window.addEventListener('luminara-open-login', openLogin);
+    window.addEventListener('luminara-sign-out', onSignOut);
     return () => {
       window.removeEventListener('hashchange', checkHash);
       window.removeEventListener('luminara-open-settings', openSettings);
       window.removeEventListener('luminara-open-login', openLogin);
+      window.removeEventListener('luminara-sign-out', onSignOut);
     };
   }, []);
 
@@ -673,53 +672,16 @@ const App: React.FC = () => {
       }
     };
 
-    const applyUrl = (withContinuum: boolean) => {
-      const h = window.location.hash.replace(/^#/, '').toUpperCase();
-      if (h === 'SETTINGS' || h === 'INTEGRATIONS' || h === 'KEYS') {
-        setIsKeyModalOpen(true);
-        if (h === 'SETTINGS' || h === 'INTEGRATIONS') return;
-      }
-      const next = viewFromLocation();
-      if (!next || next === viewRef.current) return;
-      if (withContinuum) applyContinuumForView(next);
-      setViewState(next);
-    };
-    const onAnchorClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const anchor = target.closest('a');
-      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
-      const href = anchor.getAttribute('href');
-      if (!href || href.startsWith('mailto:') || href.startsWith('tel:')) return;
-      let url: URL;
-      try {
-        url = new URL(href, window.location.href);
-      } catch {
-        return;
-      }
-      if (url.origin !== window.location.origin) return;
-      const next = sameDocumentProductView(window.location.pathname, url.pathname, url.hash);
-      if (!next) return;
-      event.preventDefault();
-      setView(next);
-    };
-    // #settings / #integrations deep links open the key modal on first load too.
-    if (['SETTINGS', 'INTEGRATIONS'].includes(window.location.hash.replace('#', '').toUpperCase())) setIsKeyModalOpen(true);
-    const previousPush = history.pushState;
-    const previousReplace = history.replaceState;
-    history.pushState = function (data: unknown, unused: string, url?: string | URL | null) {
-      previousPush.call(history, data, unused, url);
-      applyUrl(false);
-    };
-    history.replaceState = function (data: unknown, unused: string, url?: string | URL | null) {
-      previousReplace.call(history, data, unused, url);
-      applyUrl(false);
-    };
-    const onHash = () => applyUrl(true);
-    window.addEventListener('hashchange', onHash);
-    window.addEventListener('popstate', onHash);
-    document.addEventListener('click', onAnchorClick);
+    const stopLocation = bindAppLocation({
+      openKeyModal: () => setIsKeyModalOpen(true),
+      readView: viewFromLocation,
+      currentView: () => viewRef.current,
+      showView: (next, withContinuum) => {
+        if (withContinuum) applyContinuumForView(next);
+        setViewState(next);
+      },
+      openProduct: setView,
+    });
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -727,11 +689,7 @@ const App: React.FC = () => {
       unsubRem();
       unsubAgent();
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('hashchange', onHash);
-      window.removeEventListener('popstate', onHash);
-      document.removeEventListener('click', onAnchorClick);
-      history.pushState = previousPush;
-      history.replaceState = previousReplace;
+      stopLocation();
     };
   }, [applyContinuumForView, setView]);
 
@@ -1513,20 +1471,10 @@ const App: React.FC = () => {
                     {inDesktop && <span className="sr-only"> (opens in browser)</span>}
                   </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.ORACLE_AGENT); setShowSuiteMenu(false); }}
-                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <span>Ask</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.INSTANT_AUDIT); setShowSuiteMenu(false); }}
-                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <span>Instant Audit</span>
-                  </button>
+                  <PhoneToolLinks
+                    onOpen={(next) => { setView(next); setShowSuiteMenu(false); }}
+                    onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
+                  />
                   <button
                     type="button"
                     onClick={() => { setView(AppView.IDEA_SCOUT); setShowSuiteMenu(false); }}
@@ -1655,15 +1603,6 @@ const App: React.FC = () => {
                     <ICONS.Sparkle className="w-3.5 h-3.5 text-gold-light" />
                     <span>How Luminara works</span>
                   </button>}
-                  <button
-                    type="button"
-                    onClick={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.Search className="w-3.5 h-3.5 text-gold-light" />
-                    <span className="truncate">Jump to any tool (Omnibar)</span>
-                    <kbd className="ml-auto hidden sm:inline text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">⌘K</kbd>
-                  </button>
                   {!inTelegram && appAuth.authenticated && <ReplayTourButton onDone={() => setShowSuiteMenu(false)} goToAudit={() => setView(AppView.INSTANT_AUDIT)} />}
                   <button
                     type="button"

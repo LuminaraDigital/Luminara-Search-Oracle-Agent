@@ -35,11 +35,16 @@ describe('instant audit top bar on a narrow screen', () => {
     expect(nav).not.toContain('mask-image');
     expect(nav).not.toContain('order-last');
     expect(app).toContain('aria-label="Menu"');
+    const searchAt = app.indexOf('data-testid="header-search"');
+    expect(app.slice(searchAt, searchAt + 520)).toContain('hidden lg:inline-flex');
+    expect(app.slice(searchAt, searchAt + 520)).toContain('aria-label="Jump to a tool"');
 
-    const askMenu = app.indexOf('setView(AppView.ORACLE_AGENT); setShowSuiteMenu(false)');
-    expect(app.slice(askMenu, askMenu + 320)).toContain('xl:hidden');
-    const auditMenu = app.indexOf('setView(AppView.INSTANT_AUDIT); setShowSuiteMenu(false)');
-    expect(app.slice(auditMenu, auditMenu + 320)).toContain('xl:hidden');
+    const phone = readFileSync(resolve(__dirname, '..', 'components/suite/PhoneToolLinks.tsx'), 'utf8');
+    expect(phone).toContain('Ask');
+    expect(phone).toContain('Instant Audit');
+    expect(phone).toContain('xl:hidden');
+    expect(phone).toContain('lg:hidden');
+    expect(phone).toContain('aria-label="Jump to a tool"');
 
     const memoryAt = app.indexOf('aria-pressed={view === AppView.BRAND_MEMORY}');
     const memory = app.slice(memoryAt, memoryAt + 240);
