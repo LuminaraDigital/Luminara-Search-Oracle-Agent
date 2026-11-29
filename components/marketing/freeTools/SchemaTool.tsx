@@ -29,26 +29,26 @@ const TEXT_FIELDS: ReadonlyArray<{ key: TextKey; label: string; inputMode?: 'url
 ];
 
 const STARTER_FAQ: MarketingFaqItem[] = [
-  { question: 'Do you charge for an appraisal?', answer: '' },
+  { question: '', answer: '' },
   { question: '', answer: '' },
   { question: '', answer: '' },
 ];
 
 export const SchemaTool: React.FC<{ onCopied: () => void }> = ({ onCopied }) => {
-  const [type, setType] = useState<BusinessType>('RealEstateAgent');
+  const [type, setType] = useState<BusinessType>('LocalBusiness');
   const [text, setText] = useState<Record<TextKey, string>>({
-    name: 'Example Realty',
-    url: 'https://www.example.com.au',
+    name: '',
+    url: '',
     description: '',
     telephone: '',
     email: '',
     street: '',
-    locality: 'Hawthorn',
-    region: 'VIC',
+    locality: '',
+    region: '',
     postcode: '',
-    country: 'AU',
+    country: '',
   });
-  const [areas, setAreas] = useState('Hawthorn\nKew\nCamberwell');
+  const [areas, setAreas] = useState('');
   const [profiles, setProfiles] = useState('');
   const [faq, setFaq] = useState<MarketingFaqItem[]>(STARTER_FAQ);
 
@@ -72,7 +72,7 @@ export const SchemaTool: React.FC<{ onCopied: () => void }> = ({ onCopied }) => 
             />
           ))}
         </div>
-        <ToolField label="Suburbs served, one per line" value={areas} onChange={setAreas} multiline rows={3} />
+        <ToolField label="Places served, one per line" value={areas} onChange={setAreas} multiline rows={3} />
         <ToolField
           label="Profile links, one per line (optional)"
           value={profiles}

@@ -43,6 +43,9 @@ describe('platform surfaces', () => {
       expect(html).toContain(TELEGRAM_MINI_APP_PUBLIC_URL);
       expect(html).toContain(PLAY_STORE_URL);
     }
+    expect(footer).toContain('href="/why"');
+    expect(footer).toContain('href="/security"');
+    expect(footer).toContain('href="/legal/subprocessors"');
     expect(hero).toContain('Available on');
     expect(section).toContain('Get it on Google Play');
     expect(section).toContain('Open the Mini App');

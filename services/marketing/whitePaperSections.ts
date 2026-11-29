@@ -345,8 +345,8 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
           ],
           [
             fact(
-              'The Android listing names a 10-bot governance matrix: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot, and Bytespider.',
-              ['S24', 'S13', 'S14', 'S30'],
+              'The audit checks these AI crawlers: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Perplexity-User, Google-Extended, and Applebot-Extended.',
+              ['S29'],
             ),
           ],
         ],

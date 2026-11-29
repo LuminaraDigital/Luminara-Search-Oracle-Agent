@@ -10,6 +10,7 @@ export const MCP_STRUCTURED_CHAR_CAP = 48_000;
 
 const MCP_TOOL_TITLES: Record<string, string> = {
   whoami: 'Account and usage',
+  run_site_check: 'Site check',
   get_guide: 'Workflow guides',
   list_industries: 'List industries',
   list_projects: 'List projects',
@@ -75,6 +76,7 @@ const MCP_TOOL_TITLES: Record<string, string> = {
 
 /** Reaches a live index, a public page, or an external CMS. Closed tools stay false. */
 export const OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([
+  'run_site_check',
   'research_keywords',
   'get_domain_overview',
   'get_serp_results',

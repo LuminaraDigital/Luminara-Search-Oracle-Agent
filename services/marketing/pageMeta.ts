@@ -1,6 +1,6 @@
 /** Shared marketing page meta (browser + Worker). No DOM APIs. */
 
-import { listPriceSummary, pricingMetaDescription } from '../../components/paywall/planCopy';
+import { listPriceSummary, pricingMetaDescription, pricingTiers } from '../../components/paywall/planCopy';
 import {
   COMPANY_SERVICES_URL,
   COMPANY_SITE_URL,
@@ -591,7 +591,7 @@ export const MARKETING_SHELL_BY_PATH: Record<string, MarketingShellMeta> = {
   <p>${REAL_ESTATE_AUDIENCE} ${listPriceSummary()}</p>
   <ul>${TRUST_ITEMS.map((item) => `<li>${esc(item.title)}: ${esc(item.body)}</li>`).join('')}</ul>
   <p>Free: labeled sample insight and Instant Audit with your own keys where configured. Save, share, and hosted spend need an account. A free account gets public share links and MCP with daily caps.</p>
-  <p>Starter: web audits for a small site set, with higher daily caps on share links and MCP and your own branding on shared reports.</p>
+  <p>Starter: ${esc(pricingTiers.find((tier) => tier.id === 'starter')?.blurb || '')}</p>
   <p>Growth: share links and MCP with no daily cap, for Cursor, Claude, and the Luminara plugin.</p>
   <p>Agency: Growth capabilities plus API access and client workspaces. ${LIVE_ANSWER_CHECKS}</p>
   <p>Pay by card for a 30-day pass, or with Telegram Stars in the Mini App. The Mini App takes Stars only. No invented SEO scores on any plan.</p>

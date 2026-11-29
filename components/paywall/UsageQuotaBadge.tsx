@@ -78,11 +78,13 @@ export const UsageQuotaBadge: React.FC<Props> = ({ className = '', showIcon = tr
           : 'bg-white/5 text-gray-300 border-white/10 hover:border-gold/40 hover:text-white'
       } ${className}`}
       title={`${quota.remaining} of ${quota.limit} free daily queries remaining today.${bonus > 0 ? ` Invite credits left: ${bonus}.` : ''} Click to upgrade.`}
+      aria-label={`${isOut ? 0 : quota.remaining} of ${quota.limit} left today. Upgrade.`}
     >
       {showIcon && (
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isOut ? 'bg-danger-400' : isLow ? 'bg-warning-400' : 'bg-gold'}`} />
       )}
-      <span>{isOut ? `0 of ${quota.limit} left today` : `${quota.remaining} of ${quota.limit} left today`}{bonus > 0 ? ` + ${bonus} invite` : ''}</span>
+      <span className="min-[480px]:hidden">{isOut ? 0 : quota.remaining} of {quota.limit}</span>
+      <span className="hidden min-[480px]:inline">{isOut ? `0 of ${quota.limit} left today` : `${quota.remaining} of ${quota.limit} left today`}{bonus > 0 ? ` + ${bonus} invite` : ''}</span>
       <span className="text-[9px] font-black text-gold uppercase tracking-widest ml-0.5">Upgrade</span>
     </button>
   );

@@ -1,7 +1,7 @@
 /**
  * Same-entity check for Instant Audit.
- * A row counts only when the audited hostname or the full legal name is present.
- * A shared stem (Luminara candles, luminara.institute) is a different organization.
+ * Prose names this business only when it contains the domain or the full legal name.
+ * The site hostname alone is a source, not a name. A shared stem is a different organization.
  */
 
 export type AuditedEntity = {
@@ -9,12 +9,14 @@ export type AuditedEntity = {
   brandName?: string | null;
 };
 
-export type MentionKind = 'same' | 'namesake' | 'other';
+export type MentionKind = 'same' | 'namesake' | 'source' | 'other';
 
 export type MentionRow = {
   url?: string | null;
   title?: string | null;
   text?: string | null;
+  /** Search question to ignore when it is only repeated back. */
+  query?: string | null;
 };
 
 export type WikidataSearchHit = {
@@ -30,6 +32,11 @@ export const NAMESAKE_OMISSION_NOTE =
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Country implied by the host. shortcut: only .au, add a ccTLD when another country name collides. */
+export function hostCountry(host: string): string {
+  return auditedHost(host).endsWith('.au') ? 'Australia' : '';
 }
 
 export function auditedHost(input: string): string {
@@ -100,22 +107,56 @@ function namesakeHostInText(text: string, audited: string): boolean {
   return hosts.some((host) => isNamesakeHost(host, audited));
 }
 
+function queryKey(value: string): string {
+  return value.trim().replace(/^["']+|["']+$/g, '').replace(/[.!?]+$/g, '').trim().toLowerCase();
+}
+
+/** Drop a field only when it is the search question and nothing else. */
+function keepField(value: string | null | undefined, query?: string | null): string {
+  const text = (value || '').trim();
+  const key = queryKey(query || '');
+  if (!text || key.length < 3) return text;
+  return queryKey(text) === key ? '' : text;
+}
+
+/**
+ * "Question: other business" is an echoed label. The body is what gets classified.
+ * A longer sentence that contains the question is left intact.
+ */
+function echoedLabelBody(text: string, phrase: string | null, query?: string | null): string | null {
+  const idx = text.indexOf(':');
+  if (idx < 1 || idx > 80) return null;
+  const left = text.slice(0, idx).trim();
+  const right = text.slice(idx + 1).trim();
+  if (!right) return null;
+  const key = queryKey(query || '');
+  const labelIsQuery = key.length >= 3 && queryKey(left) === key;
+  const labelIsPhrase = Boolean(phrase && phrasePresent(left, phrase) && !phrasePresent(right, phrase));
+  if (!labelIsQuery && !labelIsPhrase) return null;
+  return right;
+}
+
 export function classifyMention(entity: AuditedEntity, row: MentionRow): MentionKind {
   const audited = auditedHost(entity.domain);
   if (!audited || !audited.includes('.')) return 'other';
   const stem = audited.split('.')[0] || '';
   const urlHost = hostFromUrl(row.url);
-  if (urlHost && sameSite(urlHost, audited)) return 'same';
-  if (urlHost && isNamesakeHost(urlHost, audited)) return 'namesake';
-
-  const blob = `${row.title || ''} ${row.text || ''}`;
-  if (textHasHost(blob, audited) || textHasHost(row.url || '', audited)) return 'same';
+  const ownSite = Boolean(urlHost && sameSite(urlHost, audited));
+  const urlNamesake = Boolean(urlHost && isNamesakeHost(urlHost, audited));
+  const title = keepField(row.title, row.query);
+  const text = keepField(row.text, row.query);
+  const blob = `${title} ${text}`.trim();
+  if (textHasHost(blob, audited)) return 'same';
+  if (urlNamesake || namesakeHostInText(blob, audited)) return 'namesake';
 
   const phrase = distinctPhrase(entity.brandName || '', stem);
-  const collided = namesakeHostInText(`${blob} ${row.url || ''}`, audited);
-  if (phrase && phrasePresent(blob, phrase) && !collided) return 'same';
-  if (collided) return 'namesake';
-  if (stemWordPresent(blob, stem)) return 'namesake';
+  const body = echoedLabelBody(blob, phrase, row.query);
+  if (body && (stemWordPresent(body, stem) || namesakeHostInText(body, audited)) && !(phrase && phrasePresent(body, phrase))) {
+    return 'namesake';
+  }
+  if (phrase && phrasePresent(blob, phrase) && !urlNamesake) return 'same';
+  if (stemWordPresent(blob, stem) && !ownSite) return 'namesake';
+  if (ownSite) return 'source';
   return 'other';
 }
 

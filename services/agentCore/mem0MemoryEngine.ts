@@ -412,13 +412,17 @@ class Mem0MemoryEngine {
 
     // 2. Citation Rate Fact
     if (typeof context.citationRatePercent === 'number') {
+      const rows = context.serpEvidence || [];
+      const mentioned = rows.filter((row) => row.brandMentioned).length;
       deltas.push({
         action: 'UPDATE',
         tier: 'domain_entity',
         entityId: domain,
         key: 'ai_citation_rate',
-        value: `${context.citationRatePercent}%`,
-        rationale: 'Live empirical SERP citation rate measurement',
+        value: rows.length > 0
+          ? `mentioned in ${mentioned} of ${rows.length} web results`
+          : `${context.citationRatePercent}%`,
+        rationale: 'Same web-result count the audit headline prints',
         confidence: 0.9,
       });
     }
