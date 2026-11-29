@@ -128,7 +128,7 @@ ${MCP_BODY}
 - Starter: ${PLAN_ENTITLEMENTS.starter.mcpDailyCallLimit} calls a day
 - Growth and Agency: no daily MCP cap
 - The daily count is per account. A new token does not reset it.
-- Paid research needs Agency or your own DataForSEO login
+- Paid research needs Agency or your own search login
 
 ## Connect
 

@@ -297,7 +297,7 @@ ${llmsPaidPlanBlock()}
 
 - Docs: https://www.luminarasuite.com/docs/mcp.html
 - Endpoint: ${MCP_PUBLIC_URL}
-- MCP is on every plan. Free: ${PLAN_ENTITLEMENTS.free.mcpDailyCallLimit} calls a day. Starter: ${PLAN_ENTITLEMENTS.starter.mcpDailyCallLimit} calls a day. Growth and Agency have no daily cap. Paid research needs Agency or your own DataForSEO login. The daily count is per account. A new token does not reset it.
+- MCP is on every plan. Free: ${PLAN_ENTITLEMENTS.free.mcpDailyCallLimit} calls a day. Starter: ${PLAN_ENTITLEMENTS.starter.mcpDailyCallLimit} calls a day. Growth and Agency have no daily cap. Paid research needs Agency or your own search login. The daily count is per account. A new token does not reset it.
 - run_site_check: pass a public domain or URL. It reads AI crawler access in robots.txt, llms.txt, optional ai.txt, and the homepage business identity tag. Each row is Measured or Not measured, with an evidence URL and what to fix next. It does not change the site. Localhost, private addresses and internal names are refused. Docs: https://www.luminarasuite.com/mcp.md
 
 ## Telegram Mini App
