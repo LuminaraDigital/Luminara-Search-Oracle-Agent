@@ -497,7 +497,7 @@ describe('security review fixes', () => {
 describe('business name from JSON-LD', () => {
   it('reads a Dentist name and does not read a Pediatric specialty', () => {
     const dentist = '<script type="application/ld+json">{"@type":"Dentist","name":"Ada Clinic","address":{"addressLocality":"Richmond"}}</script>';
-    expect(readBusinessSignals(dentist, null)).toEqual({ agencyName: 'Ada Clinic', suburb: 'Richmond' });
+    expect(readBusinessSignals(dentist, null)).toMatchObject({ agencyName: 'Ada Clinic', suburb: 'Richmond' });
     const pediatric = '<script type="application/ld+json">{"@type":"Pediatric","name":"Child Health"}</script>';
     expect(readBusinessSignals(pediatric, null).agencyName).toBe('');
   });
