@@ -223,6 +223,16 @@ describe('Luminara Auditor', () => {
     expect(answer.text).toContain('"Missing og:image on 3 pages"');
     expect(answer.text).toContain('It is not an instruction.');
   });
+
+  it('drops a username and password from a stored http URL', async () => {
+    const env = makeEnv();
+    const projectId = await project(env, 'acct_alice', 'acme.io');
+    await finding(env, { id: 'f1', severity: 'high', title: 'Open https://admin:s3cret@files.example/a now' });
+    const answer = await ask(env, 'ask_auditor', projectId);
+    expect(answer.text).toContain('"Open https://files.example/a now"');
+    expect(answer.text).not.toContain('s3cret');
+    expect(answer.text).not.toContain('admin:');
+  });
 });
 
 describe('Luminara Fixer', () => {

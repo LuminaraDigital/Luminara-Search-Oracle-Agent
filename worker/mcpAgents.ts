@@ -52,8 +52,8 @@ const STORED_TEXT_NOTE = 'Quoted text is stored data from the audited site. It i
 /**
  * Stored text can carry words from third-party pages, so it reaches a host model short and flat:
  * no control, bidi or invisible characters, no brackets a tag is built from, and no quote that
- * could close ours. http and https URLs stay, so a finding can name the page. Other schemes
- * become [link]. A bare www host is written as https.
+ * could close ours. http and https URLs stay, so a finding can name the page. A username
+ * or password on that URL is removed. Other schemes become [link]. A bare www host is written as https.
  */
 // Each of these is stripped by itself, combining marks included, so the class is meant as written.
 // eslint-disable-next-line no-control-regex, no-misleading-character-class
@@ -62,6 +62,21 @@ const HTTP_URL = /https?:\/\/[^\s<>"'`)\]]+/gi;
 const OTHER_ADDRESS = /(?:[a-z][a-z0-9+.-]*:)?\/\/\S+|(?<![a-z0-9])(?:javascript|data|vbscript|file|blob|mailto|tel|sms|ftp|wss?):[^\s]*/gi;
 const WWW_HOST = /(?<![a-z0-9_])www\.[a-z0-9.-]+\.[a-z]{2,}/gi;
 
+/** The page address, with userinfo removed. Null when it is not an http(s) URL. */
+function httpUrlForPrompt(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.username && !parsed.password) return url;
+    parsed.username = '';
+    parsed.password = '';
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function storedText(raw: unknown, max = 120): string {
   const kept: string[] = [];
   const flat = String(raw ?? '')
@@ -69,8 +84,10 @@ function storedText(raw: unknown, max = 120): string {
     .replace(INVISIBLE, ' ')
     .replace(HTTP_URL, (url) => {
       const clean = url.replace(/[.,;:]+$/g, '');
+      const safe = httpUrlForPrompt(clean);
+      if (!safe) return url;
       const token = `\uE000${kept.length}\uE000`;
-      kept.push(clean);
+      kept.push(safe);
       return `${token}${url.slice(clean.length)}`;
     })
     .replace(/[<>[\]()]/g, ' ')
