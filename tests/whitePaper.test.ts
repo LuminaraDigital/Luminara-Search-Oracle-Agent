@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import WhitePaperPage from '../components/marketing/WhitePaperPage';
-import WhitePaperStory, { storyIndexAfterKey, storyIndexAfterSwipe } from '../components/marketing/WhitePaperStory';
+import WhitePaperBook, { bookIndexAfterKey, bookIndexAfterSwipe, bookPages, phoneOrder, placements } from '../components/marketing/WhitePaperBook';
+import { countUp, EASE_OUT, interpolate } from '../components/marketing/motion/frame';
 import { PAID_PLAN_PRICES } from '../components/paywall/planPrices';
 import { PUBLIC_APP_VIEWS } from '../services/auth/useAppAuth';
 import { canonicalHrefForPage, resolveCanonicalHref } from '../services/marketing/documentMeta';
@@ -11,6 +12,7 @@ import { MARKETING_SHELL_BY_PATH, marketingShellKey } from '../services/marketin
 import { WHITE_PAPER_DESCRIPTION, WHITE_PAPER_H1, WHITE_PAPER_PATH, WHITE_PAPER_SECTION_IDS, WHITE_PAPER_SHOTS } from '../services/marketing/whitePaper';
 import { whitePaperPdfBytes } from '../services/marketing/whitePaperPdf';
 import { uncitedDigitSpans, whitePaperCrawlerHtml } from '../services/marketing/whitePaperPublish';
+import { chartTable } from '../services/marketing/whitePaperCharts';
 import { WHITE_PAPER_SECTIONS } from '../services/marketing/whitePaperSections';
 import { compareSourceIds, WHITE_PAPER_SOURCES } from '../services/marketing/whitePaperSources';
 import { AppView } from '../types';
@@ -26,7 +28,10 @@ const COPY_FILES = [
   'services/marketing/whitePaperPdf.ts',
   'components/marketing/WhitePaperPage.tsx',
   'components/marketing/whitePaperRender.tsx',
-  'components/marketing/WhitePaperStory.tsx',
+  'components/marketing/WhitePaperBook.tsx',
+  'components/marketing/WhitePaperChart.tsx',
+  'components/marketing/whitePaperCite.tsx',
+  'services/marketing/whitePaperCharts.ts',
 ];
 
 describe('white paper', () => {
@@ -91,7 +96,8 @@ describe('white paper', () => {
     expect(html).toContain('href="/pricing"');
     expect(html).toContain('>Sign up<');
     expect(html).toContain('Download PDF');
-    expect(html).toContain('Story mode');
+    expect(html).toContain('Read as one page');
+    expect(html).toContain('data-layout="spread"');
     expect(html).toContain('href="#src-S3"');
     expect(html).toContain('https://www.pewresearch.org/short-reads/2025/07/22/google-users-are-less-likely-to-click-on-links-when-an-ai-summary-appears-in-the-results/');
     expect(html).toContain('https://t.me/LuminaraSuiteBot/app');
@@ -145,7 +151,7 @@ describe('white paper', () => {
     const json = JSON.stringify(page.jsonLd);
     expect(json).toContain('"@type":"TechArticle"');
     expect(json).toContain('"datePublished":"2026-11-02"');
-    expect(json).toContain('"dateModified":"2026-11-17"');
+    expect(json).toContain('"dateModified":"2026-11-30"');
     expect(json).toContain('LUMINARA DIGITAL PTY LTD');
     expect(json).toContain(WHITE_PAPER_SOURCES[0].urls[0]);
     expect(page.ogImage).toContain('/marketing/white-paper/og.');
@@ -165,7 +171,7 @@ describe('white paper', () => {
     }
   });
 
-  it('exports a text PDF and keeps story mode off the canonical URL', () => {
+  it('exports a text PDF that carries the charts as numbers', () => {
     const bytes = whitePaperPdfBytes();
     const text = Buffer.from(bytes).toString('latin1');
     expect(text.startsWith('%PDF-')).toBe(true);
@@ -174,22 +180,113 @@ describe('white paper', () => {
     expect(text).toContain('Market size: Unknown');
     expect(text).toContain('horizon has nearly closed');
     expect(Buffer.from(readFileSync('public/white-paper.pdf')).equals(Buffer.from(bytes))).toBe(true);
-    expect(storyIndexAfterKey(0, 'ArrowRight', 14)).toBe(1);
-    expect(storyIndexAfterKey(0, 'ArrowLeft', 14)).toBe(0);
-    expect(storyIndexAfterKey(4, 'Home', 14)).toBe(0);
-    expect(storyIndexAfterKey(4, 'End', 14)).toBe(13);
-    expect(storyIndexAfterKey(13, 'ArrowDown', 14)).toBe(13);
-    expect(storyIndexAfterSwipe(2, -80, 4, 14)).toBe(3);
-    expect(storyIndexAfterSwipe(2, 80, 4, 14)).toBe(1);
-    expect(storyIndexAfterSwipe(2, 10, 40, 14)).toBe(2);
-    const fade = renderToStaticMarkup(createElement(WhitePaperStory, { reducedMotion: true, initialIndex: 1 }));
-    expect(fade).toContain('data-motion="fade"');
-    expect(fade).toContain('aria-live="polite"');
-    expect(fade).toContain('rel="canonical" href="https://www.luminarasuite.com/white-paper"');
-    expect(fade).toContain('id="how-measurement-works"');
-    const turn = renderToStaticMarkup(createElement(WhitePaperStory, { reducedMotion: false }));
-    expect(turn).toContain('data-motion="turn"');
+    expect(text).toContain('Chart. Google AI products, monthly users.');
+    expect(text).toContain('Jan to Apr 2026 | 68.01%');
+  });
+
+  it('draws every chart from cited rows that crawlers and agents can read as a table', () => {
+    const charts = WHITE_PAPER_SECTIONS.flatMap((section) => section.blocks.flatMap((block) => (block.kind === 'chart' ? [block] : [])));
+    expect(charts.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(charts.map((chart) => chart.id)).size).toBe(charts.length);
+    const ids = new Set<string>(WHITE_PAPER_SOURCES.map((source) => source.id));
+    const crawler = whitePaperCrawlerHtml();
+    for (const chart of charts) {
+      for (const id of chart.cited.sources) expect(ids.has(id), `${chart.id} ${id}`).toBe(true);
+      const table = chartTable(chart.spec);
+      expect(table.rows.length, chart.id).toBeGreaterThan(0);
+      for (const row of table.rows) expect(row).toHaveLength(table.columns.length);
+      expect(crawler, chart.id).toContain(`id="chart-${chart.id}"`);
+      if (chart.spec.form === 'bars') {
+        for (const row of chart.spec.rows) expect(row.value, `${chart.id} ${row.label}`).toBeLessThanOrEqual(chart.spec.max);
+      }
+      if (chart.spec.form === 'paired') {
+        for (const row of chart.spec.rows) expect(Math.max(row.before.value, row.after.value)).toBeLessThanOrEqual(chart.spec.max);
+      }
+      if (chart.spec.form === 'line') {
+        for (const series of chart.spec.series) {
+          for (const point of series.points) expect(point.value, `${chart.id} ${point.t}`).toBeLessThanOrEqual(chart.spec.max);
+        }
+      }
+    }
+    const find = (id: string) => {
+      const chart = charts.find((item) => item.id === id);
+      if (!chart) throw new Error(id);
+      return chartTable(chart.spec);
+    };
+    expect(find('seer-ctr').rows[0]).toEqual(['Jan 2025', '3.19%', '2.75%']);
+    expect(find('seer-ctr').rows[11]).toEqual(['Dec 2025', '1.31%', '3.16%']);
+    expect(find('google-ai-users').rows.find((row) => row[0] === 'Jul 2025')).toEqual([
+      'Jul 2025',
+      '2B (secondary report)',
+      'Not reported',
+      'Not reported',
+    ]);
+    for (const source of WHITE_PAPER_SOURCES.filter((item) => Number(item.id.replace(/\D/g, '')) >= 48)) {
+      expect(source.accessed, source.id).toBe('2026-11-30');
+    }
+    expect(crawler).toContain('Accessed 30 November 2026.');
+    expect(crawler).toContain('Accessed 2 November 2026.');
+  });
+
+  it('lays the paper out as a book with real page turns', () => {
+    const pages = bookPages();
+    expect(pages).toHaveLength(WHITE_PAPER_SECTIONS.length * 2 + 4);
+    expect(pages[1].kind).toBe('cover');
+    expect(phoneOrder(pages)[0].kind).toBe('cover');
+    for (let i = 2; i < pages.length - 2; i += 2) {
+      expect(pages[i].kind, pages[i].id).toBe('opener');
+      expect(pages[i + 1].kind, pages[i + 1].id).toBe('body');
+    }
+
+    const idle = placements(pages, true, 2, null);
+    expect([...idle.keys()]).toEqual([pages[4].id, pages[5].id]);
+    expect(idle.get(pages[4].id)?.slot).toBe('L');
+    expect(idle.get(pages[5].id)?.slot).toBe('R');
+
+    const forward = placements(pages, true, 2, { dir: 1, from: 2, to: 3, progress: 0.5 });
+    expect(forward.size).toBe(4);
+    expect(forward.get(pages[5].id)).toMatchObject({ slot: 'R', z: 3, rotate: -90, origin: 'left' });
+    expect(forward.get(pages[6].id)).toMatchObject({ slot: 'L', z: 3, rotate: 90, origin: 'right' });
+    expect(forward.get(pages[7].id)).toMatchObject({ slot: 'R', z: 1 });
+    expect(forward.get(pages[4].id)).toMatchObject({ slot: 'L', z: 1 });
+    expect(placements(pages, true, 2, { dir: 1, from: 2, to: 3, progress: 1 }).get(pages[6].id)?.rotate).toBe(0);
+
+    const back = placements(pages, true, 3, { dir: -1, from: 3, to: 1, progress: 0.25 });
+    expect(back.get(pages[6].id)).toMatchObject({ slot: 'L', z: 3, rotate: 45, origin: 'right' });
+    expect(back.get(pages[3].id)).toMatchObject({ slot: 'R', z: 3, rotate: -135, origin: 'left' });
+    expect(back.get(pages[2].id)).toMatchObject({ slot: 'L', z: 1 });
+
+    const phone = phoneOrder(pages);
+    const single = placements(phone, false, 4, { dir: 1, from: 4, to: 5, progress: 0.5 });
+    expect(single.get(phone[4].id)).toMatchObject({ slot: 'S', z: 3, rotate: -90 });
+    expect(single.get(phone[5].id)).toMatchObject({ slot: 'S', z: 1 });
+
+    expect(bookIndexAfterKey(0, 'ArrowRight', 14)).toBe(1);
+    expect(bookIndexAfterKey(0, 'ArrowLeft', 14)).toBe(0);
+    expect(bookIndexAfterKey(4, 'Home', 14)).toBe(0);
+    expect(bookIndexAfterKey(4, 'End', 14)).toBe(13);
+    expect(bookIndexAfterKey(13, 'PageDown', 14)).toBe(13);
+    expect(bookIndexAfterKey(5, 'ArrowDown', 14)).toBe(5);
+    expect(bookIndexAfterSwipe(2, -80, 4, 14)).toBe(3);
+    expect(bookIndexAfterSwipe(2, 80, 4, 14)).toBe(1);
+    expect(bookIndexAfterSwipe(2, 10, 40, 14)).toBe(2);
+
+    expect(interpolate(0.5, [0, 1], [0, 10])).toBe(5);
+    expect(interpolate(2, [0, 1], [0, 10])).toBe(10);
+    expect(EASE_OUT(0)).toBe(0);
+    expect(EASE_OUT(1)).toBe(1);
+    expect(EASE_OUT(0.5)).toBeGreaterThan(0.8);
+    expect(countUp('12.7M', 0.5)).toBe('6.4M');
+    expect(countUp('A$79', 1)).toBe('A$79');
+    expect(countUp('60.45%', 0)).toBe('0.00%');
+
+    const phoneHtml = renderToStaticMarkup(createElement(WhitePaperBook, { onFullAudit: () => {}, onOnePage: () => {}, layout: 'single' }));
+    expect(phoneHtml).toContain('data-layout="single"');
+    expect(phoneHtml).toContain('rel="canonical" href="https://www.luminarasuite.com/white-paper"');
+    expect(phoneHtml).toContain('aria-live="polite"');
+    expect(phoneHtml).toContain('id="evidence"');
+    expect(phoneHtml).toContain('id="chart-seer-ctr"');
     expect(readFileSync('components/marketing/whitePaper.css', 'utf8')).toContain('prefers-reduced-motion');
-    expect(readFileSync('components/marketing/WhitePaperPage.tsx', 'utf8')).toContain("lazy(() => import('./WhitePaperStory'))");
+    expect(readFileSync('package.json', 'utf8')).not.toMatch(/remotion/i);
   });
 });

@@ -4,6 +4,7 @@
  */
 import { isCited, WHITE_PAPER_H1, WHITE_PAPER_PRODUCT_LINKS, WHITE_PAPER_SHOTS, type Rich } from './whitePaper';
 import { WHITE_PAPER_AGENCY_BRIEF, WHITE_PAPER_SECTIONS } from './whitePaperSections';
+import { chartTable } from './whitePaperCharts';
 import { compareSourceIds, WHITE_PAPER_SOURCES } from './whitePaperSources';
 
 const PAGE_W = 612;
@@ -87,6 +88,17 @@ function documentLines(): PdfLine[] {
       }
       if (block.kind === 'shots') {
         for (const file of block.files) add(lines, `Figure. ${WHITE_PAPER_SHOTS[file].caption}`, 10, 14, 96);
+      }
+      if (block.kind === 'chart') {
+        add(lines, `Chart. ${block.title}. ${block.takeaway} ${richLine([block.cited])}`, 10, 14, 96);
+        if (block.spec.form === 'tiles') {
+          for (const tile of block.spec.tiles) add(lines, `- ${tile.value} ${tile.label} ${richLine([tile.cited])}`, 10, 14, 94);
+        } else {
+          const table = chartTable(block.spec);
+          add(lines, table.columns.join(' | '), 9, 12, 100);
+          for (const row of table.rows) add(lines, row.join(' | '), 9, 12, 100);
+        }
+        if (block.caveat) add(lines, block.caveat, 9, 12, 100);
       }
       if (block.kind === 'links') {
         for (const link of WHITE_PAPER_PRODUCT_LINKS) add(lines, `${link.label}: ${link.href}`, 10, 14, 96);
