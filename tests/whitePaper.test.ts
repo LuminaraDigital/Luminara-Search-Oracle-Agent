@@ -10,7 +10,9 @@ import { PUBLIC_APP_VIEWS } from '../services/auth/useAppAuth';
 import { canonicalHrefForPage, resolveCanonicalHref } from '../services/marketing/documentMeta';
 import { MARKETING_SHELL_BY_PATH, marketingShellKey } from '../services/marketing/pageMeta';
 import { WHITE_PAPER_DESCRIPTION, WHITE_PAPER_H1, WHITE_PAPER_PATH, WHITE_PAPER_SECTION_IDS, WHITE_PAPER_SHOTS } from '../services/marketing/whitePaper';
-import { whitePaperPdfBytes } from '../services/marketing/whitePaperPdf';
+import { DECK_SIZE } from '../services/marketing/whitePaperDeck';
+import { whitePaperDeckSlides, whitePaperPdfBytes } from '../services/marketing/whitePaperPdf';
+import { PLAN_ENTITLEMENTS } from '../services/plans/planEntitlements';
 import { uncitedDigitSpans, whitePaperCrawlerHtml } from '../services/marketing/whitePaperPublish';
 import { chartTable } from '../services/marketing/whitePaperCharts';
 import { WHITE_PAPER_SECTIONS } from '../services/marketing/whitePaperSections';
@@ -32,6 +34,7 @@ const COPY_FILES = [
   'components/marketing/WhitePaperChart.tsx',
   'components/marketing/whitePaperCite.tsx',
   'services/marketing/whitePaperCharts.ts',
+  'services/marketing/whitePaperDeck.ts',
 ];
 
 describe('white paper', () => {
@@ -171,17 +174,45 @@ describe('white paper', () => {
     }
   });
 
-  it('exports a text PDF that carries the charts as numbers', () => {
-    const bytes = whitePaperPdfBytes();
-    const text = Buffer.from(bytes).toString('latin1');
-    expect(text.startsWith('%PDF-')).toBe(true);
-    expect(text).toContain('does not recommend issuing a token');
-    expect(text).toContain('Traction: Unknown');
-    expect(text).toContain('Market size: Unknown');
-    expect(text).toContain('horizon has nearly closed');
+  it('exports the paper as a 16:9 deck plus a reading edition, built from the same data', async () => {
+    const bytes = await whitePaperPdfBytes();
+    const head = Buffer.from(bytes.subarray(0, 8)).toString('latin1');
+    expect(head.startsWith('%PDF-')).toBe(true);
+    // The committed file must be the build output, so a content change cannot ship a stale PDF.
     expect(Buffer.from(readFileSync('public/white-paper.pdf')).equals(Buffer.from(bytes))).toBe(true);
-    expect(text).toContain('Chart. Google AI products, monthly users.');
-    expect(text).toContain('Jan to Apr 2026 | 68.01%');
+    expect(DECK_SIZE).toEqual({ width: 960, height: 540 });
+
+    const slides = whitePaperDeckSlides();
+    const deck = slides.filter((slide) => slide.id !== 'reading-edition');
+    const reading = slides.find((slide) => slide.id === 'reading-edition');
+    expect(deck.length).toBeGreaterThanOrEqual(20);
+    expect(deck[0].id).toBe('cover');
+    expect(deck[deck.length - 1].id).toBe('closing');
+    const all = slides.flatMap((slide) => slide.texts).join('\n');
+    expect(all).toContain('does not recommend issuing a token');
+    expect(all).toContain('Traction: Unknown');
+    expect(all).toContain('Market size: Unknown');
+    expect(all).toContain('horizon has nearly closed');
+    expect(reading?.texts.join('\n')).toContain('Chart. Google AI products, monthly users.');
+    expect(reading?.texts.join('\n')).toContain('Jan to Apr 2026  |  68.01%');
+
+    // Every chart in the paper gets its own slide, and every slide names its sources.
+    const charts = WHITE_PAPER_SECTIONS.flatMap((section) => section.blocks.flatMap((block) => (block.kind === 'chart' ? [block.id] : [])));
+    for (const id of charts) expect(deck.some((slide) => slide.id === `chart-${id}`), id).toBe(true);
+    for (const slide of deck.filter((s) => s.id.startsWith('chart-'))) {
+      expect(slide.texts.some((text) => text.startsWith('Sources: S')), slide.id).toBe(true);
+    }
+
+    // Prices come from the checkout catalogue, and plan limits from the entitlements.
+    const pricing = deck.find((slide) => slide.id === 'pricing')?.texts.join('\n') ?? '';
+    for (const plan of Object.values(PAID_PLAN_PRICES)) {
+      expect(pricing).toContain(plan.audLabel);
+      expect(pricing).toContain(plan.starsLabel);
+    }
+    expect(pricing).toContain(`${PLAN_ENTITLEMENTS.agency.domainLimit} monitored domains`);
+
+    // Text extractors split letter-spaced capitals and garble non-ASCII glyphs, so the deck avoids both.
+    expect(all).not.toMatch(/[^\x20-\x7e\n]/);
   });
 
   it('draws every chart from cited rows that crawlers and agents can read as a table', () => {
