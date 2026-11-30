@@ -66,6 +66,23 @@ describe('marketing positioning', () => {
     expect(home.match(/<h1\b/gi)).toBeNull();
   });
 
+  it('keeps removed plan phrases out of the served home and pricing copy', () => {
+    const banned = ['higher daily caps', 'your own branding', 'DataForSEO login', 'Sample scouts', 'web audits only'];
+    for (const file of [
+      'services/marketing/pageMeta.ts',
+      'services/marketing/marketingPositioning.ts',
+      'public/index.md',
+    ]) {
+      const text = readFileSync(file, 'utf8');
+      for (const phrase of banned) {
+        expect(text, `${file} still says ${phrase}`).not.toContain(phrase);
+      }
+    }
+    expect(readFileSync('public/index.md', 'utf8')).toContain('your own search login');
+    expect(MARKETING_SHELL_BY_PATH['/pricing'].crawlerBody).toContain('white-label PDFs');
+    expect(MARKETING_SHELL_BY_PATH['/pricing'].crawlerBody).toContain('Luminara line');
+  });
+
   it('matches the Worker daily defaults for the free tier', () => {
     const quota = readFileSync('worker/quotaMiddleware.ts', 'utf8');
     expect(quota).toContain('env.FREE_DAILY_LIMIT || 3');

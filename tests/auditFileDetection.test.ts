@@ -173,14 +173,14 @@ describe('summary and fixes read the same check results', () => {
     expect(text).toContain('4 of 4 checks passed');
     expect(text).toMatch(/AI crawler checks: 2 of 5 passed, 2 failed, 1 not measured/);
     expect(text).toMatch(/1 AI crawler fix is needed/);
-    expect(text).toContain('2 steps for the checks that failed');
+    expect(text).toContain('#### 2 crawler fixes:');
     expect(text).not.toMatch(/no steps to list|None of the checks this run made found/);
   });
 
   it('keeps the all-clear when only the optional ai.txt is missing, and lists it as a step', async () => {
     const text = await brief(rows(['ai_txt']));
     expect(text).toContain('None of the checks this run made found a critical gap');
-    expect(text).toContain('1 step for the check that failed');
+    expect(text).toContain('#### 1 crawler fix:');
     expect(text).toContain('Optional: add /ai.txt');
   });
 

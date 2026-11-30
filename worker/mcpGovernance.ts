@@ -23,6 +23,7 @@ export type ToolGovernanceEntry = { risk: ToolRisk; status: ToolStatus };
 export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   // Built-in MCP tools
   whoami: { risk: 'read', status: 'active' },
+  run_site_check: { risk: 'read', status: 'active' },
   get_guide: { risk: 'read', status: 'active' },
   list_industries: { risk: 'read', status: 'active' },
   list_projects: { risk: 'read', status: 'active' },
@@ -86,7 +87,7 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
 /**
  * Governance entries for dark-launched CRM middle-layer tools (0060).
  * Kept separate from TOOL_GOVERNANCE while CRM_BRIDGE_ENABLED defaults off so the public
- * 53-tool directory catalogue remains unchanged until launch.
+ * public directory catalogue remains unchanged until launch.
  */
 export const CRM_BRIDGE_TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   crm_activate_workspace: { risk: 'write', status: 'active' },

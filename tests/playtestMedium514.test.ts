@@ -23,14 +23,28 @@ describe('sample report label', () => {
 });
 
 describe('instant audit top bar on a narrow screen', () => {
-  it('scrolls the phone nav and keeps Quick and Thorough on the phone and from 1280px', () => {
+  it('keeps phone tools in the menu and shows Quick and Thorough from 1280px', () => {
     const app = readFileSync(resolve(__dirname, '..', 'App.tsx'), 'utf8');
+    const headerAt = app.indexOf('data-testid="app-header"');
+    const header = app.slice(headerAt, headerAt + 500);
+    expect(header).toContain('flex-nowrap');
+    expect(header).not.toContain('flex-wrap');
+
     const navAt = app.indexOf('aria-label="Primary tools"');
-    const nav = app.slice(navAt - 520, navAt);
-    expect(nav).toContain('flex-nowrap');
-    expect(nav).toContain('overflow-x-auto');
-    expect(nav).toContain('mask-image:linear-gradient');
-    expect(nav).not.toContain('flex-wrap items-center');
+    const nav = app.slice(navAt - 240, navAt);
+    expect(nav).not.toContain('mask-image');
+    expect(nav).not.toContain('order-last');
+    expect(app).toContain('aria-label="Menu"');
+    const searchAt = app.indexOf('data-testid="header-search"');
+    expect(app.slice(searchAt, searchAt + 520)).toContain('hidden lg:inline-flex');
+    expect(app.slice(searchAt, searchAt + 520)).toContain('aria-label="Jump to a tool"');
+
+    const phone = readFileSync(resolve(__dirname, '..', 'components/suite/PhoneToolLinks.tsx'), 'utf8');
+    expect(phone).toContain('Ask');
+    expect(phone).toContain('Instant Audit');
+    expect(phone).toContain('xl:hidden');
+    expect(phone).toContain('lg:hidden');
+    expect(phone).toContain('aria-label="Jump to a tool"');
 
     const memoryAt = app.indexOf('aria-pressed={view === AppView.BRAND_MEMORY}');
     const memory = app.slice(memoryAt, memoryAt + 240);
@@ -43,13 +57,15 @@ describe('instant audit top bar on a narrow screen', () => {
     expect(studio).toContain('min-h-11');
 
     const modeAt = app.indexOf('aria-label="Answer mode"');
-    const modeOpen = app.slice(modeAt - 280, modeAt);
-    expect(modeOpen).toContain('hidden max-lg:flex xl:flex');
-    expect(modeOpen).not.toContain('hidden sm:flex');
-    const mode = app.slice(modeAt, modeAt + 1400);
+    const modeOpen = app.slice(modeAt - 160, modeAt);
+    expect(modeOpen).toContain('hidden xl:flex');
+    expect(modeOpen).not.toContain('max-lg:flex');
+    const mode = app.slice(modeAt, modeAt + 1600);
     expect(mode).toContain('min-h-11');
     expect(mode).toContain('Quick');
     expect(mode).toContain('Thorough');
+    expect(app).toContain('Quick answers');
+    expect(app).toContain('Thorough answers');
 
     const pillAt = app.indexOf('data-testid="add-business-pill"');
     const pill = app.slice(pillAt, pillAt + 420);

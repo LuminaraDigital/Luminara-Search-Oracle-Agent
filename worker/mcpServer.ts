@@ -73,6 +73,7 @@ import { FIX_DRAFT_MCP_TOOLS } from './fixDraftRoute';
 import { enforceHabitatScope, SELF_DRIVING_MCP_TOOLS } from './selfDrivingHabitat';
 import { AGENTIC_MEMORY_MCP_TOOLS } from './mcpAgenticMemoryTools';
 import { AGENT_MCP_TOOLS, agentPromptGet, agentPromptsList } from './mcpAgents';
+import { SITE_CHECK_MCP_TOOLS } from './mcpSiteCheck';
 import { CRM_BRIDGE_MCP_TOOLS, CRM_BRIDGE_TOOL_NAMES } from './mcpCrmTools';
 import { isCrmBridgeEnabled } from './crmBridgeClient';
 import { webappOrigin } from './agentReportService';
@@ -334,6 +335,7 @@ function paidHandler(name: string) {
 
 const TOOLS: McpToolDef[] = [
   ...ACCOUNT_MCP_TOOLS,
+  ...SITE_CHECK_MCP_TOOLS,
   ...GUIDE_MCP_TOOLS,
   {
     name: 'dream_status',

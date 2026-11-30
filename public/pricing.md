@@ -1,6 +1,6 @@
 # Plans for audits, share links, and reminders.
 
-For independent real estate agencies in Australia, Oceania and South-East Asia. Free covers Sample scouts and a daily hosted Instant Audit allowance after you create an account. Starter is web audits only. Growth adds IDE access and shareable reports. Agency adds API access and client workspaces. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
+For independent real estate agencies in Australia, Oceania and South-East Asia. A free account includes 3 hosted Instant Audit checks a day, 100 MCP calls a day, and 3 share links a day. Starter adds white-label PDFs, 10 share links a day, and 300 MCP calls a day. Growth removes the daily cap on share links and MCP. Agency adds API access and client workspaces. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
 
 Each paid plan lasts 30 days and starts as soon as payment is confirmed. It does not renew on its own. Starter A$79, Growth A$229, Agency A$549. Pay by card for a 30-day pass that does not renew, or pay in Telegram Stars in the Mini App.
 
@@ -17,7 +17,7 @@ Each paid plan lasts 30 days and starts as soon as payment is confirmed. It does
 
 ### Starter: A$79 for 30 days, or 2,500 Stars
 
-Web audits for up to 2 sites, your own branding on share links, and higher daily caps on share links and MCP.
+Web audits for up to 2 sites, white-label PDFs, 10 share links a day, and 300 MCP calls a day. Share links keep the Luminara line unless a workspace brand is set.
 
 - 2 monitored domains
 - Monthly re-audit reminders in Telegram
@@ -45,7 +45,7 @@ API access for paid research, 10 client workspaces, daily re-audit reminders in 
 - IDE access (Cursor / Claude / Codex), no daily MCP cap
 - Public share links, no daily cap
 - Reports can leave off Powered by Luminara Suite
-- Paid research API (Agency plan or your own DataForSEO login)
+- Paid research API (Agency plan or your own search login)
 - 10 client workspaces
 
 Agency live answers: Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.

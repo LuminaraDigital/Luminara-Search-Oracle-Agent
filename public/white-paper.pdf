@@ -151,7 +151,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 3 0 R >> >> >>
 endobj
 6 0 obj
-<< /Length 4694 >>
+<< /Length 4662 >>
 stream
 BT
 /F1 11 Tf
@@ -195,13 +195,13 @@ BT
 (export. Estimated is directional. Not measured is never filled in. \(Fact; S25 S26\)) Tj
 /F1 11 Tf
 1 0 0 1 54 543 Tm
-(- The Android listing names a 10-bot governance matrix: GPTBot, OAI-SearchBot,) Tj
+(- The audit checks these AI crawlers: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,) Tj
 /F1 11 Tf
 1 0 0 1 54 528 Tm
-(ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended,) Tj
+(Claude-SearchBot, PerplexityBot, Perplexity-User, Google-Extended, and) Tj
 /F1 11 Tf
 1 0 0 1 54 513 Tm
-(Applebot-Extended, CCBot, and Bytespider. \(Fact; S24 S13 S14 S30\)) Tj
+(Applebot-Extended. \(Fact; S29\)) Tj
 /F1 11 Tf
 1 0 0 1 54 498 Tm
 (AI answers vary by engine, location, and phrasing. A tool that prints one score implies) Tj
@@ -1515,25 +1515,25 @@ xref
 0000000247 00000 n 
 0000004615 00000 n 
 0000004741 00000 n 
-0000009487 00000 n 
-0000009613 00000 n 
-0000014324 00000 n 
-0000014450 00000 n 
-0000019101 00000 n 
-0000019229 00000 n 
-0000023986 00000 n 
-0000024114 00000 n 
-0000028599 00000 n 
-0000028727 00000 n 
-0000033182 00000 n 
-0000033310 00000 n 
-0000037861 00000 n 
-0000037989 00000 n 
-0000042762 00000 n 
-0000042890 00000 n 
-0000046332 00000 n 
+0000009455 00000 n 
+0000009581 00000 n 
+0000014292 00000 n 
+0000014418 00000 n 
+0000019069 00000 n 
+0000019197 00000 n 
+0000023954 00000 n 
+0000024082 00000 n 
+0000028567 00000 n 
+0000028695 00000 n 
+0000033150 00000 n 
+0000033278 00000 n 
+0000037829 00000 n 
+0000037957 00000 n 
+0000042730 00000 n 
+0000042858 00000 n 
+0000046300 00000 n 
 trailer
 << /Size 24 /Root 1 0 R >>
 startxref
-46460
+46428
 %%EOF

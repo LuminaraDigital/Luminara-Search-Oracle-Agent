@@ -35,7 +35,7 @@ KEY CAPABILITIES
 - Inspect live /robots.txt, /llms.txt, and /ai.txt files on any public domain.
 - Show one capped Tavily answer sample when the server key and the daily allowance allow it. ChatGPT, Gemini, and Perplexity stay Not measured.
 - Evaluate 5 core LLM crawler readiness checks: llms.txt presence, markdown structure, AI bot directives, canonical citation links, and ai.txt policy headers.
-- Audit your 10-bot AI Governance Matrix across GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot, and Bytespider.
+- Audit the AI crawlers the web audit checks: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Perplexity-User, Google-Extended, and Applebot-Extended.
 - Verify deployed fixes live with one-tap check re-runs.
 
 2. Ask the Search Oracle

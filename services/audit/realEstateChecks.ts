@@ -443,7 +443,7 @@ export function measureRealEstate(pages: readonly RealEstatePageInput[]): { chec
       hit: agentUrls.length > 0,
       detail: agentUrls.length
         ? `Measured. Agent profile URL: ${listUrls(agentUrls)}.`
-        : `Measured. None of the ${urls.length} page and link URLs we read is an agent profile page.`,
+        : `Measured. None of the ${urls.length} page and link URLs seen on the fetched pages is an agent profile page.`,
     },
     profileCheck,
     {
@@ -453,7 +453,7 @@ export function measureRealEstate(pages: readonly RealEstatePageInput[]): { chec
       hit: areaUrls.length > 0,
       detail: areaUrls.length
         ? `Measured. Suburb or area URL: ${listUrls(areaUrls)}.`
-        : `Measured. None of the ${urls.length} page and link URLs we read is a suburb or area page.`,
+        : `Measured. None of the ${urls.length} page and link URLs seen on the fetched pages is a suburb or area page.`,
     },
     {
       id: 'listing_pages',
@@ -462,7 +462,7 @@ export function measureRealEstate(pages: readonly RealEstatePageInput[]): { chec
       hit: listingUrls.length > 0,
       detail: listingUrls.length
         ? `Measured. Listing URL: ${listUrls(listingUrls)}.`
-        : `Measured. None of the ${urls.length} page and link URLs we read is a listing page.`,
+        : `Measured. None of the ${urls.length} page and link URLs seen on the fetched pages is a listing page.`,
     },
     {
       id: 'gbp',
