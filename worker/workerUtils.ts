@@ -1,6 +1,6 @@
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
-import { validateInitData, verifyTelegramSessionToken } from './telegramAuth';
+import { INIT_DATA_EXPIRED_REASON, validateInitData, verifyTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, firebaseAuthTiming, verifyFirebaseIdToken, type FirebaseAuthTiming } from './firebaseAuth';
 import { withAccountId } from './userStore';
 import {
@@ -107,12 +107,22 @@ export function getSessionCookieToken(request: Request): string | null {
   }
 }
 
-/** Constant-time string comparison for shared secrets (webhook token). */
+/** Constant-time string comparison for shared secrets without length-leak short-circuiting. */
 export function secretEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  const len = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (i < a.length ? a.charCodeAt(i) : 0) ^ (i < b.length ? b.charCodeAt(i) : 0);
+  }
   return diff === 0;
+}
+
+/** Settles with the task's value, or with `fallback` if it rejects or is still running after `ms`. */
+export function withinBudget<T>(task: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    task.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
+  });
 }
 
 export async function sha256Hex(data: string): Promise<string> {
@@ -152,26 +162,35 @@ export async function identify(request: Request, env: Env): Promise<{
   const authBearer = bearerFromAuthorization(request.headers.get('authorization'));
   const cookieToken = authBearer ? null : getSessionCookieToken(request);
 
-  // CSRF: cookie-authenticated mutations require an allowlisted Origin (fail closed if missing).
-  // Bearer and Telegram initData paths are not cookie CSRF vectors.
-  if (cookieToken && !initData && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-    const refusal = crossSiteRefusal(request, env);
-    if (refusal) return pack({ user: null, error: CSRF_ERRORS[refusal] });
-  }
-
   let telegramUser: HostedIdentity | null = null;
   let firebaseUser: HostedIdentity | null = null;
+  // Set when the Mini App's initData is signed by Telegram but past its 1h window. The session
+  // the app already holds (cookie or Bearer) signs the request in instead, and only when it is the
+  // same Telegram user; otherwise `error` is the answer.
+  let staleInitData: { error: string; userId: string | null } | null = null;
 
   if (initData) {
     if (!env.BOT_TOKEN) return pack({ user: null, error: 'Server has no BOT_TOKEN configured' });
     const result = await validateInitData(initData, env.BOT_TOKEN);
-    if (!result.ok) return pack({ user: null, error: result.reason });
-    const tg = result.user;
-    telegramUser = {
-      id: String(tg.id),
-      source: 'telegram',
-      name: [tg.first_name, tg.last_name].filter(Boolean).join(' ') || tg.username,
-    };
+    if (result.ok) {
+      const tg = result.user;
+      telegramUser = {
+        id: String(tg.id),
+        source: 'telegram',
+        name: [tg.first_name, tg.last_name].filter(Boolean).join(' ') || tg.username,
+      };
+    } else if (result.reason === INIT_DATA_EXPIRED_REASON) {
+      staleInitData = { error: result.reason, userId: result.staleUserId === undefined ? null : String(result.staleUserId) };
+    } else {
+      return pack({ user: null, error: result.reason });
+    }
+  }
+
+  // CSRF: cookie-authenticated mutations require an allowlisted Origin (fail closed if missing).
+  // Bearer and fresh Telegram initData are not cookie CSRF vectors; stale initData leaves the cookie in charge.
+  if (cookieToken && !telegramUser && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+    const refusal = crossSiteRefusal(request, env);
+    if (refusal) return pack({ user: null, error: CSRF_ERRORS[refusal] });
   }
 
   // Opaque server session (preferred): cookie holds sid_*, identity resolved from KV.
@@ -192,8 +211,8 @@ export async function identify(request: Request, env: Env): Promise<{
           name: sess.name,
         };
       }
-    } else if (!initData) {
-      return pack({ user: null, error: 'Session expired or revoked' });
+    } else if (!initData || staleInitData) {
+      return pack({ user: null, error: staleInitData?.error || 'Session expired or revoked' });
     }
   }
 
@@ -214,6 +233,12 @@ export async function identify(request: Request, env: Env): Promise<{
     }
   }
 
+  // Stale initData stands in only for a Telegram session of the user Telegram signed. Any other
+  // session, a Firebase one included, gets the expired-initData error, as before the fallback.
+  if (staleInitData && (!telegramUser || telegramUser.id !== staleInitData.userId)) {
+    return pack({ user: null, error: staleInitData.error });
+  }
+
   // Authorization Bearer, or legacy cookie that still holds a raw Firebase JWT (migration window).
   const jwtCandidate = authBearer || (cookieToken && looksLikeJwt(cookieToken) ? cookieToken : null);
 
@@ -224,12 +249,22 @@ export async function identify(request: Request, env: Env): Promise<{
       // Telegram-only callers still succeed when Firebase token is bad/expired.
       if (!telegramUser) return pack({ user: null, error: result.reason });
     } else {
-      firebaseUser = {
-        id: `fb:${result.user.uid}`,
-        source: 'firebase',
-        email: result.user.email,
-        name: result.user.name,
-      };
+        firebaseUser = {
+          id: `fb:${result.user.uid}`,
+          source: 'firebase',
+          email: result.user.email,
+          name: result.user.name,
+          emailVerified: result.user.emailVerified === true,
+        };
+    }
+  }
+
+  if (telegramUser && env.DB) {
+    const { isErasedSubject } = await import('./accountMirror');
+    if (await isErasedSubject(env.DB, telegramUser.id, telegramUser.id)) {
+      const { ACCOUNT_ERASED_ERROR } = await import('./accountDeletion');
+      if (!firebaseUser) return pack({ user: null, error: ACCOUNT_ERASED_ERROR });
+      telegramUser = null;
     }
   }
 
@@ -271,6 +306,8 @@ export async function identify(request: Request, env: Env): Promise<{
     }
   }
 
+  if (staleInitData) return pack({ user: null, error: staleInitData.error });
+
   if (env.REQUIRE_TG_AUTH === 'true') {
     const hint = env.FIREBASE_PROJECT_ID
       ? 'Sign in with Firebase or open the app inside Telegram.'
@@ -278,6 +315,13 @@ export async function identify(request: Request, env: Env): Promise<{
     return pack({ user: null, error: hint });
   }
   return pack({ user: null });
+}
+
+/** True when the request's own session (cookie or Bearer) is this Telegram user. */
+export async function sessionIsTelegramUser(request: Request, env: Env, telegramUserId: number | undefined): Promise<boolean> {
+  if (telegramUserId === undefined) return false;
+  const who = await identify(request, env);
+  return who.user?.source === 'telegram' && who.user.id === String(telegramUserId);
 }
 
 export async function fetchWithTimeout(input: string, init: RequestInit, ms: number): Promise<Response> {

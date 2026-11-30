@@ -53,7 +53,7 @@ import type { LoopResult } from './oracleAgent/loop';
 import type { ChatMessage } from './oracleAgent/modelCall';
 import { buildAgentToolContext } from './oracleAgent/context';
 import { agentSessionAccess, handleAgentActionDecision } from './oracleAgent/approvals';
-import { runAgentChatTurn, sendAgentAnswer } from './oracleAgent/chatTurn';
+import { agentHistory, runAgentChatTurn, sendAgentAnswer } from './oracleAgent/chatTurn';
 import {
   admitAgentTurn,
   countAgentTurn,
@@ -139,10 +139,10 @@ export async function handleOracleSessionControlRoute(
     );
   }
 
-  // Clients may only read the log/state and resolve gates. Event publishing, turn admission,
-  // settle, and truncate stay server-internal so a caller cannot forge tool_end/approval events.
+  // Clients may only read the log/state/checkpoint and resolve gates. Event publishing, turn admission,
+  // checkpoint writes, settle, and truncate stay server-internal so a caller cannot forge tool_end/approval events.
   const allowed =
-    (request.method === 'GET' && ['events', 'state', 'history'].includes(actionPath)) ||
+    (request.method === 'GET' && ['events', 'state', 'history', 'checkpoint'].includes(actionPath)) ||
     (request.method === 'POST' && ['approval', 'callback', 'state/patch'].includes(actionPath));
   if (!allowed) {
     return new Response(JSON.stringify({ ok: false, error: 'Not found', code: 'NOT_FOUND' }), {
@@ -749,11 +749,13 @@ export async function handleOracleChatSse(
       }
 
       const clientHistory = Array.isArray(body.history) ? body.history.slice(-12) : [];
-      const historySource = resolveOracleHistory({
+      const fullHistory = resolveOracleHistory({
         durableObjectAvailable,
         doHistory,
         clientHistory,
       });
+      // Tool-loop mode sees less history, so earlier answers do not crowd out the new question.
+      const historySource = agentCtx ? agentHistory(fullHistory) : fullHistory;
       const bundledOraclePrompt = buildOracleSystemPrompt();
       const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
         fallbackPrompt: bundledOraclePrompt,
@@ -761,14 +763,14 @@ export async function handleOracleChatSse(
       let systemPrompt = withHealthClaimRule(oracleSkill?.promptBody || bundledOraclePrompt);
       let memoryFacts: string[] = [];
       try {
-        const { ragContextForOracle } = await import('./memoryRag');
-        const memory = await ragContextForOracle(env, billingId(user), message);
+        const { recallBlock } = await import('./memoryRecall');
+        const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
         if (memory.block) {
           systemPrompt = `${systemPrompt}\n\n${memory.block}`;
           memoryFacts = memory.facts;
         }
-      } catch {
-        /* memory RAG is best-effort */
+      } catch (err) {
+        console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
       }
       try {
         const { ownerRulesPromptBlock } = await import('./scopedMemory');
@@ -873,17 +875,15 @@ export async function handleOracleChatSse(
         });
       }
 
-      // Chat -> facts pipeline (best-effort; high-confidence lines auto-store)
-      try {
-        const { extractFactsFromChat } = await import('./memoryRag');
-        await extractFactsFromChat(env, user, {
-          message,
-          sessionId,
-          autoStore: true,
-        });
-      } catch {
-        /* ignore */
-      }
+      // Chat -> facts (best-effort, high-confidence facts auto-store). It runs after the reply,
+      // so a model extractor never holds up 'done'.
+      scheduleWaitUntil(
+        import('./memoryExtract')
+          .then(({ extractChatFacts }) =>
+            extractChatFacts(env, billingId(user), { message, sessionId, autoStore: true, projectId: body.projectId ?? null }),
+          )
+          .catch((err) => console.warn(JSON.stringify({ event: 'memory_extract_error', error: String(err) }))),
+      );
 
       await write('done', {
         ok: true,
@@ -893,7 +893,14 @@ export async function handleOracleChatSse(
         monitor: monitor.ok ? { ok: true, flags: [] } : { ok: false, flags: monitor.flags, notes: monitor.notes },
         validation: { ok: validation.ok, summary: validationSummary },
         agent: agentResult
-          ? { receipts: agentResult.receipts, rounds: agentResult.rounds, graceUsed: agentResult.graceUsed }
+          ? {
+              receipts: agentResult.receipts,
+              rounds: agentResult.rounds,
+              graceUsed: agentResult.graceUsed,
+              stopReason: agentResult.stopReason,
+              usedFallbackModel: agentResult.usedFallbackModel,
+              notes: agentResult.notes.slice(0, 10),
+            }
           : undefined,
         toolsAvailable: [
           ...PAID_TOOL_CATALOGUE.map((t) => t.name),
@@ -906,6 +913,8 @@ export async function handleOracleChatSse(
           rounds: agentResult.rounds,
           tools: agentResult.receipts.length,
           grace: agentResult.graceUsed,
+          stop: agentResult.stopReason,
+          fallbackModel: agentResult.usedFallbackModel,
           continue: isContinue,
         });
       }

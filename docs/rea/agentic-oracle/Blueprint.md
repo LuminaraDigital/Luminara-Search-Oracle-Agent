@@ -223,3 +223,33 @@ Built on `feat/agentic-oracle`. Gates: `npm run typecheck`, `npm run lint` (0 er
 3. The card flow with a real user on a plan that can create a watch (`starter` and up have scheduled re-audits; to confirm on staging).
 4. No web screen shows citation watches yet, so watch notes are readable only through the runs API.
 5. Real-volume cost on the Free plan.
+
+## 15. Staging test, 2026-11-07
+
+Method: the branch was uploaded as a staging version with `ORACLE_AGENT_ENABLED=true` set on that version only, deployed at 0% beside the live version, and reached with the `Cloudflare-Workers-Version-Overrides` header; live staging traffic stayed 100% on the current version throughout. Signed in through the Worker's own `/api/auth/sign-in` with the staging-only test account (Free plan). One test project was created on staging (`luminarasuite.com`). Afterwards the deployment was restored exactly (current version 100%, PR 337's preview 0%).
+
+**Verified live**
+
+| Item | Result |
+|---|---|
+| Groq tool calling on `openai/gpt-oss-120b` | Works: the model chose `get_project_context`, `get_last_audit` and `live_search` itself and read their results |
+| Latency (Blueprint s13 item 7) | Warm: first status 0.66-1.2 s, full answer 2.6-5.6 s. Cold first request: first status 3.6 s |
+| Free daily cap | After 5 agent turns: `429 AGENT_CAP`, `which: account`, `fallback: true` |
+| `ORACLE_AGENT_LIMITS` override | Raised the Free cap on the test version only |
+| Live search on staging | Tavily returned 5 results |
+| Payment rule | "I paid but nothing happened" was pointed to `/paysupport`, never told to pay again |
+| Override isolation | `/api/health` shows `oracleAgent: true` only with the header |
+
+**Found and fixed during the test** (builds 2 to 4)
+
+1. The model skipped `get_last_audit` and stated an unmeasured cause as fact. Fixed with a check-before-finish note (Hermes stop gate, asked once, first answer kept as fallback, only for evidence tools that can run), a rule against stating unmeasured causes, and `reasoning_effort` raised to medium. After: "not measured", with "run an Instant Audit" as the one action.
+2. Free's 3 rounds were too few once the note uses one: now 4.
+3. The model wrote the raw code `not_measured` as the verdict: rule plus a code-level fix (`plainStatusWords`).
+4. After a Groq rate limit the loop jumped to a tool-less grace answer: it now keeps its tools on the fallback model. Each turn reports a `stopReason`.
+
+**Still open**
+
+1. **Groq rate limits are the binding constraint.** A burst of about 15 turns exhausted the staging key within seconds (`stopReason: rate_limited` on both models). Staging has no `GROQ_API_KEY_FALLBACK`; production has one, but Free traffic shares a provider account. Before Free plans get this mode: a separate key or a paid Groq tier for agent traffic, and a check of production rate limits.
+2. **Repeated answers: fixed (owner's yes).** Two causes, found with a per-round trace now in the done frame (`notes`): the history (this mode now sees the last 3 exchanges, earlier answers cut to 800 characters), and an over-broad rule that made every answer "not measured, run an audit" (now scoped to questions about the user's own site; market and competitor questions are answered from live search with citations). The check-before-finish note now fires only when no evidence tool was used, which removed two wasted rounds. Final staging check: both questions answered in 2 rounds (3.5 s and 6.8 s); the market question named the providers live search found, with sources. Left as a limit: general reasons drawn from search are labelled as web evidence, but no code check stops a cause stated in words without a number.
+3. **Approval cards: verified live (2026-11-07, owner's yes).** The branch ran at 100% on staging with the flag off (so staging behaved as before) and a flag-on 0% version reached with the override header, 04:18 to 04:20 UTC; the test account had a temporary Starter plan. Observed: Oracle proposed `create_watch` and the card carried a code-written preview (project domain, engine, monthly schedule, 3 prompts), the cost note and the session object's expiry; the card showed in history as pending and tainted, without its arguments; approve created exactly one watch (`approved_done`); a second approve got `409 already_decided`; the continue turn picked up from the result and ignored client text; a second card rejected was `denied`, approving it afterwards got `409`, and no second watch existed. Afterwards: the watch was deactivated, the plan removed (account back on Free), and the deployment restored (current version 100%, PR 337's preview 0%). Through a 0% version alone, cards cannot be stored, because the session object runs the 100% version's code; a card failure now shows as a blocked step (commit 3bb9e06).
+4. The cold first status (3.6 s) is over the 2 s target; warm requests meet it.

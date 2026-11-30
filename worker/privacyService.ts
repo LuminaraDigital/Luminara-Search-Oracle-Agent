@@ -9,6 +9,16 @@ import { trackAndScheduleErase } from './accountMirror';
 import { billingId, json } from './workerUtils';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { deleteHostedAccount } from './accountDeletion';
+import { notifyCrmAccountDeletion } from './crmBridgeClient';
+import {
+  ERASED_ACCOUNT_PLACEHOLDER,
+  ERASE_PSEUDONYMIZED,
+  ERASED_TABLES,
+  EXPORTED_TABLES,
+  OWN_USER_IDS,
+  TABLE_EXPORTS,
+  accountBinds,
+} from './privacyTables';
 
 const EXPORT_TTL_MS = 48 * 60 * 60 * 1000;
 const DELETE_CANCEL_MS = 24 * 60 * 60 * 1000;
@@ -46,7 +56,7 @@ async function countRecentJobs(env: Env, accountId: string, kind: PrivacyJobKind
 }
 
 /** Collect account-linked JSON for Article 15/20 style export (Luminara processors). */
-async function collectExportPayload(env: Env, accountId: string): Promise<Record<string, unknown>> {
+export async function collectExportPayload(env: Env, accountId: string): Promise<Record<string, unknown>> {
   const db = env.DB!;
   const q = async <T>(sql: string, ...binds: unknown[]) => {
     const res = await db.prepare(sql).bind(...binds).all<T>();
@@ -58,6 +68,21 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
     accountId,
   );
   const projects = await q<Record<string, unknown>>(`SELECT * FROM projects WHERE account_id = ?`, accountId);
+  const accountIndustry = await q<Record<string, unknown>>(
+    `SELECT industry_id, updated_at FROM account_industries WHERE account_id = ?`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const workspaces = await q<Record<string, unknown>>(
+    `SELECT id, name, display_name, logo_url, primary_colour, report_domain, created_at, updated_at
+       FROM client_workspaces WHERE account_id = ?`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
   const reports = await q<Record<string, unknown>>(
     `SELECT id, project_id, title, summary, skill, created_at FROM agent_reports WHERE account_id = ?`,
     accountId,
@@ -66,6 +91,14 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
     `SELECT id, text, source, created_at FROM memory_facts WHERE account_id = ?`,
     accountId,
   );
+  const memoryVaultSnapshots = await q<Record<string, unknown>>(
+    `SELECT id, project_id, domain, merkle_root, leaf_count, cid, storage_backend, chain, network, tx_hash, created_at
+     FROM memory_vault_snapshots WHERE account_id = ? ORDER BY created_at DESC LIMIT 100`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
   const decisions = await q<Record<string, unknown>>(
     `SELECT id, domain, week_key, title, status, created_at, updated_at FROM weekly_decisions WHERE account_id = ?`,
     accountId,
@@ -243,6 +276,47 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
     return [] as Record<string, unknown>[];
   });
+  const projectMeasurementSnapshots = await q<Record<string, unknown>>(
+    `SELECT id, project_id, kind, measured_at, source_ref, signals_json
+       FROM project_measurement_snapshots WHERE account_id = ? ORDER BY measured_at DESC LIMIT 1000`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const projectActionOutcomes = await q<Record<string, unknown>>(
+    `SELECT id, project_id, action_key, title, kind, metric, subject, status, before_value, after_value, lift, data_label, recommended_at, resolved_at
+       FROM project_action_outcomes WHERE account_id = ? ORDER BY recommended_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const projectOutcomeFollowUps = await q<Record<string, unknown>>(
+    `SELECT id, project_id, outcome_id, horizon_days, due_at, status, attempts, before_value, after_value, delta,
+            source_ref, baseline_measured_at, measured_at, judged_at, note
+       FROM project_outcome_followups WHERE account_id = ? ORDER BY due_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const projectMonitors = await q<Record<string, unknown>>(
+    `SELECT id, project_id, enabled, cadence, email_opt_in, query_list_json, last_run_at, next_run_at, created_at, updated_at
+       FROM project_monitors WHERE account_id = ?`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const projectMonitorAlerts = await q<Record<string, unknown>>(
+    `SELECT id, project_id, monitor_id, kind, summary, snapshot_id, created_at, read_at
+       FROM project_monitor_alerts WHERE account_id = ? ORDER BY created_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
   const externalEffects = await q<Record<string, unknown>>(
     `SELECT effect_key, project_id, target_system, action_kind, payload_hash, status, result_json, created_at, updated_at FROM external_effects WHERE account_id = ?`,
     accountId,
@@ -250,6 +324,30 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
     return [] as Record<string, unknown>[];
   });
+  const crmLinks = await q<Record<string, unknown>>(
+    `SELECT workspace_slug, crm_base_url, crm_mode, primary_external_crm, auto_promote_enquiries, status, last_synced_at, created_at, updated_at
+       FROM suite_crm_links WHERE account_id = ?`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const crmPromotions = await q<Record<string, unknown>>(
+    `SELECT enquiry_id, crm_lead_id, crm_person_id, crm_receipt_code, status, updated_at
+       FROM enquiry_crm_promotions WHERE account_id = ?`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const tableRows: Record<string, unknown[]> = {};
+  for (const { key, table, columns = '*', where = 'account_id = ?' } of TABLE_EXPORTS) {
+    const sql = `SELECT ${columns} FROM ${table} WHERE ${where} LIMIT 500`;
+    tableRows[key] = await q<Record<string, unknown>>(sql, ...accountBinds(sql, accountId)).catch((err) => {
+      if (!/no such (?:table|column)/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      return [] as Record<string, unknown>[];
+    });
+  }
   return {
     exportedAt: new Date().toISOString(),
     accountId,
@@ -288,6 +386,15 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
       'recovery_runs',
       'outcome_stage_events',
       'external_effects',
+      'project_measurement_snapshots',
+      'project_action_outcomes',
+      'project_outcome_followups',
+      'project_monitors',
+      'project_monitor_alerts',
+      'account_industries',
+      'client_workspaces',
+      'memory_vault_snapshots',
+      ...EXPORTED_TABLES,
     ],
     users,
     workspace: workspace.map((w) => ({
@@ -302,9 +409,12 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
       })(),
     })),
     projects,
+    accountIndustry,
+    workspaces,
     agentReports: reports,
     memoryFacts: facts,
     memoryEdges,
+    memoryVaultSnapshots,
     weeklyDecisions: decisions,
     auditRuns: audits,
     auditHistory,
@@ -334,8 +444,40 @@ async function collectExportPayload(env: Env, accountId: string): Promise<Record
     recoveryRuns,
     outcomeStageEvents,
     externalEffects,
+    crmLinks,
+    crmPromotions,
+    projectMeasurementSnapshots,
+    projectActionOutcomes,
+    projectOutcomeFollowUps,
+    projectMonitors,
+    projectMonitorAlerts,
+    ...tableRows,
     note: 'Financial ledger rows may be retained in minimized form for legal obligations.',
   };
+}
+
+/** Hands each organization to its next active member, and removes one with nobody left in it. */
+async function releaseOrganizations(db: NonNullable<Env['DB']>, accountId: string, counts: Record<string, number>): Promise<void> {
+  const left = await db.prepare(`SELECT DISTINCT org_id FROM organization_memberships WHERE ${OWN_USER_IDS}`).bind(...accountBinds(OWN_USER_IDS, accountId)).all<{ org_id: string }>();
+  const removed = await db.prepare(`DELETE FROM organization_memberships WHERE ${OWN_USER_IDS}`).bind(...accountBinds(OWN_USER_IDS, accountId)).run();
+  counts.organization_memberships = Number(removed.meta?.changes ?? 0);
+  for (const { org_id: orgId } of left.results ?? []) {
+    const heir = await db
+      .prepare(
+        `SELECT user_id, role FROM organization_memberships WHERE org_id = ? AND status = 'active'
+          ORDER BY role = 'owner' DESC, joined_at ASC LIMIT 1`,
+      )
+      .bind(orgId)
+      .first<{ user_id: string; role: string }>();
+    if (!heir) {
+      await db.batch([
+        db.prepare(`DELETE FROM org_audit_logs WHERE org_id = ?`).bind(orgId),
+        db.prepare(`DELETE FROM organizations WHERE id = ?`).bind(orgId),
+      ]);
+    } else if (heir.role !== 'owner') {
+      await db.prepare(`UPDATE organization_memberships SET role = 'owner' WHERE org_id = ? AND user_id = ?`).bind(orgId, heir.user_id).run();
+    }
+  }
 }
 
 async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDeps): Promise<Record<string, number>> {
@@ -421,7 +563,7 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
   });
   const drop = async (label: string, sql: string) => {
-    await run(label, sql, accountId).catch((err) => {
+    await run(label, sql, ...accountBinds(sql, accountId)).catch((err) => {
       if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
     });
   };
@@ -436,15 +578,113 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   await drop('crm_properties', `DELETE FROM crm_properties WHERE account_id = ?`);
   await drop('crm_contacts', `DELETE FROM crm_contacts WHERE account_id = ?`);
   await drop('external_effects', `DELETE FROM external_effects WHERE account_id = ?`);
+  await notifyCrmAccountDeletion(env, accountId).catch(() => false);
+  await drop('enquiry_crm_promotions', `DELETE FROM enquiry_crm_promotions WHERE account_id = ?`);
+  await drop('suite_crm_links', `DELETE FROM suite_crm_links WHERE account_id = ?`);
+  if (env.DESKTOP_RELEASES) {
+    try {
+      const r2VaultRows = await db
+        .prepare(`SELECT cid FROM memory_vault_snapshots WHERE account_id = ? AND storage_backend = 'r2'`)
+        .bind(accountId)
+        .all<{ cid: string | null }>();
+      for (const r of r2VaultRows.results ?? []) {
+        if (r.cid) {
+          await env.DESKTOP_RELEASES.delete(`memory-vault/${accountId}/${r.cid}.json`).catch(() => null);
+        }
+      }
+    } catch {
+      /* best effort R2 vault cleanup */
+    }
+  }
   await drop('memory_edges', `DELETE FROM memory_edges WHERE account_id = ?`);
+  await drop('memory_vault_snapshots', `DELETE FROM memory_vault_snapshots WHERE account_id = ?`);
+  await drop('agent_trace_spans', `DELETE FROM agent_trace_spans WHERE account_id = ?`);
+  await drop('mcp_external_servers', `DELETE FROM mcp_external_servers WHERE account_id = ?`);
   await drop('project_context_sections', `DELETE FROM project_context_sections WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
   await drop('project_competitors', `DELETE FROM project_competitors WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
   await drop('project_key_pages', `DELETE FROM project_key_pages WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
   await drop('project_research_log', `DELETE FROM project_research_log WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
+  await drop('project_measurement_snapshots', `DELETE FROM project_measurement_snapshots WHERE account_id = ?`);
+  await drop('project_outcome_followups', `DELETE FROM project_outcome_followups WHERE account_id = ?`);
+  await drop('project_action_outcomes', `DELETE FROM project_action_outcomes WHERE account_id = ?`);
+  await drop('project_monitor_alerts', `DELETE FROM project_monitor_alerts WHERE account_id = ?`);
+  await drop('project_monitors', `DELETE FROM project_monitors WHERE account_id = ?`);
   await drop('agent_reports', `DELETE FROM agent_reports WHERE account_id = ?`);
+  // Revoke MCP OAuth KV access tokens and connection indexes before dropping refresh-family D1 rows.
+  const { revokeAccountOAuthKvTokens, revokeSessionsForDeletedUser } = await import('./opaqueSession');
+  counts.oauth_tokens_revoked = await revokeAccountOAuthKvTokens(env, accountId);
+  // Connected assistants: approval requests hold tool inputs, and refresh families keep a connection alive.
+  await drop(
+    'mcp_oauth_refresh_access',
+    `DELETE FROM mcp_oauth_refresh_access WHERE family_id IN (SELECT family_id FROM mcp_oauth_refresh_family WHERE account_id = ?)`,
+  );
+  await drop(
+    'mcp_oauth_refresh_retired',
+    `DELETE FROM mcp_oauth_refresh_retired WHERE family_id IN (SELECT family_id FROM mcp_oauth_refresh_family WHERE account_id = ?)`,
+  );
+  await drop('mcp_oauth_refresh_family', `DELETE FROM mcp_oauth_refresh_family WHERE account_id = ?`);
+  await drop('project_industries', `DELETE FROM project_industries WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
   await drop('projects', `DELETE FROM projects WHERE account_id = ?`);
+  await drop('account_industries', `DELETE FROM account_industries WHERE account_id = ?`);
+  await drop(
+    'client_workspace_members',
+    `DELETE FROM client_workspace_members WHERE workspace_id IN (SELECT id FROM client_workspaces WHERE account_id = ?)`,
+  );
+  await drop('client_workspaces', `DELETE FROM client_workspaces WHERE account_id = ?`);
+  // Seats this person holds in other agencies' workspaces, matched by login id or by invited email.
+  await drop(
+    'client_workspace_seats',
+    `DELETE FROM client_workspace_members WHERE ${OWN_USER_IDS}
+       OR email IN (SELECT lower(email) FROM users WHERE account_id = ? AND email IS NOT NULL)`,
+  );
   await drop('win_shares', `DELETE FROM win_shares WHERE owner_id = ?`);
   await drop('shared_reports', `DELETE FROM shared_reports WHERE owner_account_id = ?`);
+  await drop('mcp_action_requests', `DELETE FROM mcp_action_requests WHERE ${OWN_USER_IDS}`);
+  await drop('sentinel_target_slots', `DELETE FROM sentinel_target_slots WHERE owner_id = ? OR owner_id IN (SELECT id FROM users WHERE account_id = ?)`);
+  await releaseOrganizations(db, accountId, counts).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  });
+  // Vouchers need a registered contract, so an off-chain campaign has none and goes whole.
+  await drop('launchpad_campaigns', `DELETE FROM launchpad_campaigns WHERE account_id = ? AND contract_address IS NULL`);
+  // A campaign on a public chain stays as a record. Only its merchant can redeem, so open vouchers are cancelled.
+  await drop(
+    'launchpad_vouchers_closed',
+    `UPDATE launchpad_vouchers SET customer_ref = NULL, status = CASE status WHEN 'issued' THEN 'cancelled' ELSE status END
+      WHERE campaign_id IN (SELECT id FROM launchpad_campaigns WHERE account_id = ?)`,
+  );
+  await drop('launchpad_subscriptions', `DELETE FROM launchpad_subscriptions WHERE campaign_id IN (SELECT id FROM launchpad_campaigns WHERE account_id = ?) OR account_id = ?`).catch(async (err) => {
+    if (!/no such column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    await drop('launchpad_subscriptions', `DELETE FROM launchpad_subscriptions WHERE campaign_id IN (SELECT id FROM launchpad_campaigns WHERE account_id = ?)`);
+  });
+  await drop(
+    'launchpad_campaigns_minimized',
+    `UPDATE launchpad_campaigns SET abn_nzbn = NULL, compliance_details = NULL, listed_at = NULL WHERE account_id = ?`,
+  );
+  // A child run in another account must not block this delete through its parent key.
+  await drop(
+    'run_provenance_unlinked',
+    `UPDATE run_provenance SET parent_run_id = NULL WHERE parent_run_id IN (SELECT run_id FROM run_provenance WHERE account_id = ?)`,
+  );
+  const { revokeAllApiKeys } = await import('./apiKeyService');
+  counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
+  for (const table of ERASED_TABLES) await drop(table, `DELETE FROM ${table} WHERE account_id = ?`);
+  for (const [table, sql] of Object.entries(ERASE_PSEUDONYMIZED)) {
+    await run(`${table}_pseudonymized`, sql, ERASED_ACCOUNT_PLACEHOLDER, accountId).catch((err) => {
+      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    });
+  }
+  const sessionIds = new Set<string>([accountId, ...userIds]);
+  for (const rawId of sessionIds) {
+    const cleaned = rawId.startsWith('fb:') ? rawId.slice(3) : rawId;
+    if (cleaned) await revokeSessionsForDeletedUser(env, cleaned).catch(() => undefined);
+    if (/^\d+$/.test(rawId)) await revokeSessionsForDeletedUser(env, `tg:${rawId}`).catch(() => undefined);
+  }
+  // Workspaces and entitlement caches saved to KV.
+  if (env.LUMINARA_KV) {
+    for (const k of [`workspace:${accountId}`, `sub:${accountId}`, `user:${accountId}`]) {
+      await env.LUMINARA_KV.delete(k).catch(() => undefined);
+    }
+  }
   // Anonymize login rows; keep account_id for ledger FK honesty (anonymize path when legal holds exist).
   await run(
     'users_anon',
@@ -673,6 +913,35 @@ export async function cancelPrivacyDelete(
 }
 
 /** Cron helper: mark expired soft deletes as purged (financial rows intentionally retained). */
+/**
+ * Export files are kept only until their download link expires (EXPORT_TTL_MS). The KV copy expires on its
+ * own TTL; the R2 copy has no lifecycle rule, so the daily privacy job deletes it here and marks the job purged.
+ */
+export async function purgeExpiredPrivacyExports(env: Env, now: number = Date.now()): Promise<number> {
+  if (!env.DB) return 0;
+  const rows = await env.DB.prepare(
+    `SELECT id, r2_object_key FROM privacy_jobs
+      WHERE kind = 'export' AND status = 'ready' AND expires_at IS NOT NULL AND expires_at < ?
+      LIMIT 500`,
+  )
+    .bind(now)
+    .all<{ id: string; r2_object_key: string | null }>();
+  let n = 0;
+  for (const row of rows.results ?? []) {
+    if (row.r2_object_key && env.DESKTOP_RELEASES) {
+      // A failed delete leaves the job ready, so the next run tries again.
+      const gone = await env.DESKTOP_RELEASES.delete(row.r2_object_key).then(() => true, () => false);
+      if (!gone) continue;
+    }
+    if (env.LUMINARA_KV) await env.LUMINARA_KV.delete(`privacy:export:${row.id}`).catch(() => undefined);
+    await env.DB.prepare(`UPDATE privacy_jobs SET status = 'purged', r2_object_key = NULL, updated_at = ? WHERE id = ?`)
+      .bind(now, row.id)
+      .run();
+    n += 1;
+  }
+  return n;
+}
+
 export async function purgeExpiredPrivacyDeletes(env: Env): Promise<number> {
   if (!env.DB) return 0;
   const now = Date.now();

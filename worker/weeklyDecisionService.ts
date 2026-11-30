@@ -4,8 +4,36 @@
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { billingId, json } from './workerUtils';
+import { findProjectByDomain, getProject } from './projectService';
+import { recordRecommendedAction } from './projectHistoryService';
 import { enqueueDreamEvent } from './dreamingQueue';
 import { api } from './telegramBot';
+
+async function rememberWeeklyAction(
+  env: Env,
+  accountId: string,
+  projectId: string | null,
+  domain: string,
+  decisionId: string,
+  title: string,
+): Promise<void> {
+  try {
+    const project = projectId
+      ? await getProject(env, accountId, projectId)
+      : await findProjectByDomain(env, accountId, domain);
+    if (!project) return;
+    // shortcut: weekly decisions are scored on the next Instant Audit until a card names its metric.
+    await recordRecommendedAction(env, {
+      accountId,
+      projectId: project.id,
+      actionKey: `weekly:${decisionId}`,
+      title,
+      kind: 'instant_audit',
+    });
+  } catch (err) {
+    console.error('[project-history] recommendation failed', err instanceof Error ? err.name : 'error');
+  }
+}
 
 function isoWeekKey(d = new Date()): string {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -97,16 +125,29 @@ export async function handleWeeklyDecisionsRoute(
         .run();
       const row = await env.DB.prepare(`SELECT * FROM weekly_decisions WHERE id = ?`).bind(existing.id).first();
       try {
-        await enqueueDreamEvent(env, {
-          accountId,
-          domain,
-          eventType: 'recommendation_updated',
-          sourceId: existing.id,
-          payload: { title, whyText: body.whyText, status: 'updated', confidence: body.confidence },
-        });
+        const { ingestWeeklyDecisionToGraph } = await import('./memoryAutoIngest');
+        await Promise.all([
+          enqueueDreamEvent(env, {
+            accountId,
+            domain,
+            eventType: 'recommendation_updated',
+            sourceId: existing.id,
+            payload: { title, whyText: body.whyText, status: 'updated', confidence: body.confidence },
+          }),
+          ingestWeeklyDecisionToGraph(env, {
+            accountId,
+            projectId: body.projectId || null,
+            domain,
+            weekStart: week,
+            headline: title,
+            actionText: body.whyText || title,
+            decisionId: existing.id,
+          }),
+        ]);
       } catch {
         /* ignore dreaming queue failure */
       }
+      await rememberWeeklyAction(env, accountId, body.projectId || null, domain, existing.id, title);
       return json({ ok: true, decision: row });
     }
 
@@ -139,16 +180,29 @@ export async function handleWeeklyDecisionsRoute(
       .run();
     const row = await env.DB.prepare(`SELECT * FROM weekly_decisions WHERE id = ?`).bind(id).first();
     try {
-      await enqueueDreamEvent(env, {
-        accountId,
-        domain,
-        eventType: 'recommendation_updated',
-        sourceId: id,
-        payload: { title, whyText: body.whyText, status: 'created', confidence: body.confidence },
-      });
+      const { ingestWeeklyDecisionToGraph } = await import('./memoryAutoIngest');
+      await Promise.all([
+        enqueueDreamEvent(env, {
+          accountId,
+          domain,
+          eventType: 'recommendation_updated',
+          sourceId: id,
+          payload: { title, whyText: body.whyText, status: 'created', confidence: body.confidence },
+        }),
+        ingestWeeklyDecisionToGraph(env, {
+          accountId,
+          projectId: body.projectId || null,
+          domain,
+          weekStart: week,
+          headline: title,
+          actionText: body.whyText || title,
+          decisionId: id,
+        }),
+      ]);
     } catch {
       /* ignore dreaming queue failure */
     }
+    await rememberWeeklyAction(env, accountId, body.projectId || null, domain, id, title);
     return json({ ok: true, decision: row });
   }
 

@@ -10,12 +10,46 @@ interface WhiteLabelExportModalProps {
   dnaName?: string;
   measured?: boolean;
   findings?: Array<{ title: string; severity: 'critical' | 'high' | 'medium' | 'low'; description: string; evidence?: unknown }>;
+  brand?: ReportBrand | null;
 }
 
 import { escapeHtml } from '../../utils/html';
 import { downloadBlob } from '../../utils/download';
+import {
+  logoPayloadOk,
+  POWERED_BY_LINE,
+  safeLogoSrc,
+  safePrimaryColour,
+  type ReportBrand,
+} from '../../services/reports/reportBrand';
 
 const STORAGE_KEY_AGENCY = 'luminara_whitelabel_config';
+const SAFE_RASTER_DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i;
+const MAX_LOGO_DATA_URL_CHARS = 700_000;
+
+/**
+ * Validates a logo URL for client-side PDF and print export.
+ * Accepts public https URLs (via safeLogoSrc) or strictly base64-encoded raster PNG/JPEG/WEBP
+ * data URLs whose decoded bytes match the declared raster type. Never allows SVG or javascript:.
+ */
+export function sanitizeExportLogoSrc(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const dataMatch = trimmed.length <= MAX_LOGO_DATA_URL_CHARS ? trimmed.match(SAFE_RASTER_DATA_URL_RE) : null;
+  if (dataMatch) {
+    try {
+      const bin = atob(dataMatch[2]!);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (logoPayloadOk(bytes, dataMatch[1]!.toLowerCase()).ok) return trimmed;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  return safeLogoSrc(trimmed);
+}
 
 export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
   isOpen,
@@ -25,6 +59,7 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
   dnaName,
   measured = false,
   findings = [],
+  brand = null,
 }) => {
   const [agencyName, setAgencyName] = useState('Apex Growth Partners');
   const [agencyLogoUrl, setAgencyLogoUrl] = useState('');
@@ -38,16 +73,22 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (brand?.kind === 'workspace') {
+      setAgencyName(brand.displayName);
+      setAgencyLogoUrl(sanitizeExportLogoSrc(brand.logoUrl) || '');
+      setPrimaryColor(brand.primaryColour);
+      return;
+    }
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_AGENCY) || '{}');
       if (saved.agencyName) setAgencyName(saved.agencyName);
-      if (saved.agencyLogoUrl) setAgencyLogoUrl(saved.agencyLogoUrl);
+      if (saved.agencyLogoUrl) setAgencyLogoUrl(sanitizeExportLogoSrc(saved.agencyLogoUrl) || '');
       if (saved.preparedBy) setPreparedBy(saved.preparedBy);
       if (saved.primaryColor) setPrimaryColor(saved.primaryColor);
     } catch {
       // ignore
     }
-  }, [isOpen]);
+  }, [isOpen, brand]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,11 +101,15 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
 
   if (!isOpen) return null;
 
+  const validatedLogoUrl = sanitizeExportLogoSrc(agencyLogoUrl);
+  const logoInvalid = agencyLogoUrl.trim().length > 0 && !validatedLogoUrl;
+
   const handleSaveBrand = () => {
+    if (brand?.kind === 'workspace') return;
     try {
       localStorage.setItem(
         STORAGE_KEY_AGENCY,
-        JSON.stringify({ agencyName, agencyLogoUrl, preparedBy, primaryColor })
+        JSON.stringify({ agencyName, agencyLogoUrl: validatedLogoUrl || '', preparedBy, primaryColor })
       );
       setSavedLocally(true);
       setTimeout(() => setSavedLocally(false), 2000);
@@ -82,12 +127,13 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
       const { withReportLead } = await import('../../services/audit/reportBlocks');
       await downloadExecutiveReportPdf({
         agencyName,
-        agencyLogoUrl: agencyLogoUrl || undefined,
+        agencyLogoUrl: validatedLogoUrl || undefined,
         clientName,
         targetDomain,
         preparedBy,
         executiveNotes,
         primaryColor,
+        showPoweredBy: brand ? brand.showPoweredBy : true,
         markdownText: withReportLead(markdownText, measured, findings),
       });
     } catch (err: any) {
@@ -116,11 +162,11 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
     const safeNotes = escapeHtml(executiveNotes);
     const safeDomain = escapeHtml(targetDomain || 'Target Entity');
     const safeMarkdown = escapeHtml(markdownText);
-    const safeColor = /^#[0-9A-Fa-f]{3,8}$/.test(primaryColor) ? primaryColor : '#BF953F';
-    const safeLogo =
-      agencyLogoUrl && /^https:\/\/[^\s"'<>]+$/i.test(agencyLogoUrl.trim())
-        ? escapeHtml(agencyLogoUrl.trim())
-        : '';
+    const safeColor = safePrimaryColour(primaryColor);
+    const logo = sanitizeExportLogoSrc(agencyLogoUrl);
+    const safeLogo = logo ? escapeHtml(logo) : '';
+    const showPoweredBy = brand ? brand.showPoweredBy : true;
+    const footerLeft = showPoweredBy ? POWERED_BY_LINE : `Generated by ${safeAgency}`;
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -226,7 +272,7 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
 <body>
   <div class="header">
     <div>
-      ${safeLogo ? `<img src="${safeLogo}" alt="${safeAgency}" style="max-height: 48px; margin-bottom: 8px;" />` : ''}
+      ${safeLogo ? `<img src="${safeLogo}" alt="${safeAgency}" referrerpolicy="no-referrer" style="max-height: 48px; margin-bottom: 8px;" />` : ''}
       <div class="agency-name">${safeAgency}</div>
       <div style="font-size: 12px; color: #6b7280;">${safePreparedBy}</div>
     </div>
@@ -249,7 +295,7 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
   </div>
 
   <div class="footer">
-    <div>Generated by ${safeAgency}</div>
+    <div>${footerLeft}</div>
     <div>Page 1. Private</div>
   </div>
 
@@ -295,7 +341,7 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
                 </span>
               </h3>
               <p className="text-xs text-gray-400">
-                Add your agency name to this report.
+                {brand?.kind === 'workspace' ? 'This report uses the workspace brand.' : 'Add your agency name to this report.'}
               </p>
             </div>
           </div>
@@ -320,6 +366,7 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
                 type="text"
                 value={agencyName}
                 onChange={(e) => setAgencyName(e.target.value)}
+                readOnly={brand?.kind === 'workspace'}
                 placeholder="e.g. Apex Growth Partners"
                 className="w-full bg-black/60 border border-white/15 focus:border-gold rounded-lg px-3 py-2 text-xs text-white font-mono placeholder:text-gray-600 focus:outline-none"
               />
@@ -361,9 +408,16 @@ export const WhiteLabelExportModal: React.FC<WhiteLabelExportModalProps> = ({
                 type="text"
                 value={agencyLogoUrl}
                 onChange={(e) => setAgencyLogoUrl(e.target.value)}
+                readOnly={brand?.kind === 'workspace'}
                 placeholder="https://youragency.com/logo.png"
+                aria-invalid={logoInvalid}
                 className="w-full bg-black/60 border border-white/15 focus:border-gold rounded-lg px-3 py-2 text-xs text-white font-mono placeholder:text-gray-600 focus:outline-none"
               />
+              {logoInvalid && (
+                <p className="mt-1 text-[10px] text-amber-300">
+                  Use a public https PNG/JPEG/WEBP/GIF URL or base64 PNG/JPEG/WEBP image. SVG and script URLs are ignored.
+                </p>
+              )}
             </div>
           </div>
 

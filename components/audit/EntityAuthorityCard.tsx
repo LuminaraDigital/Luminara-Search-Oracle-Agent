@@ -1,6 +1,7 @@
 import React from 'react';
 import { ICONS } from '../../constants';
 import { EnrichedEntityIntelligence } from '../../services/enrichment/publicApisEnrichmentService';
+import { isWebUrl } from '../../utils/webUrl';
 
 interface EntityAuthorityCardProps {
   enriched?: EnrichedEntityIntelligence | null;
@@ -10,6 +11,10 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
   if (!enriched) return null;
 
   const { wikidata, wayback, security, sameAsUrls, domain, brandName } = enriched;
+  // A failed security check measured nothing: show that instead of a score or a SECURE badge.
+  const securityMeasured = security.measurementConfidence !== 'failed';
+  // Headers are read only in a full check; a browser-limited one leaves HSTS and CSP unknown.
+  const headersMeasured = security.measurementConfidence === 'full';
 
   return (
     <div className="my-6 glass-morphism rounded-2xl border border-gold/40 p-5 bg-gradient-to-br from-black via-black/90 to-black/80 shadow-2xl">
@@ -22,9 +27,11 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
               Entity Authority & Knowledge Graph Grounding
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-success-500/20 text-success-300 border border-success-500/30">
-                Open APIs Verified
-              </span>
+              {securityMeasured && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-success-500/20 text-success-300 border border-success-500/30">
+                  Open APIs Verified
+                </span>
+              )}
             </h3>
             <p className="text-xs text-gray-400">
               Authority signals from Wikidata, Internet Archive, and HTTP Security Observatories.
@@ -34,8 +41,8 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
 
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-mono text-gray-500 uppercase">Security Trust:</span>
-          <span className="text-xs font-bold font-mono text-success-400">
-            {security.trustScore}/100
+          <span className={`text-xs font-bold font-mono ${securityMeasured ? 'text-success-400' : 'text-gray-400'}`}>
+            {securityMeasured ? `${security.trustScore}/100` : 'Not measured'}
           </span>
           <span
             className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
@@ -65,15 +72,21 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
             </div>
             {wikidata ? (
               <div>
-                <a
-                  href={wikidata.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold text-cyan-300 hover:underline flex items-center gap-1"
-                >
-                  <span>{wikidata.id} &bull; {wikidata.label}</span>
-                  <ICONS.ExternalLink className="w-3 h-3 shrink-0" />
-                </a>
+                {typeof wikidata.url === 'string' && isWebUrl(wikidata.url) ? (
+                  <a
+                    href={wikidata.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold text-cyan-300 hover:underline flex items-center gap-1"
+                  >
+                    <span>{wikidata.id} &bull; {wikidata.label}</span>
+                    <ICONS.ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                ) : (
+                  <span className="text-xs font-bold text-cyan-300 flex items-center gap-1">
+                    <span>{wikidata.id} &bull; {wikidata.label}</span>
+                  </span>
+                )}
                 <p className="text-[11px] text-gray-400 mt-1 line-clamp-2 leading-snug">
                   {wikidata.description || 'Canonical entity record in Wikimedia Knowledge Base.'}
                 </p>
@@ -122,7 +135,7 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
             )}
           </div>
 
-          {wayback.snapshotUrl && (
+          {wayback.snapshotUrl && isWebUrl(wayback.snapshotUrl) && (
             <div className="mt-2.5 pt-2 border-t border-white/5">
               <a
                 href={wayback.snapshotUrl}
@@ -143,9 +156,11 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
             <div className="flex items-center justify-between text-[10px] font-mono text-gray-400 uppercase tracking-wider mb-1.5">
               <span>HTTP Security Baseline</span>
               <div className="flex items-center gap-1.5">
-                <span className={`px-1.5 py-0.5 rounded ${security.httpsEnforced ? 'bg-success-500/20 text-success-300' : 'bg-danger-500/20 text-danger-300'}`}>
-                  {security.httpsEnforced ? 'SECURE' : 'INSECURE'}
-                </span>
+                {securityMeasured && (
+                  <span className={`px-1.5 py-0.5 rounded ${security.httpsEnforced ? 'bg-success-500/20 text-success-300' : 'bg-danger-500/20 text-danger-300'}`}>
+                    {security.httpsEnforced ? 'SECURE' : 'INSECURE'}
+                  </span>
+                )}
                 {security.measurementConfidence && (
                   <span className={`px-1.5 py-0.5 rounded border ${
                     security.measurementConfidence === 'full'
@@ -160,6 +175,11 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
               </div>
             </div>
 
+            {!securityMeasured ? (
+              <p className="text-xs text-gray-400">
+                The security check could not measure this site, so HTTPS and its security headers are unknown. Run the audit again to measure them.
+              </p>
+            ) : (
             <div className="space-y-1.5 text-xs text-gray-300">
               <div className="flex items-center justify-between">
                 <span>HTTPS Enforced:</span>
@@ -175,14 +195,14 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
               </div>
               <div className="flex items-center justify-between">
                 <span>Forces secure HTTPS (HSTS):</span>
-                <span className={`font-mono ${security.hstsEnabled ? 'text-success-400' : 'text-warning-400'}`}>
-                  {security.hstsEnabled ? 'Active' : 'Missing'}
+                <span className={`font-mono ${!headersMeasured ? 'text-gray-400' : security.hstsEnabled ? 'text-success-400' : 'text-warning-400'}`}>
+                  {!headersMeasured ? 'Not measured' : security.hstsEnabled ? 'Active' : 'Missing'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Controls which scripts load (CSP):</span>
-                <span className={`font-mono ${security.cspDetected ? 'text-success-400' : 'text-gray-500'}`}>
-                  {security.cspDetected ? 'Detected' : 'Standard'}
+                <span className={`font-mono ${headersMeasured && security.cspDetected ? 'text-success-400' : 'text-gray-500'}`}>
+                  {!headersMeasured ? 'Not measured' : security.cspDetected ? 'Detected' : 'Standard'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -192,6 +212,7 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
                 </span>
               </div>
             </div>
+            )}
           </div>
 
           <div className="mt-2.5 pt-2 border-t border-white/5 text-[10px] text-gray-500 font-mono">
@@ -208,18 +229,30 @@ export const EntityAuthorityCard: React.FC<EntityAuthorityCardProps> = ({ enrich
             <span className="text-[10px] font-mono text-gold-light uppercase tracking-wider font-bold">
               Injected sameAs URIs:
             </span>
-            {sameAsUrls.map((uri, idx) => (
-              <a
-                key={idx}
-                href={uri}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-cyan-300 flex items-center gap-1"
-              >
-                <span>{uri.includes('wikidata') ? 'Wikidata QID' : 'Wikipedia Entity'}</span>
-                <ICONS.ExternalLink className="w-2.5 h-2.5" />
-              </a>
-            ))}
+            {sameAsUrls.map((uri, idx) => {
+              if (typeof uri !== 'string' || !isWebUrl(uri)) {
+                return (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] font-mono text-gray-400 flex items-center gap-1"
+                  >
+                    <span>Entity URI</span>
+                  </span>
+                );
+              }
+              return (
+                <a
+                  key={idx}
+                  href={uri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-cyan-300 flex items-center gap-1"
+                >
+                  <span>{uri.includes('wikidata') ? 'Wikidata QID' : 'Wikipedia Entity'}</span>
+                  <ICONS.ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              );
+            })}
           </div>
 
           <span className="text-[10px] text-gray-400 italic">

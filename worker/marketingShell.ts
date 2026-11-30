@@ -1,4 +1,11 @@
-import { marketingHeroForPath, type MarketingHeroCopy } from '../services/marketing/marketingHeroCopy';
+import { markdownAlternatePath } from '../services/marketing/agentMarkdown';
+import {
+  assignHomeHero,
+  heroAbEnabled,
+  stampHeroAbFlag,
+  type HeroVariant,
+} from '../services/marketing/heroExperiment';
+import { homeHeroForVariant, marketingHeroForPath, type MarketingHeroCopy } from '../services/marketing/marketingHeroCopy';
 import {
   DEFAULT_OG_IMAGE,
   MARKETING_ORIGIN,
@@ -9,6 +16,8 @@ import { WHITE_PAPER_PATH } from '../services/marketing/whitePaper';
 import { whitePaperCrawlerHtml } from '../services/marketing/whitePaperPublish';
 import { sha256Hex } from './workerUtils';
 import { maybeServeWinHtml } from './winShare';
+import { isReceiptPubliclyReadable, isTrustReceiptsEnabled } from './trustReceipts';
+import type { Env } from './env';
 
 /**
  * Unknown paths are served as this shell with HTTP 404. The old inline skip
@@ -30,18 +39,19 @@ export function withSkippedBootSplash(html: string): string {
   return addHtmlClass(html, 'lx-skip-splash');
 }
 
-function firstPaintBlock(hero: MarketingHeroCopy): string {
+function firstPaintBlock(hero: MarketingHeroCopy, variant: HeroVariant | null): string {
   const layout = hero.layout === 'home' ? 'lx-fp-home' : 'lx-fp-pricing';
   const titleClass = hero.layout === 'home' ? 'lx-display lx-h1' : 'lx-display lx-h2';
   const title = hero.layout === 'home'
     ? `<span class="lx-fp-line">${escapeHtml(hero.titleLead)}</span><span class="lx-fp-line lx-fp-em lx-gold-text">${escapeHtml(hero.titleEm)}</span>`
     : `${escapeHtml(hero.titleLead)} <span class="lx-fp-em lx-gold-text">${escapeHtml(hero.titleEm)}</span>`;
-  return `<div id="lx-first-paint" class="${layout}" data-path="${hero.path}"><p class="lx-eyebrow">${escapeHtml(hero.eyebrow)}</p><h1 class="${titleClass}">${title}</h1><span class="lx-rule" aria-hidden="true"></span><p class="lx-lede">${escapeHtml(hero.lede)}</p></div>`;
+  const variantAttr = variant ? ` data-variant="${variant}"` : '';
+  return `<div id="lx-first-paint" class="${layout}" data-path="${hero.path}"${variantAttr}><p class="lx-eyebrow">${escapeHtml(hero.eyebrow)}</p><h1 class="${titleClass}">${title}</h1><span class="lx-rule" aria-hidden="true"></span><p class="lx-lede">${escapeHtml(hero.lede)}</p></div>`;
 }
 
-function injectFirstPaint(html: string, hero: MarketingHeroCopy): string {
+function injectFirstPaint(html: string, hero: MarketingHeroCopy, variant: HeroVariant | null): string {
   if (html.includes('id="lx-first-paint"')) return html;
-  const block = firstPaintBlock(hero);
+  const block = firstPaintBlock(hero, variant);
   if (html.includes('<div id="root">')) return html.replace('<div id="root">', `${block}\n  <div id="root">`);
   return html.replace(/<\/body>/i, `${block}\n</body>`);
 }
@@ -61,12 +71,16 @@ export function deferRenderBlockingCss(html: string): string {
  * Meta plus, on /, /pricing, and /methodology, a visible hero so the lede paints before JS.
  * shortcut: /real-estate-ready is not a route, so it gets no hero.
  */
-export function applyMarketingDocument(html: string, page: MarketingShellMeta): string {
+export function applyMarketingDocument(
+  html: string,
+  page: MarketingShellMeta,
+  home: { variant: HeroVariant } | null = null,
+): string {
   let out = injectMarketingMeta(html, page);
-  const hero = marketingHeroForPath(page.path);
+  const hero = home && page.path === '/' ? homeHeroForVariant(home.variant) : marketingHeroForPath(page.path);
   if (!hero) return out;
   out = addHtmlClass(withSkippedBootSplash(out), 'lx-fp-live');
-  out = injectFirstPaint(out, hero);
+  out = injectFirstPaint(out, hero, home && page.path === '/' ? home.variant : null);
   out = deferRenderBlockingCss(out);
   return out.replace(/<img\b[^>]*\bsrc="\/boot-mark\.webp"[^>]*>/i, '');
 }
@@ -89,7 +103,8 @@ export function injectMarketingMeta(html: string, page: MarketingShellMeta): str
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
   const canonical = escapeHtml(url);
-  const image = escapeHtml(DEFAULT_OG_IMAGE);
+  const image = escapeHtml(page.ogImage ?? DEFAULT_OG_IMAGE);
+  const ogType = escapeHtml(page.ogType ?? 'website');
   const jsonLd = JSON.stringify(page.jsonLd).replace(/</g, '\\u003c');
 
   let out = html;
@@ -123,6 +138,15 @@ export function injectMarketingMeta(html: string, page: MarketingShellMeta): str
     );
   } else {
     out = out.replace(/<\/head>/i, () => `  <meta property="og:url" content="${canonical}">\n</head>`);
+  }
+
+  if (/<meta\s+property="og:type"/i.test(out)) {
+    out = out.replace(
+      /<meta\s+property="og:type"\s+content="[^"]*"\s*>/i,
+      () => `<meta property="og:type" content="${ogType}">`,
+    );
+  } else {
+    out = out.replace(/<\/head>/i, () => `  <meta property="og:type" content="${ogType}">\n</head>`);
   }
 
   if (/<meta\s+property="og:image"/i.test(out)) {
@@ -160,6 +184,20 @@ export function injectMarketingMeta(html: string, page: MarketingShellMeta): str
       /<\/head>/i,
       () => `  <script type="application/ld+json" id="luminara-marketing-jsonld">${jsonLd}</script>\n</head>`,
     );
+  }
+
+  const markdownPath = markdownAlternatePath(page.path);
+  if (markdownPath) {
+    const markdownHref = escapeHtml(`${MARKETING_ORIGIN}${markdownPath}`);
+    const markdownTag = `<link rel="alternate" type="text/markdown" href="${markdownHref}" title="Markdown version">`;
+    if (/<link\s+rel="alternate"\s+type="text\/markdown"/i.test(out)) {
+      out = out.replace(
+        /<link\s+rel="alternate"\s+type="text\/markdown"[^>]*>/i,
+        () => markdownTag,
+      );
+    } else {
+      out = out.replace(/<\/head>/i, () => `  ${markdownTag}\n</head>`);
+    }
   }
 
   if (!/<link\s+rel="canonical"/i.test(out)) {
@@ -207,6 +245,7 @@ export function marketingDocumentForPath(pathname: string): MarketingShellMeta |
 export async function maybeServeMarketingHtml(
   request: Request,
   assets: Fetcher,
+  env: { HERO_AB_ENABLED?: string } = {},
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const page = marketingDocumentForPath(url.pathname);
@@ -225,18 +264,51 @@ export async function maybeServeMarketingHtml(
   const contentType = assetRes.headers.get('content-type') || '';
   if (!contentType.includes('text/html')) return null;
 
-  const headers: Record<string, string> = {
+  const enabled = heroAbEnabled(env);
+  // shortcut: a browser that drops Set-Cookie shows this hero until React finds no cookie and renders employee.
+  const assignment = page.path === '/'
+    ? assignHomeHero({
+      enabled,
+      cookieHeader: request.headers.get('cookie'),
+      heroQuery: url.searchParams.get('hero'),
+      userAgent: request.headers.get('user-agent'),
+    })
+    : null;
+
+  const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'no-cache',
-  };
-  if (page.robots) headers['X-Robots-Tag'] = page.robots;
+    // A personalized home document must not be stored by a shared cache.
+    'Cache-Control': assignment && enabled ? 'private, no-store' : 'no-cache',
+  });
+  if (page.robots) headers.set('X-Robots-Tag', page.robots);
+  if (assignment?.setCookie) headers.set('Set-Cookie', assignment.setCookie);
 
   if (request.method === 'HEAD') {
     return new Response(null, { status: 200, headers });
   }
 
-  const html = applyMarketingDocument(await assetRes.text(), page);
+  const html = stampHeroAbFlag(
+    applyMarketingDocument(
+      await assetRes.text(),
+      page,
+      assignment ? { variant: assignment.variant } : null,
+    ),
+    enabled,
+  );
   return new Response(html, { status: 200, headers });
+}
+
+/** Puts data-hero-ab on any HTML document the guard serves, including the app shell. */
+export async function withHeroAbFlag(res: Response, enabled: boolean): Promise<Response> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!/text\/html/i.test(contentType) || res.body === null) return res;
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  return new Response(stampHeroAbFlag(await res.text(), enabled), {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
 }
 
 const SHARE_TOKEN_PATH = /^\/share\/([a-f0-9]{64})$/i;
@@ -365,13 +437,32 @@ export async function maybeServeShareHtml(
 
 const RECEIPT_PATH = /^\/verify\/r\/([^/?#]+)$/i;
 
+type ReceiptHtmlEnv = ShareOgEnv & Pick<Env, 'ENVIRONMENT' | 'TRUST_RECEIPTS_ENABLED' | 'LUMINARA_KV'>;
+
+type ReceiptHtmlRow = {
+  id: string;
+  subject_id: string;
+  claim: string;
+  level: string;
+  payload_json: string;
+  signature: string;
+  kid: string;
+  visibility: string;
+  expires_at: string | number | null;
+  revoked_at: string | number | null;
+  revoked_reason: string | null;
+  created_at: string;
+};
+
 /**
  * Public, unlisted verification cards (/verify/r/:receiptId):
  * SPA shell with cryptographic proof metadata and noindex for bots.
+ * Enforces both isTrustReceiptsEnabled and isReceiptPubliclyReadable so private
+ * or disabled receipts return 404 and never leak subject_id, claim, level, or kid.
  */
 export async function maybeServeReceiptHtml(
   request: Request,
-  env: ShareOgEnv,
+  env: ReceiptHtmlEnv,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const match = url.pathname.replace(/\/+$/, '').match(RECEIPT_PATH);
@@ -379,59 +470,52 @@ export async function maybeServeReceiptHtml(
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const accept = request.headers.get('accept') || '';
   if (accept && !accept.includes('text/html') && !accept.includes('*/*')) return null;
-  if (!env.DB || !env.ASSETS) return null;
 
   const receiptId = match[1];
-  const row = (await env.DB.prepare(
-    `SELECT id, subject_id, claim, level, payload_json, signature, kid, visibility, expires_at, revoked_at, revoked_reason, created_at FROM trust_receipts WHERE id = ? LIMIT 1`,
-  )
-    .bind(receiptId)
-    .first()) as {
-    id: string;
-    subject_id: string;
-    claim: string;
-    level: string;
-    payload_json: string;
-    signature: string;
-    kid: string;
-    visibility: string;
-    expires_at: number | null;
-    revoked_at: number | null;
-    revoked_reason: string | null;
-    created_at: string;
-  } | null;
+  const receiptsEnabled = isTrustReceiptsEnabled(env);
+  if (!env.ASSETS) return null;
+  if (receiptsEnabled && !env.DB) return null;
 
-  let title = 'Trust Receipt | Luminara Suite';
-  let description =
-    'Cryptographically signed verification receipt. Strictly measured evidence. No invented scores.';
-  let crawlerBody = `
-<section>
-  <h1>Luminara Trust Receipt</h1>
-  <p>Cryptographic proof receipt for search and AI visibility verification.</p>
-  <p><a href="/">Home</a> · <a href="/pricing">Pricing</a></p>
-</section>`;
+  let row: ReceiptHtmlRow | null = null;
+  let publiclyReadable = false;
 
-  if (!row) {
-    title = 'Receipt not found | Luminara Suite';
-    description = 'This trust receipt link was not found or is private.';
-    crawlerBody = `<section><h1>Receipt unavailable</h1><p>Not found or private.</p><p><a href="/">Home</a></p></section>`;
-  } else if (row.revoked_at) {
-    const subject = escapeHtml(row.subject_id);
-    title = `Withdrawn Receipt: ${subject} | Luminara Suite`;
-    description = `This trust receipt for ${subject} was withdrawn and no longer stands.`;
-    crawlerBody = `<section><h1>Receipt withdrawn</h1><p>This verification receipt for ${subject} no longer stands.</p><p><a href="/">Home</a></p></section>`;
-  } else {
-    const subject = escapeHtml(row.subject_id);
-    const claim = escapeHtml(row.claim);
-    const level = escapeHtml(row.level);
-    title = `Trust Receipt: ${subject} | Luminara Suite`;
-    description = `Cryptographically signed verification receipt for ${subject}. Claim: ${claim}. Level: ${level}. No invented scores.`;
-    crawlerBody = `<section>
-  <h1>Trust Receipt: ${subject}</h1>
-  <p>Verified claim: ${claim}. Level: ${level}.</p>
+  if (receiptsEnabled && env.DB) {
+    row = await env.DB.prepare(
+      `SELECT id, subject_id, claim, level, payload_json, signature, kid, visibility, expires_at, revoked_at, revoked_reason, created_at FROM trust_receipts WHERE id = ? LIMIT 1`,
+    )
+      .bind(receiptId)
+      .first<ReceiptHtmlRow>();
+    publiclyReadable = Boolean(row && (await isReceiptPubliclyReadable(env, row)));
+  }
+
+  let title = 'Receipt not found | Luminara Suite';
+  let description = 'This trust receipt link was not found or is private.';
+  let crawlerBody = `<section><h1>Receipt unavailable</h1><p>Not found or private.</p><p><a href="/">Home</a></p></section>`;
+  const status = row && publiclyReadable ? 200 : 404;
+
+  if (row && publiclyReadable) {
+    if (row.revoked_at) {
+      const subject = row.subject_id;
+      const safeSubject = escapeHtml(subject);
+      title = `Withdrawn Receipt: ${subject} | Luminara Suite`;
+      description = `This trust receipt for ${subject} was withdrawn and no longer stands.`;
+      crawlerBody = `<section><h1>Receipt withdrawn</h1><p>This verification receipt for ${safeSubject} no longer stands.</p><p><a href="/">Home</a></p></section>`;
+    } else {
+      const subject = row.subject_id;
+      const claim = row.claim;
+      const level = row.level;
+      const safeSubject = escapeHtml(subject);
+      const safeClaim = escapeHtml(claim);
+      const safeLevel = escapeHtml(level);
+      title = `Trust Receipt: ${subject} | Luminara Suite`;
+      description = `Cryptographically signed verification receipt for ${subject}. Claim: ${claim}. Level: ${level}. No invented scores.`;
+      crawlerBody = `<section>
+  <h1>Trust Receipt: ${safeSubject}</h1>
+  <p>Verified claim: ${safeClaim}. Level: ${safeLevel}.</p>
   <p>Issued by Luminara Suite. Key ID: ${escapeHtml(row.kid)}.</p>
   <p><a href="/">Home</a> · <a href="/how-it-works">How it works</a></p>
 </section>`;
+    }
   }
 
   const page: MarketingShellMeta = {
@@ -457,29 +541,21 @@ export async function maybeServeReceiptHtml(
   const contentType = assetRes.headers.get('content-type') || '';
   if (!contentType.includes('text/html')) return null;
 
+  const responseHeaders = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': status === 404 ? 'no-store' : 'no-cache',
+    'X-Robots-Tag': 'noindex, nofollow',
+  };
+
   if (request.method === 'HEAD') {
-    return new Response(null, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache',
-        'X-Robots-Tag': 'noindex, nofollow',
-      },
-    });
+    return new Response(null, { status, headers: responseHeaders });
   }
 
   let html = injectMarketingMeta(await assetRes.text(), page);
   if (!/<meta\s+name="robots"/i.test(html)) {
     html = html.replace(/<\/head>/i, '  <meta name="robots" content="noindex, nofollow">\n</head>');
   }
-  return new Response(html, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      'X-Robots-Tag': 'noindex, nofollow',
-    },
-  });
+  return new Response(html, { status, headers: responseHeaders });
 }
 
 

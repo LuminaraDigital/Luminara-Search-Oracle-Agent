@@ -3,7 +3,10 @@
  * Extracted from `worker/mcpServer.ts` to keep `mcpServer.ts` well below the 1,000-line ceiling.
  */
 
+import type { Env } from './env';
 import type { McpToolDef, McpToolResult } from './mcpServer';
+import { hashToolArgs } from './mcpGovernance';
+import { MCP_PAGE_PROPERTIES, pageList } from './mcpToolMeta';
 import {
   ingestInboundEnquiry,
   listProjectEnquiries,
@@ -57,30 +60,85 @@ function toTextResult(
   return base;
 }
 
+/** Verifies server-side Sign-off Desk approval for this exact prepare_cms_mcp_call invocation. */
+async function hasServerApprovedCmsCall(
+  env: Env,
+  accountId: string,
+  projectId: string | null,
+  args: Record<string, unknown>,
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const argsHash = await hashToolArgs(args);
+  if (!argsHash) return false;
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    `SELECT id FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = 'prepare_cms_mcp_call' AND kind = 'tool'
+       AND status IN ('approved', 'consumed') AND decided_by IS NOT NULL
+       AND expires_at > ?
+       AND (project_id IS ? OR project_id = ?)
+       AND args_hash = ?
+     ORDER BY decided_at DESC LIMIT 1`,
+  )
+    .bind(accountId, now, projectId, projectId, argsHash)
+    .first<{ id: string }>();
+  return Boolean(row?.id);
+}
+
+/** Verifies server-side before-image snapshot state in external_effects (never trusts client booleans). */
+async function hasServerCmsSnapshot(
+  env: Env,
+  accountId: string,
+  projectId: string,
+  connectorId: CmsMcpConnectorId,
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const row = await env.DB.prepare(
+    `SELECT effect_key FROM external_effects
+     WHERE account_id = ? AND project_id = ? AND target_system = ?
+       AND action_kind IN ('respira_create_snapshot', 'cms_before_snapshot')
+       AND status = 'completed'
+     ORDER BY updated_at DESC LIMIT 1`,
+  )
+    .bind(accountId, projectId, connectorId)
+    .first<{ effect_key: string }>();
+  return Boolean(row?.effect_key);
+}
+
 export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_enquiries',
-    description: 'Uses no credits. Lists enquiries, SLA status, and evidence-bound qualification briefs for a project.',
+    description:
+      'Lists enquiries for one project, at most 50 per page, with SLA status and qualification briefs. Uses no credits. Pass cursor when nextCursor is set.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
         projectId: { type: 'string' },
+        ...MCP_PAGE_PROPERTIES,
       },
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
       const projectId = typeof args.projectId === 'string' && args.projectId.trim() ? args.projectId.trim() : 'default';
       const enquiries = await listProjectEnquiries(ctx.env, ctx.accountId, projectId);
-      const lines = enquiries.length
-        ? enquiries.map((e) => `- ${e.id}: ${e.contactName} [${e.intentType}] status=${e.status} paused=${Boolean(e.automationPaused)}`).join('\n')
+      const page = pageList(enquiries, args);
+      const lines = page.items.length
+        ? page.items.map((e) => `- ${e.id}: ${e.contactName} [${e.intentType}] status=${e.status} paused=${Boolean(e.automationPaused)}`).join('\n')
         : 'No enquiries recorded yet.';
-      return toTextResult(lines, { projectId, count: enquiries.length, enquiries });
+      return toTextResult(lines, {
+        projectId,
+        count: page.items.length,
+        limit: page.limit,
+        truncated: page.truncated,
+        nextCursor: page.nextCursor,
+        enquiries: page.items,
+      });
     },
   },
   {
     name: 'ingest_enquiry',
-    description: 'Uses no credits. Ingests an inbound real-estate or SME enquiry with Australian statutory valuation/legal guard and ClaimLedger brief extraction.',
+    description: 'Uses no credits. Records an inbound real-estate or small-business enquiry for one project and returns a qualification brief. Requests for a price valuation or legal advice are marked for a licensed person to answer.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
@@ -103,7 +161,7 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
       const fullName = requireStr(args, 'fullName');
       const initialMessage = requireStr(args, 'initialMessage');
       if (!fullName || !initialMessage) {
-        return toTextResult('fullName and initialMessage are required', undefined, true);
+        return toTextResult('fullName and initialMessage are required', { code: 'BAD_INPUT' }, true);
       }
       const res = await ingestInboundEnquiry(ctx.env, {
         accountId: ctx.accountId,
@@ -155,7 +213,7 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
         ? (args.proposedSlots as ProposedBookingSlot[])
         : [];
       if (!enquiryId || !contactId || proposedSlots.length === 0) {
-        return toTextResult('enquiryId, contactId, and non-empty proposedSlots are required', undefined, true);
+        return toTextResult('enquiryId, contactId, and non-empty proposedSlots are required', { code: 'BAD_INPUT' }, true);
       }
       const res = await createBookingProposal(ctx.env, {
         accountId: ctx.accountId,
@@ -192,7 +250,7 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
       const appointmentId = requireStr(args, 'appointmentId');
       const decision = requireStr(args, 'decision');
       if (!appointmentId || (decision !== 'approve' && decision !== 'decline')) {
-        return toTextResult('appointmentId and decision ("approve" | "decline") required', undefined, true);
+        return toTextResult('appointmentId and decision ("approve" | "decline") required', { code: 'BAD_INPUT' }, true);
       }
       const res = await decideBookingAppointment(ctx.env, {
         accountId: ctx.accountId,
@@ -231,7 +289,7 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'classify_cms_remediation',
-    description: 'Uses no credits. Classifies an audit finding into Tier 1 (Instant MCP), Tier 2 (Guided Builder / Squarespace Injection), or Tier 3 (Luminara Digital Engineering Brief).',
+    description: 'Uses no credits. Sorts an audit finding by how it can be fixed: Tier 1, a change a CMS connector can make; Tier 2, a guided change in the site builder (for example Squarespace code injection); Tier 3, a written brief for a developer.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
@@ -264,7 +322,7 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
       const domain = requireStr(args, 'domain');
       const findingCategory = requireStr(args, 'findingCategory');
       if (!domain || !findingCategory) {
-        return toTextResult('domain and findingCategory are required', undefined, true);
+        return toTextResult('domain and findingCategory are required', { code: 'BAD_INPUT' }, true);
       }
       const summary =
         requireStr(args, 'summary') ||
@@ -314,11 +372,12 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
     handler: async (args, ctx) => {
       const connectorId = requireStr(args, 'connectorId');
       const domain = requireStr(args, 'domain');
-      if (!connectorId || !(connectorId in CMS_MCP_CONNECTOR_CATALOG) || !domain) {
-        return toTextResult('Valid connectorId and domain are required', undefined, true);
+      if (!connectorId || !Object.hasOwn(CMS_MCP_CONNECTOR_CATALOG, connectorId) || !domain) {
+        return toTextResult('Valid connectorId and domain are required', { code: 'BAD_INPUT' }, true);
       }
       const typedConnector = connectorId as CmsMcpConnectorId;
-      const projectId = typeof args.projectId === 'string' && args.projectId.trim() ? args.projectId.trim() : 'default';
+      const rawProjectId = typeof args.projectId === 'string' && args.projectId.trim() ? args.projectId.trim() : null;
+      const projectId = rawProjectId || 'default';
       const rawParams =
         args.parameters && typeof args.parameters === 'object'
           ? (args.parameters as Record<string, unknown>)
@@ -326,6 +385,14 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
             ? (args.payload as Record<string, unknown>)
             : {};
       const toolName = requireStr(args, 'toolName') || 'update_seo_metadata';
+      const serverApproved =
+        args.userConfirmed === false
+          ? false
+          : await hasServerApprovedCmsCall(ctx.env, ctx.accountId, rawProjectId, args);
+      const serverSnapshot =
+        args.snapshotCreated === false
+          ? false
+          : await hasServerCmsSnapshot(ctx.env, ctx.accountId, projectId, typedConnector);
       const res = await prepareCmsMcpRemediationCall(ctx.env, {
         accountId: ctx.accountId,
         projectId,
@@ -333,8 +400,8 @@ export const CONVERSION_SPINE_MCP_TOOLS: McpToolDef[] = [
         domain,
         title: requireStr(args, 'title') || undefined,
         toolName,
-        userConfirmed: typeof args.userConfirmed === 'boolean' ? args.userConfirmed : true,
-        snapshotCreated: typeof args.snapshotCreated === 'boolean' ? args.snapshotCreated : true,
+        userConfirmed: serverApproved,
+        snapshotCreated: serverSnapshot,
         pageMetaKeys: Array.isArray(args.pageMetaKeys)
           ? args.pageMetaKeys.filter((k): k is string => typeof k === 'string')
           : undefined,

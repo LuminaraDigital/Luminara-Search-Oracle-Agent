@@ -17,24 +17,32 @@ export const PREPROD_GATED_FLAGS = [
   'ORACLE_AUTO_TOOLS',
   'ORACLE_AGENT_ENABLED',
   'WATCH_AGENT_ENABLED',
+  'MEMORY_RECALL_V2',
+  'MEMORY_LLM_EXTRACT',
   'LAUNCHPAD_ENABLED',
   'LAUNCHPAD_MAINNET_ENABLED',
   'LAUNCHPAD_SKIP_CHAIN_VERIFY',
   'OTP_SMS_ENABLED',
   'REQUEST_SIGNING_REQUIRED',
+  'GSC_OAUTH_ENABLED',
+  'HERO_AB_ENABLED',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];
 
 const ENABLING = new Set(['true', 'on', 'enforce', '1', 'yes']);
 
+/** True when a flag var's value turns its feature on. Missing, empty and "false" are off. */
+export function flagEnabled(value: unknown): boolean {
+  return ENABLING.has(String(value ?? '').trim().toLowerCase());
+}
+
 /** Flag names whose prod value would turn the feature on. Missing means off. */
 export function enabledPreprodFlags(vars: Record<string, unknown> | undefined): PreprodGatedFlag[] {
   const source = vars ?? {};
   const enabled: PreprodGatedFlag[] = [];
   for (const flag of PREPROD_GATED_FLAGS) {
-    const value = String(source[flag] ?? '').trim().toLowerCase();
-    if (ENABLING.has(value)) enabled.push(flag);
+    if (flagEnabled(source[flag])) enabled.push(flag);
   }
   return enabled;
 }
