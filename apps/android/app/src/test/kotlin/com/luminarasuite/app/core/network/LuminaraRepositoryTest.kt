@@ -325,8 +325,11 @@ class FakeLuminaraApi : LuminaraApi {
         body: AppointmentDecisionRequest,
     ): JsonObject = JsonObject(emptyMap())
 
+    var signInResult: AuthTokenResponse? = null
+    var signUpResult: AuthTokenResponse? = null
+
     override suspend fun signIn(body: AuthCredentialsRequest): AuthTokenResponse =
-        AuthTokenResponse(
+        signInResult ?: AuthTokenResponse(
             ok = true,
             idToken = "jwt-token-123",
             refreshToken = "refresh-123",
@@ -335,7 +338,7 @@ class FakeLuminaraApi : LuminaraApi {
         )
 
     override suspend fun signUp(body: AuthCredentialsRequest): AuthTokenResponse =
-        AuthTokenResponse(
+        signUpResult ?: AuthTokenResponse(
             ok = true,
             idToken = "jwt-token-new",
             refreshToken = "refresh-new",
