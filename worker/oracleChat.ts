@@ -21,16 +21,19 @@ import {
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { runAllValidators, summarizeFindings } from './agentOutputValidators';
 import {
+  buildOracleRulesBlock,
   buildOracleSystemPrompt,
   extractKeywordSeed,
   fenceToolResult,
   monitorOracleOutput,
+  oracleSurfaceFrom,
   parseAllowRegexAutoTools,
   resolveOracleHistory,
   shouldInvokeResearchKeywords,
   type SessionTurn,
 } from './oracleInteractionGuard';
-import { guardPasteReadyCopy, HEALTH_CLAIM_WARNING, withHealthClaimRule } from '../services/audit/healthClaimGuard';
+import { guardPasteReadyCopy, HEALTH_CLAIM_WARNING } from '../services/audit/healthClaimGuard';
+import { isLuminaraOnly, type AccountCorrection } from '../services/prompts/crew';
 import {
   ClaimLedger,
   buildRouterState,
@@ -86,6 +89,8 @@ type OracleChatBody = {
   rememberTool?: boolean;
   /** Busy-turn policy: `accept` joins the active turn, `reject` (default on chat) returns 409. */
   midTurn?: MidTurnPolicy;
+  /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
+  surface?: string;
 };
 
 /**
@@ -667,29 +672,57 @@ export async function handleOracleChatSse(
         doHistory,
         clientHistory,
       });
-      const bundledOraclePrompt = buildOracleSystemPrompt();
+      // The crew constitution is always first; a published agent_skills row (version > 0)
+      // replaces only the Oracle role, never the constitution or the Oracle rules.
       const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
-        fallbackPrompt: bundledOraclePrompt,
+        fallbackPrompt: buildOracleRulesBlock(),
       });
-      let systemPrompt = withHealthClaimRule(oracleSkill?.promptBody || bundledOraclePrompt);
+      let roleOverride = oracleSkill && oracleSkill.version > 0 ? oracleSkill.promptBody : null;
+      let roleOverrideRejected = false;
+      if (roleOverride && !isLuminaraOnly(roleOverride)) {
+        // A row stored before the brand gate existed: keep the bundled role instead.
+        console.warn(JSON.stringify({ event: 'oracle_role_override_rejected', version: oracleSkill?.version, reason: 'names_other_brand' }));
+        roleOverride = null;
+        roleOverrideRejected = true;
+      }
+      let corrections: AccountCorrection[] = [];
+      try {
+        const { listCorrectionCases } = await import('./rsiCorrections');
+        corrections = (await listCorrectionCases(env, billingId(user))).map((c) => ({
+          badExcerpt: c.badExcerpt,
+          goodExcerpt: c.goodExcerpt,
+          domain: c.domain,
+          createdAt: c.createdAt,
+        }));
+      } catch (err) {
+        console.warn(JSON.stringify({ event: 'crew_playbook_corrections_failed', error: String(err) }));
+      }
       let memoryFacts: string[] = [];
+      let memoryBlock: string | null = null;
       try {
         const { recallBlock } = await import('./memoryRecall');
         const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
         if (memory.block) {
-          systemPrompt = `${systemPrompt}\n\n${memory.block}`;
+          memoryBlock = memory.block;
           memoryFacts = memory.facts;
         }
       } catch (err) {
         console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
       }
+      let ownerRules: string | null = null;
       try {
         const { ownerRulesPromptBlock } = await import('./scopedMemory');
-        const ownerRules = await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null);
-        if (ownerRules) systemPrompt = `${systemPrompt}\n\n${ownerRules}`;
+        ownerRules = (await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null)) || null;
       } catch (err) {
         console.error('[oracle] owner rules unavailable:', err);
       }
+      const systemPrompt = buildOracleSystemPrompt({
+        message,
+        surface: oracleSurfaceFrom(body.surface),
+        roleOverride,
+        corrections,
+        extraBlocks: [memoryBlock, ownerRules],
+      });
       const messages = [
         { role: 'system', content: systemPrompt },
         ...historySource,
@@ -754,7 +787,13 @@ export async function handleOracleChatSse(
         }
       }
 
-      const monitor = monitorOracleOutput(fullText, Boolean(measuredToolText));
+      const monitor = monitorOracleOutput(fullText, Boolean(measuredToolText), {
+        // The constitution says not to repeat another assistant's name even when the owner types it,
+        // so only tool evidence and saved records can make a name acceptable.
+        brandContext: [toolNote, memoryBlock, ownerRules]
+          .filter(Boolean)
+          .join(' '),
+      });
       const guarded = guardPasteReadyCopy(fullText);
       if (guarded.changed) {
         // Tokens already sent keep the original phrases. The warning follows them, and history stores the stripped copy.
@@ -819,7 +858,8 @@ export async function handleOracleChatSse(
         await write('provenance', {
           runId: runHandle.runId,
           skillSlug: ORACLE_CHAT_SKILL_SLUG,
-          skillVersion: oracleSkill?.version ?? 0,
+          skillVersion: roleOverride ? oracleSkill?.version ?? 0 : 0,
+          ...(roleOverrideRejected ? { roleOverrideRejected: true } : {}),
           validation: {
             ok: validation.ok,
             summary: validationSummary,
