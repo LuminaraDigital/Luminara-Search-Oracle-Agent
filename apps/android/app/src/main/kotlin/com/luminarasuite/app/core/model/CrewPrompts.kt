@@ -2,7 +2,10 @@
 // tests/androidCrewPrompts.test.ts fails when this file and the web prompts differ.
 package com.luminarasuite.app.core.model
 
-/** Luminara Suite crew prompts for on-device model calls, identical to the web app's. */
+/**
+ * Luminara Suite crew prompts for on-device model calls: the web app's mobile prompt,
+ * without per-message methods or account corrections.
+ */
 object CrewPrompts {
     const val CONSTITUTION_VERSION: String = "2026-12-09.1"
 

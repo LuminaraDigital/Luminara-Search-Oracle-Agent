@@ -79,7 +79,7 @@ function clipDomain(domain: string | null | undefined): string {
   return /^[a-z0-9.-]{1,100}$/.test(flat) ? flat : '';
 }
 
-export function globalLessonsFor(teammate: CrewTeammate): PlaybookLesson[] {
+function globalLessonsFor(teammate: CrewTeammate): PlaybookLesson[] {
   return GLOBAL_PLAYBOOK.filter((lesson) => lesson.teammates.includes(teammate) && isLuminaraOnly(lesson.text));
 }
 
