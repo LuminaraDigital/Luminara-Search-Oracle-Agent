@@ -58,6 +58,7 @@ import { resolveChainNetwork } from './chainNetwork';
 import { probeXdcRpcCached } from './chain/xdcRpc';
 import { activateLicenseKey, generateLicenseKeys, importLicenseKeys } from './licenseService';
 import { TERMS_HTML, buildTermsHtml } from './termsPolicy';
+import { trustPageResponse } from './trustPages';
 import { DELETE_ACCOUNT_HTML, maybeServeAndroidLegalHtml } from './androidLegalHtml';
 import { isAndroidPlayClientSearch } from '../services/legal/playClient';
 import { markdownForPath } from '../services/marketing/agentMarkdown';
@@ -154,6 +155,7 @@ import { createMemoryFact, listMemoryFacts } from './memoryService';
 import { handleUnifiedMemoryRoute } from './unifiedMemoryRouter';
 import { handleMemoryVaultRoute } from './memoryVaultService';
 import { compileFeedbackIntoSkillRule, handleAgentHabitatRoute } from './selfDrivingHabitat';
+import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
@@ -213,6 +215,7 @@ import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlFo
 import { reportBrandForAccount } from './reportBrand';
 import { createApiKey, listApiKeys, revokeApiKey } from './apiKeyService';
 import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
 
@@ -433,6 +436,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   }
   const wifSmoke = await handleWifSmokeRoute(request, env, path);
   if (wifSmoke) return withCors(wifSmoke);
+
+  if (path === '/health/deep') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(await deepHealth(env));
+  }
+
+  if (path === '/csp-report') return handleCspReport(request);
 
   if (path === '/health') {
     if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
@@ -1461,6 +1471,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const body = (read.value || {}) as { promptBody?: string; modelHint?: string; notes?: string };
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
+      }
+      const foreignBrands = findForeignBrands(body.promptBody);
+      if (foreignBrands.length) {
+        return withCors(json({
+          ok: false,
+          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+          code: 'PROMPT_NAMES_OTHER_BRAND',
+        }, 400));
       }
       try {
         const { version } = await upsertAgentSkillVersion(env, {
@@ -2590,6 +2608,9 @@ const handler = {
     const assetLinks = handleAssetLinks(request, env);
     if (assetLinks) return guard(assetLinks);
 
+    const securityTxt = handleSecurityTxt(request);
+    if (securityTxt) return guard(securityTxt);
+
     // Canonical redirect: redirect naked domain to www.luminarasuite.com for web/marketing traffic in production
     if (env.ENVIRONMENT === 'production' && url.hostname === 'luminarasuite.com' && !url.pathname.startsWith('/api/')) {
       url.hostname = 'www.luminarasuite.com';
@@ -2618,6 +2639,9 @@ const handler = {
         return guard(json({ error: 'Internal error' }, 500));
       }
     }
+
+    const trustPage = trustPageResponse(url.pathname);
+    if (trustPage) return guard(trustPage);
 
     if (
       url.pathname === '/terms' ||

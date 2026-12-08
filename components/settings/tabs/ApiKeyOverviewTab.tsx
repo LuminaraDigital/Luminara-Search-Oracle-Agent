@@ -56,6 +56,7 @@ export const ApiKeyOverviewTab: React.FC<ApiKeyOverviewTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-gray-400">Inactivity Auto-Lock:</span>
             <select
+              aria-label="Inactivity auto-lock"
               value={autoLockTimeout}
               onChange={(e) => {
                 const val = parseInt(e.target.value, 10) as AutoLockTimeout;

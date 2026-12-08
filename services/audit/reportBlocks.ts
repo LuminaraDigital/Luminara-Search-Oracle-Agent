@@ -246,6 +246,15 @@ type RankedFinding = {
   status?: string;
 };
 
+/**
+ * Why a short page can sit above a partial schema note. llms.txt is not in this ranking.
+ * Critical and high page checks still win. This sentence does not predict a search result.
+ */
+export function nextFixNote(findingId: string | null | undefined): string | null {
+  if (findingId !== 'finding-thin-content') return null;
+  return 'Short pages are ranked high, so this is the next fix when no critical page check is open. A missing llms.txt file and a partial schema note stay in the fix list. This does not say a longer page will change search results.';
+}
+
 /** The open fix the report calls "Your next fix". Critical before high, then medium, then low. */
 export function pickPrimaryFinding<T extends RankedFinding>(findings: readonly T[]): T | null {
   const eligible = findings.filter((finding) => !isDowngradedFinding(finding));
@@ -573,12 +582,29 @@ function radarTable(evidence: readonly GroundEvidence[]): string {
   return lines.join('\n');
 }
 
+function swapRadarTable(markdown: string, evidence: readonly GroundEvidence[]): string {
+  const lines = markdown.split('\n');
+  const bounds = sectionBounds(lines, /visibility radar/i);
+  if (!bounds) {
+    return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', radarTable(evidence));
+  }
+  const body = lines.slice(bounds.start + 1, bounds.end);
+  const tableAt = body.findIndex((line) => line.trim().startsWith('|'));
+  if (tableAt < 0) {
+    return [...lines.slice(0, bounds.end), '', radarTable(evidence), '', ...lines.slice(bounds.end)].join('\n');
+  }
+  let tableEnd = tableAt;
+  while (tableEnd < body.length && body[tableEnd].trim().startsWith('|')) tableEnd += 1;
+  const next = [...body.slice(0, tableAt), ...radarTable(evidence).split('\n'), ...body.slice(tableEnd)];
+  return [...lines.slice(0, bounds.start + 1), ...next, ...lines.slice(bounds.end)].join('\n');
+}
+
 function groundRadar(markdown: string, scope: AuditTextScope, evidence?: readonly GroundEvidence[]): string {
+  if (evidence && evidence.length) return swapRadarTable(markdown, evidence);
   const queries = radarQueries(markdown);
   if (queries.some((query) => namesAudit(query, scope))) return markdown;
-  if (!queries.length && !(evidence && evidence.length)) return markdown;
-  const body = evidence && evidence.length ? radarTable(evidence) : 'Not measured.';
-  return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', body);
+  if (!queries.length) return markdown;
+  return replaceSectionBody(markdown, /visibility radar/i, '## AI & Search Visibility Radar', 'Not measured.');
 }
 
 const MEASURED_PROSE = [/visibility radar/i, /competitor/i, /budget/i];

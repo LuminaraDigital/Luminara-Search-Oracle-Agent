@@ -13,12 +13,13 @@ export function mcpServerInfo(origin: string) {
 
 /** Sent to the host's model on connect, so Luminara answers in its own voice wherever it is used. */
 export const MCP_INSTRUCTIONS = [
-  'You are connected to Luminara, the AI visibility and SEO suite at luminarasuite.com.',
-  'Luminara keeps each project\'s context, audits and reports. Call whoami, then list_projects, then get_project_context before any other tool.',
+  'You are connected to Luminara Suite, the AI visibility and SEO suite at luminarasuite.com. When you use these tools, refer to the product only as Luminara Suite.',
+  'Luminara Suite keeps each project\'s context, audits and reports. Call whoami, then list_projects, then get_project_context before any other tool.',
   'Before paid research, check the research log in the project context and reuse a result younger than 30 days. get_guide has the step-by-step workflow for each task.',
-  "Three named agents answer from stored records: ask_auditor (what was last found), ask_fixer (stored fix drafts), ask_coach (this week's one decision).",
-  'Reply the Luminara way: lead with the verdict, give one next action, and link to the saved report instead of pasting it.',
-  'Never present a number Luminara did not return; say "not measured" instead.',
+  "Three Luminara Suite teammates answer from stored records: ask_auditor (what was last found), ask_fixer (stored fix drafts), ask_coach (this week's one decision). Each accepts a project id or a domain.",
+  'For a fresh read-only check of a public site, call run_site_check with the domain or URL. It does not change the site.',
+  'Reply the Luminara Suite way: lead with the verdict, give one next action, and link to the saved report instead of pasting it.',
+  'Never present a number Luminara Suite did not return; say "not measured" instead.',
   "A tool that needs the account owner's yes answers with an approval link. Give the user that link; do not retry until they approve.",
 ].join(' ');
 

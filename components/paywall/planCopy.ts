@@ -83,7 +83,7 @@ export function planBullets(id: PaidPlanId): PlanBullet[] {
   if (e.whiteLabelRemovePoweredBy) {
     lines.push({ included: true, text: 'Reports can leave off Powered by Luminara Suite' });
   }
-  if (e.apiAccess) lines.push({ included: true, text: 'Paid research API (Agency plan or your own DataForSEO login)' });
+  if (e.apiAccess) lines.push({ included: true, text: 'Paid research API (Agency plan or your own search login)' });
   if (e.agencyClientLimit > 0) lines.push({ included: true, text: `${e.agencyClientLimit} client workspaces` });
   return lines.map((line) => ({ ...line, text: withLeadCapital(line.text) }));
 }
@@ -101,7 +101,7 @@ export const pricingTiers: Array<{
     priceLabel: PAID_PLAN_PRICES.starter.audLabel,
     stars: PAID_PLAN_PRICES.starter.starsLabel,
     ton: PAID_PLAN_PRICES.starter.tonLabel,
-    blurb: 'Web audits for up to 2 sites, your own branding on share links, and higher daily caps on share links and MCP.',
+    blurb: `Web audits for up to ${PLAN_ENTITLEMENTS.starter.domainLimit} sites, white-label PDFs, ${PLAN_ENTITLEMENTS.starter.shareDailyLimit} share links a day, and ${PLAN_ENTITLEMENTS.starter.mcpDailyCallLimit} MCP calls a day. Share links keep the Luminara line unless a workspace brand is set.`,
     highlight: false,
   },
   {

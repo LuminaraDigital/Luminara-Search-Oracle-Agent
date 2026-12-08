@@ -60,6 +60,28 @@ async function count(env: Env, sql: string, ...params: string[]) {
   return Number(row?.n || 0);
 }
 
+describe('workspace reads with no workspace', () => {
+  it('answers 200 with an empty workspace and keeps writes at 404', async () => {
+    const env = makeEnv();
+    const current = await call(env, 701, '/workspaces/current');
+    expect(current.status).toBe(200);
+    expect(await current.json()).toEqual({ ok: true, workspace: null });
+    const clients = await call(env, 701, '/workspaces/current/clients');
+    expect(clients.status).toBe(200);
+    expect(await clients.json()).toEqual({ ok: true, clients: [], clientCount: 0, clientLimit: 0 });
+    const patch = await call(env, 701, '/workspaces/current', {
+      method: 'PATCH',
+      body: JSON.stringify({ displayName: 'Ada' }),
+    });
+    expect(patch.status).toBe(404);
+    const posted = await call(env, 701, '/workspaces/current/clients', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Ada', domain: 'ada.example' }),
+    });
+    expect(posted.status).toBe(404);
+  });
+});
+
 describe('workspace invite acceptance', () => {
   it('keeps an existing account pending until that person accepts, and limits them to the invited client', async () => {
     const env = makeEnv();
@@ -84,7 +106,12 @@ describe('workspace invite acceptance', () => {
     expect(invite.member.userId).toBeNull();
 
     expect((await call(env, 802, `/projects/${adaBody.projectId}`)).status).toBe(404);
-    expect((await call(env, 802, '/workspaces/current')).status).toBe(404);
+    const hidden = await call(env, 802, '/workspaces/current');
+    expect(hidden.status).toBe(200);
+    expect(await hidden.json()).toEqual({ ok: true, workspace: null });
+    const hiddenClients = await call(env, 802, '/workspaces/current/clients');
+    expect(hiddenClients.status).toBe(200);
+    expect(await hiddenClients.json()).toEqual({ ok: true, clients: [], clientCount: 0, clientLimit: 0 });
     const listed = await handleMcpRequest(
       new Request('https://luminarasuite.com/mcp', {
         method: 'POST',
@@ -303,7 +330,9 @@ describe('safe deletes', () => {
     expect((await call(env, 701, '/workspaces/current')).status).toBe(200);
     const confirmed = await call(env, 701, '/workspaces/current?confirm=true', { method: 'DELETE' });
     expect(confirmed.status).toBe(200);
-    expect((await call(env, 701, '/workspaces/current')).status).toBe(404);
+    const gone = await call(env, 701, '/workspaces/current');
+    expect(gone.status).toBe(200);
+    expect(await gone.json()).toEqual({ ok: true, workspace: null });
 
     await call(env, 701, '/workspaces/current', { method: 'POST', body: JSON.stringify({ name: 'Harbour' }) });
     const members = await call(env, 701, '/workspaces/current/members');

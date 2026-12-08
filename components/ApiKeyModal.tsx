@@ -279,12 +279,12 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
                   const health = getServerHealthSync();
                   const hostedCount = Object.values(health.providers || {}).filter(Boolean).length;
                   if (health.ok && hostedCount > 0) {
-                    return `Hosted keys active (${hostedCount}). Your own keys stay in this browser and are relayed through Luminara so vendors never see the page origin.`;
+                    return `Hosted keys are on (${hostedCount}). Keys you add stay in this browser.`;
                   }
                   if (health.ok) {
-                    return 'Your keys stay in this browser and relay through Luminara (no vendor CORS). Free daily hosted allowance is provided on sign-in.';
+                    return 'Keys you add stay in this browser. Sign in for the free daily allowance.';
                   }
-                  return 'Your keys stay in this browser. Calls relay through Luminara when the Worker is reachable so keys work in production.';
+                  return 'Keys you add stay in this browser.';
                 })()}
               </p>
             </div>

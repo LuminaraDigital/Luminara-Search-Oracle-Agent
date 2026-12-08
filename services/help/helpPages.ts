@@ -31,11 +31,7 @@ export const FAQ_CRAWLER = `<section>
 export const CONTACT_CRAWLER = `<section>
   <h1>Contact</h1>
   <p>Email <a href="mailto:${esc(CONTACT_EMAIL)}">${esc(CONTACT_EMAIL)}</a>. There is no phone line.</p>
-  <form action="mailto:${esc(CONTACT_EMAIL)}" method="post" enctype="text/plain">
-    <p><label>Your email<br><input name="email" type="email" required autocomplete="email"></label></p>
-    <p><label>Message<br><textarea name="message" required rows="6"></textarea></label></p>
-    <p><button type="submit">Email support</button></p>
-  </form>
+  <p><a href="mailto:${esc(CONTACT_EMAIL)}">Email support</a></p>
   <h2>Refunds and cancellation</h2>
   <p>${esc(REFUND_LINE)}</p>
   <p>${esc(OPERATOR_LINE)}</p>

@@ -152,6 +152,19 @@ export function isPathDeepLink(pathname: string): boolean {
   return /^\/(share|verify|reports|check)(\/|$)/i.test(pathname);
 }
 
+/**
+ * Product view for a same-page hash link, such as /#instant_audit clicked from /.
+ * A different path should load normally. Marketing hashes stay on their own path rewrite.
+ */
+export function sameDocumentProductView(currentPath: string, nextPath: string, nextHash: string): AppView | null {
+  const here = (currentPath || '/').replace(/\/+$/, '') || '/';
+  const next = (nextPath || '/').replace(/\/+$/, '') || '/';
+  if (here !== next || !nextHash) return null;
+  const view = resolveAppView(nextPath || '/', nextHash);
+  if (!view || isMarketingView(view)) return null;
+  return view;
+}
+
 /** Resolve the initial app view from pathname + hash (cold-load deep links). */
 export function resolveAppView(pathname: string, hash: string): AppView | null {
   const rawPath = pathname.replace(/^\/|\/$/g, '');

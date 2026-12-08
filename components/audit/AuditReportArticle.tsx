@@ -19,6 +19,7 @@ import {
   findingWhy,
   fixProgress,
   isDowngradedFinding,
+  nextFixNote,
   parseAuditReport,
   progressSince,
   recheckLabel,
@@ -366,9 +367,11 @@ export function AuditReportArticle({
             const fix = findingFix(finding, why);
             const chip = SEVERITY[finding.severity] || SEVERITY.low;
             const isNext = next?.id === finding.id && finding.status !== 'done';
+            const note = isNext ? nextFixNote(finding.id) : null;
             return (
               <article key={finding.id} className={`rounded-2xl border bg-black px-4 py-4 ${isNext ? 'border-gold' : 'border-white/15'}`}>
                 {isNext && <p className="text-xs font-semibold tracking-wide text-gold-light">Your next fix</p>}
+                {note && <p className="mt-1 text-sm leading-relaxed text-gray-300">{note}</p>}
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <h3 className="text-lg font-semibold text-white">{checkFixTitle(finding.id, finding.title)}</h3>
                   <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${chip}`}>{finding.severity}</span>

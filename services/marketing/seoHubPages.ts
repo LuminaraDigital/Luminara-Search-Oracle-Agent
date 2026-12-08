@@ -594,7 +594,7 @@ const BEST_PAGES: BestPage[] = [
       {
         question: 'Which Luminara plans include MCP?',
         answer:
-          'Every plan, free included. Free and Starter have a daily call cap; Growth and Agency have no daily cap. Paid research tools also need Agency API access or your own DataForSEO keys.',
+          'Every plan, free included. Free and Starter have a daily call cap; Growth and Agency have no daily cap. Paid research tools also need Agency API access or your own search login.',
       },
       {
         question: 'Will an MCP tool invent SEO numbers?',

@@ -100,9 +100,9 @@ const capabilityMatrixRows = [
   {
     feature: 'Hosted Instant Audit checks',
     free: '3 checks per UTC day',
-    starter: 'Higher daily allowance',
-    growth: 'Higher daily allowance',
-    agency: 'Highest daily allowance',
+    starter: 'No daily cap while the pass is active',
+    growth: 'No daily cap while the pass is active',
+    agency: 'No daily cap while the pass is active',
   },
   {
     feature: 'Ready-to-paste JSON-LD schema & /llms.txt Fix Pack',
@@ -148,10 +148,10 @@ const capabilityMatrixRows = [
   },
   {
     feature: 'Live ChatGPT, Perplexity & Google AI Overviews checks',
-    free: 'With own DataForSEO login',
-    starter: 'With own DataForSEO login',
-    growth: 'With own DataForSEO login',
-    agency: 'Included on Agency (or own DataForSEO login)',
+    free: 'With your own search login',
+    starter: 'With your own search login',
+    growth: 'With your own search login',
+    agency: 'Included on Agency, or your own search login',
   },
 ] as const;
 
@@ -399,7 +399,7 @@ const PricingPage: React.FC<PricingPageProps> = ({
             <h3 className="font-serif text-2xl text-[var(--color-ink)]">{DAY_PASS.title}</h3>
             <p className="shrink-0 text-sm text-[var(--gold-light)] tabular-nums">{DAY_PASS.price}</p>
           </div>
-          <p className="mt-3 leading-relaxed text-[var(--color-ink-2)]">{DAY_PASS.body} Paid in Telegram.</p>
+          <p className="mt-3 leading-relaxed text-[var(--color-ink-2)]">{DAY_PASS.body} Paid in Telegram Stars. No card price is set for this pass.</p>
         </div>
       </section>
 
@@ -539,7 +539,7 @@ const PricingPage: React.FC<PricingPageProps> = ({
             How payment <span className="italic lx-gold-text pr-[0.08em]">works.</span>
           </h2>
           <p className="lx-lede mt-6">
-            {tonOpen ? 'TON checkout runs on this page with a connected wallet. ' : ''}A license key, if you have one, is entered in the payment panel.
+            {tonOpen ? 'TON checkout runs on this page with a connected wallet. ' : ''}A license key, when one was issued to you, is entered in the payment panel. It is separate from Stars.
           </p>
         </div>
         <div className="min-w-0 lg:col-span-7" data-reveal>

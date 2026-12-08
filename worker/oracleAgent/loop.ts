@@ -108,6 +108,8 @@ export type LoopResult = {
   userProvidedTexts: string[];
   /** URLs a tool returned this turn. */
   sourceUrls: string[];
+  /** Text of every successful tool result (capped), the evidence an AI product name may come from. */
+  toolTexts: string[];
   rounds: number;
   graceUsed: boolean;
   /** Why the loop stopped, for the done frame and the turn counter. */
@@ -166,6 +168,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
     measuredTexts: [],
     userProvidedTexts: [],
     sourceUrls: [],
+    toolTexts: [],
     rounds: 0,
     graceUsed: false,
     stopReason: 'rounds',
@@ -343,6 +346,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (outcome.measured && !outcome.isError) result.measuredTexts.push(outcome.text);
       if (outcome.userProvided && !outcome.isError) result.userProvidedTexts.push(outcome.text);
       for (const s of outcome.sources) result.sourceUrls.push(s.url);
+      if (!outcome.isError) result.toolTexts.push(outcome.text.slice(0, TOOL_RESULT_PROMPT_CHARS));
       const receipt: ToolReceipt = {
         id: call.id,
         tool: name,

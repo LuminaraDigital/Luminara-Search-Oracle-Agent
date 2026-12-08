@@ -95,7 +95,7 @@ export type PlanPriceTable = Record<string, PlanPrice>;
 export const PLAN_BLOCK_HEADING = "Luminara's own plans:";
 /** The last line of the plan block: how a plan is paid for, that it does not renew, and where to buy one. */
 export const PLAN_BLOCK_FOOTER =
-  'Plans are paid with Telegram Stars, inside Telegram. They do not renew on their own. Send /plan to buy.';
+  'Plans are paid in Stars, right here in this chat. They do not renew on their own. Send /plan to buy.';
 /**
  * The very last line of the plan block. A buyer whose payment went wrong may land on the plan
  * block, and must not read "Send /plan to buy." as the last word.

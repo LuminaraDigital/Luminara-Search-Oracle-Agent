@@ -22,7 +22,10 @@ const LINKS = [
   { label: 'Windows app', href: '/desktop' },
   { label: 'Telegram', href: TELEGRAM_MINI_APP_PUBLIC_URL, external: true },
   { label: 'Google Play', href: PLAY_STORE_URL, external: true },
+  { label: 'Why', href: '/why' },
   { label: 'Support', href: '/contact' },
+  { label: 'Security', href: '/security' },
+  { label: 'Subprocessors', href: '/legal/subprocessors' },
   { label: 'Privacy', href: '/privacy' },
   { label: 'Terms', href: '/terms' },
 ] as const;
