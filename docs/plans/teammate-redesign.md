@@ -166,7 +166,7 @@ The prototype (link at the top) shows all of this with example data: web and des
 1. **Shared contracts.** `shared/cards/` (TypeScript types, a JSON schema, a version number, and fixtures). The Worker builds cards; clients only render. A Kotlin copy is generated from the schema for Android so the two cannot drift.
 2. **One activity endpoint.** `GET /api/activity?project=` returns cards for Home, built from tables that already exist: `audit_runs` and `audit_findings` (`migrations/0005_visibility_agent_platform.sql`), `weekly_decisions` and `prepared_assets` (`migrations/0014_weekly_decision_loop.sql`), `mcp_action_requests` (`migrations/0011_mcp_action_requests.sql`). No new table in TM1. When Track SW's run log lands (SW1a), Progress cards read from it.
 3. **Rules table.** TM3 adds one migration, `project_action_rules` (project, action type, mode), read in the same governance check that decides when an `mcp_action_requests` row is needed. The migration file name is chosen when it is written (other sessions number migrations in parallel).
-4. **Web shell.** Start from PR #398's `components/shell/AppShell.tsx` and root `ledger.css` (branch `feat/app-ledger-redesign`, not on staging), rename to Orbit, add the Work panel and Home. `App.tsx` routing maps old `AppView` values to "teammate + tool" so deep links keep working. PR #398 is open and not a draft, and the owner bulk-merges open PRs: convert it to a draft or close it into TM1 so a half-new shell never merges alone. All TM PRs stay drafts until their slice is complete.
+4. **Web shell.** Start from PR #398's `components/shell/AppShell.tsx` and root `ledger.css` (branch `feat/app-ledger-redesign`, not on staging), rename to Orbit, add the Work panel and Home. `App.tsx` routing maps old `AppView` values to "teammate + tool" so deep links keep working. PR #398 was converted to a draft on 2026-12-08 so a half-new shell never merges alone; TM1 builds on it. All TM PRs stay drafts until their slice is complete.
 5. **Push.** Telegram bot messages (exists), web push for desktop and browser, and Android notifications. Android push needs production push setup first, so it is the last slice.
 6. **Feature flag.** There is no per-account flag system today: flags are Worker env vars (`worker/env.ts`, listed in `worker/preprodFlags.ts`), and the only client flag fetch is `fetchTrustFlags` (`services/trust/trustClient.ts:75`). TM1 adds an `ORBIT_SHELL` env flag, a small client flag fetch modelled on `fetchTrustFlags`, per-account assignment for new accounts (new code), and an `isInTelegram` check so the web and Mini App switch separately (they share `App.tsx`).
 
@@ -203,7 +203,7 @@ Track AE stays the owner of connectors. This plan adds three things it needs:
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Is the landing page in scope? | No. Keep it; the app moves to Orbit |
-| D2 | Does Orbit replace PR #398 (ledger shell)? | Yes: rebase #398 into TM1 rather than merge it separately |
+| D2 | Does Orbit replace PR #398 (ledger shell)? | **Answered 2026-12-08:** yes. #398 is now a draft and TM1 builds on its shell |
 | D3 | Brand colours, or a completely new look? | **Answered 2026-12-08:** keep the brand colours and premium style; make the apps modern, fun, less serious and agentic (section 5) |
 | D4 | Can people set publish, spend, send or delete to "Allow"? | Not in v1 |
 | D5 | Submit a Luminara app to ChatGPT's directory as the host after Grok? | Yes (dots ship to paying users now); a submission under OpenAI's terms |
