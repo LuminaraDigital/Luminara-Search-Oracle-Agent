@@ -5,7 +5,7 @@
  */
 import { wrapUntrustedContent, UNTRUSTED_CONTENT_RULE } from '../utils/untrustedContent';
 import { withHealthClaimRule } from '../services/audit/healthClaimGuard';
-import { buildCrewSystemPrompt, findForeignBrands, type AccountCorrection, type CrewSurface } from '../services/prompts/crew';
+import { buildCrewSystemPrompt, findForeignBrands, type CrewPromptInput, type CrewSurface } from '../services/prompts/crew';
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
@@ -56,27 +56,20 @@ export function oracleSurfaceFrom(value: unknown): CrewSurface {
 }
 
 /**
- * System prompt for hosted Oracle SSE: the Luminara Suite crew prompt (constitution,
- * Oracle role, surface rules, skills for this message, playbook) followed by the Oracle
- * rules. A runtime role override from agent_skills replaces only the Oracle role.
+ * System prompt for hosted Oracle SSE: the Luminara Suite crew prompt with the Oracle
+ * rules in its cached prefix (constitution, Oracle role, Oracle rules, surface rules),
+ * then skills for this message, the playbook and any extra blocks. A runtime role
+ * override from agent_skills replaces only the Oracle role.
  */
 export function buildOracleSystemPrompt(
-  opts: {
-    message?: string;
-    surface?: CrewSurface;
-    roleOverride?: string | null;
-    corrections?: readonly AccountCorrection[];
-    extraBlocks?: ReadonlyArray<string | null | undefined>;
-  } = {},
+  opts: Partial<Omit<CrewPromptInput, 'teammate' | 'roleRules'>> = {},
 ): string {
   return withHealthClaimRule(
     buildCrewSystemPrompt({
+      ...opts,
       teammate: 'oracle',
       surface: opts.surface ?? 'web',
-      message: opts.message,
-      roleOverride: opts.roleOverride,
-      corrections: opts.corrections,
-      extraBlocks: [buildOracleRulesBlock(), ...(opts.extraBlocks ?? [])],
+      roleRules: buildOracleRulesBlock(),
     }),
   );
 }
@@ -158,7 +151,7 @@ export function monitorOracleOutput(
   text: string,
   hadToolEvidence: boolean,
   opts: {
-    /** Tool evidence and saved records; an AI product named there may be repeated. Replies are checked for AI companies, assistants and models only. */
+    /** Tool evidence; an AI product named there may be repeated. Replies are always checked for AI companies, assistants and models. */
     brandContext?: string;
   } = {},
 ): OutputMonitorResult {
@@ -207,13 +200,11 @@ export function monitorOracleOutput(
     notes.push('Response echoes tool-shaped content; verify it is not treated as authority.');
   }
 
-  if (opts.brandContext !== undefined) {
-    const allowed = new Set(findForeignBrands(opts.brandContext, { replyMode: true }));
-    const named = findForeignBrands(body, { replyMode: true }).filter((term) => !allowed.has(term));
-    if (named.length) {
-      flags.push('foreign_brand_named');
-      notes.push(`Response names ${named.join(', ')}; Luminara Suite replies name no other AI company, assistant or model.`);
-    }
+  const allowed = new Set(findForeignBrands(opts.brandContext ?? '', { replyMode: true }));
+  const named = findForeignBrands(body, { replyMode: true }).filter((term) => !allowed.has(term));
+  if (named.length) {
+    flags.push('foreign_brand_named');
+    notes.push(`Response names ${named.join(', ')}; Luminara Suite replies name no other AI company, assistant or model.`);
   }
 
   return {
