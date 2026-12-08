@@ -657,7 +657,10 @@ class DefaultLuminaraRepository(
                     maxTokens = maxTokens,
                     messages =
                     listOf(
-                        GroqMessage(role = "system", content = CrewPrompts.studio("# This task\n$system\n$UNTRUSTED_RULE")),
+                        GroqMessage(
+                            role = "system",
+                            content = CrewPrompts.studio("# This task\n$system\n$UNTRUSTED_RULE"),
+                        ),
                         GroqMessage(role = "user", content = "<sources>\n$corpus\n</sources>\n\n$task"),
                     ),
                 ),

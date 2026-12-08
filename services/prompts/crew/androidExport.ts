@@ -13,14 +13,44 @@ import { GLOBAL_PLAYBOOK } from './playbook';
 export const ANDROID_CREW_PROMPTS_PATH =
   'apps/android/app/src/main/kotlin/com/luminarasuite/app/core/model/CrewPrompts.kt';
 
-/** One Kotlin string literal per line of text, joined with `+`, so diffs stay readable. */
-export function kotlinStringExpression(text: string, indent: string): string {
+/** Longest escaped text in one Kotlin literal, so a source line stays within the 120-character style limit. */
+export const KOTLIN_LITERAL_MAX_CHARS = 96;
+
+/** Split one line of text into pieces of at most `max` escaped characters, breaking after a space. */
+function wrapLine(line: string, max: number, escape: (s: string) => string): string[] {
+  const pieces: string[] = [];
+  let rest = line;
+  while (escape(rest).length > max) {
+    let cut = max;
+    while (cut > 0 && escape(rest.slice(0, cut)).length > max) cut -= 1;
+    const space = rest.lastIndexOf(' ', cut - 1);
+    const at = space > 0 ? space + 1 : cut;
+    pieces.push(rest.slice(0, at));
+    rest = rest.slice(at);
+  }
+  pieces.push(rest);
+  return pieces;
+}
+
+/**
+ * Kotlin string literals joined with `+`: one per line of text, and long lines wrapped
+ * after a space, so diffs stay readable and every source line passes the style checks.
+ */
+export function kotlinStringExpression(text: string, indent: string, max = KOTLIN_LITERAL_MAX_CHARS): string {
   const escape = (line: string) =>
     line.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/\t/g, '\\t').replace(/\r/g, '');
   const lines = text.split('\n');
-  return lines
-    .map((line, idx) => `${indent}"${escape(line)}${idx < lines.length - 1 ? '\\n' : ''}"`)
-    .join(' +\n');
+  const literals: string[] = [];
+  // The Kotlin style checker wants the first literal at `indent` and each one after it one step deeper.
+  lines.forEach((line, idx) => {
+    const pieces = wrapLine(line, max, escape);
+    pieces.forEach((piece, p) => {
+      const newline = p === pieces.length - 1 && idx < lines.length - 1 ? '\\n' : '';
+      const at = literals.length === 0 ? indent : `${indent}    `;
+      literals.push(`${at}"${escape(piece)}${newline}"`);
+    });
+  });
+  return literals.join(' +\n');
 }
 
 function constant(name: string, text: string): string {
@@ -69,7 +99,8 @@ ${constant('PLAYBOOK_AUDITOR', playbookFor('auditor'))}
 
     private const val STUDIO_FORMAT: String =
         "# Format for this task\\n" +
-        "The task below sets the format and length. Follow it exactly, even where it differs from the usual short reply shape."
+            "The task below sets the format and length. Follow it exactly, " +
+            "even where it differs from the usual short reply shape."
 
     private fun join(vararg blocks: String): String =
         blocks.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\\n\\n")
