@@ -15,7 +15,7 @@ release checklist, and leaves production and the Play Store for the owner.
 |---|---|---|
 | D1 | Owner corrections reach only the site the chat is about | `tests/crewPromptsEndToEnd.test.ts` project-scope test; mutant (no site filter) goes red |
 | D2 | One chat turn reads only the columns and rows it uses, and the three account reads run together | `listRecentCorrections` (LIMIT 8, four columns); `resolveOraclePromptContext` uses `Promise.all` |
-| D3 | The Oracle rules sit in the cached prefix, above skills and the playbook, under a size budget | `tests/crewPrompts.test.ts` prefix test; mutant (rules after playbook) goes red |
+| D3 | The Oracle rules placement is decided by a live measurement, and the shared prefix stays under a size budget | `tests/crewPrompts.test.ts` prefix test; mutant (rules at the top) goes red; live runs in the gate log |
 | D4 | A reply naming another AI product is always flagged unless tool evidence named it | monitor default test; memory and owner rules no longer allow a name |
 | D5 | A stale branded role logs once per isolate, not every turn | end-to-end test counts one log over two turns; mutant goes red |
 | D6 | Android playbook text and assembly order come from the web pack, not hand copies | parity test against `buildCrewSystemPrompt` |
@@ -28,8 +28,8 @@ release checklist, and leaves production and the Play Store for the owner.
 ## Phases
 
 1. **Worker hardening (D1-D5).** New `worker/oraclePromptContext.ts` takes the prompt-building
-   block out of `worker/oracleChat.ts` (912 to 862 lines). `listRecentCorrections` in
-   `worker/rsiCorrections.ts`. `roleRules` in the crew assembler. Monitor always checks brands.
+   block out of `worker/oracleChat.ts` (912 to 860 lines). `listRecentCorrections` in
+   `worker/rsiCorrections.ts`. Monitor always checks brands.
    Reply-mode brand terms computed once.
 2. **Android parity and docs (D6, D9).** Playbook block shared with the web pack, parity test,
    CHANGELOG, recipe and rollback.
@@ -48,8 +48,12 @@ release checklist, and leaves production and the Play Store for the owner.
 
 ## Risks
 
-- Prompt order changed (rules above the playbook). Live behaviour was measured on the old order;
-  the next live eval run should confirm no regression.
+- A reviewer proposed moving the Oracle rules into the cached prefix for cost. Measured on the
+  frozen probes, the moved rules were followed less reliably ("not measured" wording, 5 of 8
+  runs against 8 of 8), so the rules stay after the playbook. Cost is unchanged from PR #475.
+- The reply monitor flags any reply naming another AI product, even when the owner asked about
+  it ("does ChatGPT mention me?"). That follows the owner's "only Luminara Suite" rule and the
+  constitution; the flag is soft (an event and provenance, never a block).
 - Promise.all starts the corrections, memory and owner-rules reads at once: three D1 reads in
   parallel per turn instead of in series. Each read already existed (corrections now lighter).
 

@@ -1,12 +1,13 @@
 /**
  * Everything the hosted Oracle's system prompt is built from, gathered for one chat turn:
  * the published role (if it passes the brand gate), this owner's recent corrections for the
- * site in scope, recalled memory and owner rules. The three account reads run together and
- * each degrades to nothing on error, so a failed read never blocks a reply.
+ * site in scope, recalled memory and owner rules. All four reads run together. The three
+ * account reads degrade to nothing on error, so a failed read never blocks a reply; the role
+ * read handles its own store errors (see `loadAgentSkill`).
  */
 import type { Env } from './env';
 import { loadAgentSkill } from './agentSkills';
-import { buildOracleRulesBlock, buildOracleSystemPrompt, oracleSurfaceFrom } from './oracleInteractionGuard';
+import { buildOracleSystemPrompt, oracleSurfaceFrom } from './oracleInteractionGuard';
 import { isLuminaraOnly, PLAYBOOK_MAX_CORRECTIONS, type AccountCorrection } from '../services/prompts/crew';
 
 export const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
@@ -25,7 +26,7 @@ export type OraclePromptContext = {
 const rejectedVersionsLogged = new Set<number>();
 
 async function publishedRole(env: Env): Promise<{ role: string | null; version: number; rejected: boolean }> {
-  const skill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, { fallbackPrompt: buildOracleRulesBlock() });
+  const skill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG);
   if (!skill || skill.version <= 0) return { role: null, version: 0, rejected: false };
   if (isLuminaraOnly(skill.promptBody)) return { role: skill.promptBody, version: skill.version, rejected: false };
   // A row stored before the brand gate existed: keep the bundled role instead.

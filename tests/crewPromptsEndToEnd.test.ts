@@ -225,8 +225,8 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     expect(system).toContain('# Playbook (learned; the rules above always win)');
     expect(system).toContain('- For bakery.example: do not say "We are open on Sundays". Say "We are closed on Sundays" instead.');
     expect(system).not.toContain('Lessons cost');
-    // The playbook says "the rules above always win", so the Oracle rules sit above it.
-    expect(system.indexOf('Oracle rules: answer in plain English.')).toBeLessThan(system.indexOf('# Playbook'));
+    // The Oracle rules come after the playbook, nearest the conversation.
+    expect(system.indexOf('# Playbook')).toBeLessThan(system.indexOf('Oracle rules: answer in plain English.'));
   });
 
   it('a published Oracle role replaces only the role and is reported in provenance', async () => {

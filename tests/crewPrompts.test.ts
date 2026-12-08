@@ -289,19 +289,20 @@ describe('hosted Oracle prompt', () => {
     expect(buildOracleRulesBlock()).toContain('You are a Luminara Suite teammate');
   });
 
-  it('keeps the Oracle rules in the cached prefix, above skills and the playbook, within a size budget', () => {
+  it('starts with the stable prefix, keeps the Oracle rules after the playbook, and stays within a size budget', () => {
     const prompt = buildOracleSystemPrompt({
       message: 'Explain my audit report',
       corrections: [{ badExcerpt: 'wrong', goodExcerpt: 'right', createdAt: 1 }],
     });
-    const prefix = buildCrewStablePrefix('oracle', 'web', null, buildOracleRulesBlock());
-    expect(prompt.startsWith(prefix)).toBe(true);
-    expect(prompt.indexOf('Oracle rules: answer in plain English.')).toBeLessThan(prompt.indexOf('# Methods for this request'));
-    expect(prompt.indexOf('Oracle rules: answer in plain English.')).toBeLessThan(prompt.indexOf('# Playbook'));
-    // About 3,500 tokens. Raise it only on purpose: every Oracle turn sends this prefix.
+    expect(prompt.startsWith(buildCrewStablePrefix('oracle', 'web'))).toBe(true);
+    // A live check (spec 0034 completion plan) followed the rules more reliably here than in the prefix.
+    expect(prompt.indexOf('Oracle rules: answer in plain English.')).toBeGreaterThan(prompt.indexOf('# Playbook'));
+    expect(prompt.indexOf('# Playbook')).toBeGreaterThan(prompt.indexOf('# Methods for this request'));
+    // About 3,000 tokens. Raise it only on purpose: every Oracle turn sends this prefix.
     for (const surface of CREW_SURFACES) {
-      expect(buildCrewStablePrefix('oracle', surface, null, buildOracleRulesBlock()).length).toBeLessThan(14000);
+      expect(buildCrewStablePrefix('oracle', surface).length).toBeLessThan(12500);
     }
+    expect(buildOracleRulesBlock().length).toBeLessThan(1500);
   });
 
   it('accepts only known surfaces from the request', () => {

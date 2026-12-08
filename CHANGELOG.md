@@ -16,7 +16,7 @@ the owner's release.
   unless tool evidence named it.
 - Owner corrections reach the prompt as quoted data: the newest eight, and only the chat
   project's site when a project is in scope.
-- The Oracle rules sit in the cached part of the prompt, above the playbook.
+- The Oracle rules stay after the playbook, nearest the conversation: a live check followed them more reliably there than in the cached prefix (8 of 8 runs against 5 of 8).
 - Android uses a generated copy of the same prompts; `npm run android:crew-prompts` now works
   in every shell, Windows included.
 - Live check against a proxy model: the old prompts passed 8 of 22 runs, the crew prompts

@@ -56,20 +56,19 @@ export function oracleSurfaceFrom(value: unknown): CrewSurface {
 }
 
 /**
- * System prompt for hosted Oracle SSE: the Luminara Suite crew prompt with the Oracle
- * rules in its cached prefix (constitution, Oracle role, Oracle rules, surface rules),
- * then skills for this message, the playbook and any extra blocks. A runtime role
- * override from agent_skills replaces only the Oracle role.
+ * System prompt for hosted Oracle SSE: the Luminara Suite crew prompt (constitution,
+ * Oracle role, surface rules, skills for this message, playbook), then the Oracle rules,
+ * then any extra blocks. The rules stay near the end on purpose: a live check followed
+ * them more reliably there than in the cached prefix. A runtime role override from
+ * agent_skills replaces only the Oracle role.
  */
-export function buildOracleSystemPrompt(
-  opts: Partial<Omit<CrewPromptInput, 'teammate' | 'roleRules'>> = {},
-): string {
+export function buildOracleSystemPrompt(opts: Partial<Omit<CrewPromptInput, 'teammate'>> = {}): string {
   return withHealthClaimRule(
     buildCrewSystemPrompt({
       ...opts,
       teammate: 'oracle',
       surface: opts.surface ?? 'web',
-      roleRules: buildOracleRulesBlock(),
+      extraBlocks: [buildOracleRulesBlock(), ...(opts.extraBlocks ?? [])],
     }),
   );
 }

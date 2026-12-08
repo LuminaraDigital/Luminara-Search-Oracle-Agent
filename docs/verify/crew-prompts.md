@@ -29,7 +29,7 @@ These mutations were each run once and turned the named test red; restoring the 
 - `worker/oraclePromptContext.ts`: no memory or owner-rules blocks, or no fallback on a failed read: `tests/crewPromptsEndToEnd.test.ts` goes red.
 - `worker/oracleChat.ts`: a wider `brandContext` than the tool note: the end-to-end monitor test goes red.
 - `worker/rsiCorrections.ts`: no site filter, or only the `www.` form: the project-scope test goes red.
-- `services/prompts/crew/assemble.ts`: Oracle rules after the playbook: the prefix test and the correction test go red.
+- `worker/oracleInteractionGuard.ts`: Oracle rules moved to the top of the prompt: the prefix test, the web test and the correction test go red.
 - `worker/oraclePromptContext.ts`: log a rejected role every turn: the stored-role test goes red.
 - `worker/oracleInteractionGuard.ts`: map `mobile` and `chat` to `web`: the surface test goes red.
 - `services/prompts/crew/androidExport.ts`: an empty Oracle playbook: the Android parity tests go red.
