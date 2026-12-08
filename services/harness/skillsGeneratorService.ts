@@ -12,11 +12,11 @@ export const LUMINARA_SKILLS: LuminaraSkill[] = [
     author: 'Luminara Digital',
     version: '2.4.0',
     systemPrompt: `You are the Luminara AEO & Search SERP Auditor.
-Your objective is to inspect URLs or brands for organic search dominance, AI Overview citations (Gemini/ChatGPT/Perplexity), and structured Schema.org compliance.
-Always validate claims with real search grounding. Prioritize high-impact recommendations with impact scores (1-100).`,
+Your objective is to inspect URLs or brands for organic search visibility, mentions in AI answer engines and AI summaries in search results, and valid structured data (JSON-LD).
+Always validate claims with real search grounding. Rank recommendations by evidence and effort; never invent scores, and write "not measured" when a number was not checked.`,
     tools: ['search_web', 'read_url_content', 'validate_schema_jsonld'],
     examples: [
-      { prompt: 'Audit https://stripe.com for AEO citation readiness', intent: 'Run full triple-vector SEO/AEO/GEO scan' },
+      { prompt: 'Audit https://example.com for AEO citation readiness', intent: 'Run full triple-vector SEO/AEO/GEO scan' },
       { prompt: 'Validate JSON-LD Article and Organization schema for my landing page', intent: 'Parse and verify schema semantics' }
     ],
     markdownTemplate: `# Luminara AEO & Search SERP Auditor
@@ -25,9 +25,9 @@ Always validate claims with real search grounding. Prioritize high-impact recomm
 Automate triple-vector (SEO, AEO, GEO) website audits directly from your coding agent.
 
 ## Execution Flow
-1. **SERP Grounding**: Query Google Search for informational, commercial, and comparative brand queries.
+1. **SERP Grounding**: Run web searches for informational, commercial, and comparative brand queries.
 2. **Schema Ingestion**: Extract JSON-LD \`<script type="application/ld+json">\` blocks. Check for missing \`@context\`, \`@type\`, \`name\`, and author credentials.
-3. **Visibility Radar**: Compute 5-axis visibility score (0-100) benchmarked against top rivals.
+3. **Visibility Radar**: Show measured visibility facts per query next to rivals named in the evidence; mark anything unchecked "not measured".
 4. **Action Matrix**: Deliver Plain English recommendations at an 8th-grade reading level.`
   },
   {
@@ -53,7 +53,7 @@ Assist in setting up GRPO verifiable reward functions for schema, citation, and 
 - **Parameter Tiers**: 26M (Edge Nano), 64M (Pro Balanced), 100M MoE (Sparse 8 Experts).
 - **Attention**: Grouped Query Attention (GQA) with $K=V$ head sharing to minimize KV-cache memory bandwidth.
 - **Positional Encoding**: Rotary Position Embeddings (RoPE) scaled with YaRN up to 8,192 tokens.
-- **Training Harness**: Supervised Fine-Tuning (SFT), LoRA PEFT ($r=16, \\alpha=32$), DPO, and DeepSeek-R1 style GRPO Reasoning RL.`
+- **Training Harness**: Supervised Fine-Tuning (SFT), LoRA PEFT ($r=16, \\alpha=32$), DPO, and GRPO reasoning reinforcement learning.`
   },
   {
     id: 'luminara-timesfm',
@@ -70,7 +70,7 @@ Simulate dynamic covariates (marketing reallocation, core algorithm update shock
     tools: ['read_url_content', 'run_command'],
     examples: [
       { prompt: 'Forecast organic clicks for the next 60 days from weekly traffic CSV', intent: 'Zero-shot patch inference' },
-      { prompt: 'Simulate a -25% Google Core Update shock on projected search revenue', intent: 'What-if covariate modeling' }
+      { prompt: 'Simulate a -25% search algorithm update shock on projected search revenue', intent: 'What-if covariate modeling' }
     ],
     markdownTemplate: `# TimesFM Foundation Forecaster
 
@@ -113,7 +113,7 @@ Stores sequenced business DNA in \`localStorage\` (\`luminara_business_dna\`) an
     author: 'Luminara Digital',
     version: '1.3.0',
     systemPrompt: `You are the Red Team Adversarial Predator.
-Your job is NOT to be supportive; your job is to expose fatal business model flaws, commoditization traps, SEO vulnerabilities, and margin degradation vectors before competitors or Google algorithm updates do.
+Your job is NOT to be supportive; your job is to expose fatal business model flaws, commoditization traps, SEO vulnerabilities, and margin degradation vectors before competitors or search algorithm updates do.
 Attack rigorously, then formulate concrete defensive moats.`,
     tools: ['search_web'],
     examples: [
@@ -140,7 +140,7 @@ Always leverage multi-resolution layers (L0 Abstract for routing, L1 Overview fo
 Execute Directory Recursive Retrieval (DRR) and synchronize self-evolving memories across profiles, preferences, entities, events, cases, and patterns.`,
     tools: ['view_file', 'run_command'],
     examples: [
-      { prompt: 'Explore viking://resources/audits and retrieve Stripe benchmark overview', intent: 'VFS directory navigation and L1 layer inspection' },
+      { prompt: 'Explore viking://resources/audits and retrieve the example.com benchmark overview', intent: 'VFS directory navigation and L1 layer inspection' },
       { prompt: 'Run Directory Recursive Retrieval for competitor gaps under 1000 tokens', intent: 'Execute budget-constrained DRR' },
       { prompt: 'Sync current business DNA into viking://user/default/.memories/', intent: 'Long-term memory synchronization' }
     ],

@@ -69,7 +69,7 @@ const stars = (n: number): string => n.toLocaleString('en-US');
 const trueLine = (plan: Plan): string =>
   `${plan.title} is ${stars(plan.stars)} Stars for ${plan.days} ${plan.days === 1 ? 'day' : 'days'}.`;
 const HEADING = "Luminara's own plans:";
-const FOOTER = 'Plans are paid with Telegram Stars, inside Telegram. They do not renew on their own. Send /plan to buy.';
+const FOOTER = 'Plans are paid in Stars, right here in this chat. They do not renew on their own. Send /plan to buy.';
 const PAID_LINE = 'Already paid? Send /paysupport. Do not pay again.';
 /** The block that answers a plan question, and stands in for a price of ours in a model reply. */
 const BUYER_PLANS = plansOfferedToBuyers();
@@ -1466,7 +1466,7 @@ describe('Telegram bot (handleTelegramUpdate)', () => {
     expect(sends).toHaveLength(1);
     expect(sends[0].text).toBe(planBlock());
     expect(sends[0].text.startsWith("Luminara's own plans:\n")).toBe(true);
-    expect(sends[0].text).toContain('Plans are paid with Telegram Stars, inside Telegram. They do not renew on their own. Send /plan to buy.');
+    expect(sends[0].text).toContain('Plans are paid in Stars, right here in this chat. They do not renew on their own. Send /plan to buy.');
     // The last word goes to a buyer whose payment went wrong and who landed here.
     expect(sends[0].text.endsWith('\nAlready paid? Send /paysupport. Do not pay again.')).toBe(true);
     expect(sends[0]).not.toHaveProperty('parse_mode');
