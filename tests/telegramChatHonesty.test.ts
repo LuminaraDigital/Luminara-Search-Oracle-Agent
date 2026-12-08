@@ -1956,3 +1956,36 @@ describe('withoutUnmeasuredClaims: the web Oracle chat', () => {
     expect(oracle('You rank 5 on Perplexity.', ['I have 5 minutes, what should I fix?'])).toBe(NOT_MEASURED_SENTENCE);
   });
 });
+
+describe('Telegram bot sends the Luminara Suite crew prompt (spec 0034)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('the system message that reaches the model is the crew prompt for chat, and names only Luminara Suite', async () => {
+    const { CREW_CONSTITUTION, SURFACE_PROMPTS, findForeignBrands } = await import('../services/prompts/crew');
+    const chat = makeChat();
+    const { systemPrompt, modelCalls, sends } = await chat.chatTurn('How do I get my bakery recommended by AI?', 'Add your opening hours to your home page.');
+    expect(modelCalls).toBe(1);
+    expect(systemPrompt.startsWith(CREW_CONSTITUTION)).toBe(true);
+    expect(systemPrompt).toContain(SURFACE_PROMPTS.chat);
+    expect(systemPrompt).toContain('This chat has no tools');
+    expect(systemPrompt).toContain('Plans are paid in Stars, right here in this chat.');
+    expect(findForeignBrands(systemPrompt)).toEqual([]);
+    expect(sends[0].text).toBe('Add your opening hours to your home page.');
+  });
+
+  it('the fixed plan reply a user sees names only Luminara Suite', async () => {
+    const { findForeignBrands } = await import('../services/prompts/crew');
+    const chat = makeChat();
+    const { modelCalls, sends } = await chat.chatTurn('How much is Starter?', 'unused');
+    expect(modelCalls).toBe(0);
+    expect(sends.length).toBeGreaterThan(0);
+    for (const sent of sends) expect(findForeignBrands(String(sent.text))).toEqual([]);
+  });
+});

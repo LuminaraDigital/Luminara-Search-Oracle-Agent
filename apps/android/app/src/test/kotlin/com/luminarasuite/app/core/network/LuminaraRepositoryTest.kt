@@ -24,6 +24,7 @@ import com.luminarasuite.app.core.model.BootResponse
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerFilesResponse
 import com.luminarasuite.app.core.model.CrawlerFilesSnapshot
+import com.luminarasuite.app.core.model.CrewPrompts
 import com.luminarasuite.app.core.model.CrmApprovalDecisionRequest
 import com.luminarasuite.app.core.model.CrmBridgeStatus
 import com.luminarasuite.app.core.model.CrmPromoteResponse
@@ -356,6 +357,7 @@ class FakeLuminaraApi : LuminaraApi {
             entitlement = HostedEntitlement(tier = "free", name = "Free", status = "none"),
         )
     var groqCalls: Int = 0
+    val groqRequests = mutableListOf<GroqChatRequest>()
 
     override suspend fun getAccountBoot(): BootResponse =
         BootResponse(
@@ -401,7 +403,10 @@ class FakeLuminaraApi : LuminaraApi {
         providerKey: String?,
         acceptFallback: String,
         body: GroqChatRequest,
-    ): ResponseBody = streamBody.toResponseBody("text/event-stream".toMediaType())
+    ): ResponseBody {
+        groqRequests += body
+        return streamBody.toResponseBody("text/event-stream".toMediaType())
+    }
 
     override suspend fun beginAuditRun(body: AuditRunRequest): AuditRunResponse =
         AuditRunResponse(token = "run", domain = body.domain)
@@ -461,6 +466,7 @@ class FakeLuminaraApi : LuminaraApi {
         body: GroqChatRequest,
     ): GroqChatResponse {
         groqCalls += 1
+        groqRequests += body
         return GroqChatResponse(
             choices =
             listOf(
@@ -930,5 +936,71 @@ class LuminaraRepositoryTest {
             assertEquals("fb:other", vault.getSnapshot().accountId)
             assertEquals("", vault.getSnapshot().byokKeys.groqKey)
             assertTrue(repo.studioSourcesFlow.first().isEmpty())
+        }
+
+    private fun systemOf(request: GroqChatRequest): String {
+        val first = request.messages.first()
+        assertEquals("system", first.role)
+        return first.content
+    }
+
+    private fun assertNamesOnlyLuminara(prompt: String) {
+        for (brand in listOf("Groq", "OpenAI", "ChatGPT", "Gemini", "Claude", "Llama", "Anthropic", "Google")) {
+            assertFalse("prompt names $brand", prompt.contains(brand, ignoreCase = true))
+        }
+        assertTrue(prompt.contains("Luminara Suite"))
+    }
+
+    @Test
+    fun modelCalls_sendTheLuminaraCrewPromptForEachTeammate() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val repo =
+                DefaultLuminaraRepository(
+                    api = api,
+                    dao = FakeLuminaraDao(),
+                    vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+                )
+            val constitution = CrewPrompts.CONSTITUTION.trim()
+
+            repo.askOracle("How do I fix llms.txt?").getOrThrow()
+            val oracle = systemOf(api.groqRequests.last())
+            assertTrue(oracle.startsWith(constitution))
+            assertTrue(oracle.contains(CrewPrompts.ROLE_ORACLE.trim()))
+            assertTrue(oracle.contains(CrewPrompts.SURFACE_MOBILE.trim()))
+            assertTrue(oracle.contains("# This task\nAnswer the owner's question"))
+            assertNamesOnlyLuminara(oracle)
+
+            repo.streamOracle("Check citations", emptyList()).toList()
+            assertEquals(oracle, systemOf(api.groqRequests.last()))
+
+            val report = repo.runInstantAudit("example.com").getOrThrow()
+            repo.explainAudit(report).getOrThrow()
+            val auditor = systemOf(api.groqRequests.last())
+            assertTrue(auditor.startsWith(constitution))
+            assertTrue(auditor.contains(CrewPrompts.ROLE_AUDITOR.trim()))
+            assertFalse(auditor.contains(CrewPrompts.ROLE_ORACLE.trim()))
+            assertTrue(auditor.contains("Explain these AI crawler checks"))
+            assertNamesOnlyLuminara(auditor)
+
+            repo.addStudioSource("Plan", "We open at 9am.", "note")
+            repo.askStudio("When do we open?").getOrThrow()
+            val studioAsk = api.groqRequests.last()
+            val studio = systemOf(studioAsk)
+            assertTrue(studio.startsWith(constitution))
+            assertTrue(studio.contains("# Format for this task"))
+            assertTrue(studio.contains("cite them like [1]"))
+            assertFalse(studio.contains(CrewPrompts.SURFACE_MOBILE.trim()))
+            assertTrue(studioAsk.messages.last().content.contains("<sources>\n[1] Plan\nWe open at 9am."))
+            assertNamesOnlyLuminara(studio)
+
+            repo.generateAudioOverview()
+            val briefing = systemOf(api.groqRequests.last())
+            assertTrue(briefing.startsWith(constitution))
+            assertTrue(briefing.contains("# Format for this task"))
+            assertTrue(briefing.contains("two-host briefing"))
+            assertNamesOnlyLuminara(briefing)
+
+            assertEquals(5, api.groqRequests.size)
         }
 }
