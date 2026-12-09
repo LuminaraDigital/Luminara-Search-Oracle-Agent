@@ -126,6 +126,13 @@ describe('checkAsset behaviour', () => {
     expect(result.status).toBe('blocked');
   });
 
+  it('lets server code exempt one segment from one named rule, and no other', () => {
+    const segment = { kind: 'disclosure' as const, text: 'Guaranteed delivery terms apply.', trustedFor: ['superlative' as const] };
+    expect(checkAsset({ kind: 'social_post', segments: [segment], kit }).status).toBe('pass');
+    const other = { ...segment, text: 'Guaranteed delivery, 10x faster, cures acne.' };
+    expect(checkAsset({ kind: 'social_post', segments: [other], kit }).findings.map((f) => f.rule)).toContain('health_claim');
+  });
+
   it('does not drop a segment past the size cap silently', () => {
     const segments = Array.from({ length: 61 }, () => ({ kind: 'puffery' as const, text: 'Fresh bread.' }));
     expect(checkAsset({ kind: 'social_post', segments, kit }).status).toBe('blocked');

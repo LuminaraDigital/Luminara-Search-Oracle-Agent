@@ -30,6 +30,7 @@ import { billingId, identify, json } from './workerUtils';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { flagEnabled } from './preprodFlags';
 import { openProject } from './tenantGate';
+import { savedDna } from './brandKitRoutes';
 import { checkHostedQuota, refundMeteredQuota, type QuotaStatus } from './quotaMiddleware';
 import { BYOK_PAID_CALL_COST_CENTS, HOSTED_PAID_CALL_COST_CENTS, isBudgetHalted, recordCostEvent } from './budgets';
 import { recordCorrection } from './rsiCorrections';
@@ -166,27 +167,12 @@ async function loadKit(env: Env, accountId: string, projectId: string): Promise<
 }
 
 /**
- * Competitors and never-say claims come from stored Business DNA (the active business_dna memory for the
- * domain), never from the request. Missing table or row means none.
+ * Competitors and never-say claims come from the account's saved Business DNA, read the same way as the brand kit
+ * check route (`savedDna`: user_workspace payload, storage.luminara_business_dna), never from the request.
+ * Banned words live in the stored brand kit and reach checkAsset through it.
  */
-export async function loadBrandData(env: Env, accountId: string, domain: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
-  const empty = { competitors: [] as string[], bannedClaims: [] as string[] };
-  const host = domain.trim().toLowerCase().replace(/^www\./, '');
-  if (!host) return empty;
-  try {
-    const row = await env.DB!.prepare(
-      `SELECT structured_data_json FROM business_memories
-       WHERE account_id = ? AND memory_type = 'business_dna' AND status = 'active' AND domain IN (?, ?)
-       ORDER BY updated_at DESC LIMIT 1`,
-    )
-      .bind(accountId, host, `www.${host}`)
-      .first<{ structured_data_json: string }>();
-    if (!row) return empty;
-    const data = parseJson<Record<string, unknown>>(row.structured_data_json, {});
-    return { competitors: cleanList(data.competitors, 50, 100), bannedClaims: cleanList(data.negativeConstraints, 100, 200) };
-  } catch {
-    return empty;
-  }
+export async function loadBrandData(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
+  return savedDna(env, accountId);
 }
 
 // ---------------------------------------------------------------------------
@@ -216,9 +202,15 @@ export function evaluateDraft(input: {
   context: DraftContext;
   now?: number;
 }): DraftEvaluation {
+  // The sender block is built by code from the owner's own details, so its address digits are not an invented
+  // number. Trust is granted here, only while the text still equals what code built, and is never stored.
+  const builtFooter = emailFooterSegments(input.context.email)[0]?.text;
+  const trusted = input.segments.map((s) =>
+    s.part === 'footer' && s.kind === 'disclosure' && builtFooter !== undefined && s.text === builtFooter ? { ...s, trustedFor: ['invented_number'] as const } : s,
+  );
   const result = checkAsset({
     kind: input.kind,
-    segments: input.segments,
+    segments: trusted,
     kit: input.kit,
     bannedClaims: input.context.bannedClaims,
     competitors: input.context.competitors,
@@ -551,7 +543,7 @@ async function createDraft(request: Request, env: Env, user: HostedIdentity, now
   }
 
   const kit = await loadKit(env, accountId, projectId);
-  const brand = await loadBrandData(env, accountId, anchor.domain);
+  const brand = await loadBrandData(env, accountId);
   const context: DraftContext = {
     email: kind === 'email' ? cleanEmail(body.email) : undefined,
     competitors: brand.competitors,
@@ -660,7 +652,7 @@ async function patchDraft(request: Request, env: Env, user: HostedIdentity, id: 
   const stored = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: {} });
   const anchor = await loadAnchor(env, accountId, row.finding_id ?? '', row.decision_id ?? '');
   const kit = await loadKit(env, accountId, row.project_id);
-  const brand = await loadBrandData(env, accountId, anchor?.domain ?? '');
+  const brand = await loadBrandData(env, accountId);
   const context: DraftContext = { email: stored.context?.email, competitors: brand.competitors, bannedClaims: brand.bannedClaims };
   const evaluation = evaluateDraft({ kind, channel, segments, kit, evidence: anchor?.evidence ?? [], context, now });
 

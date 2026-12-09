@@ -19,12 +19,14 @@ Return only a JSON object, with no other text, in this shape:
 {"segments":[{"kind":"fact|puffery|cta|disclosure","part":"<part name>","text":"<one or two sentences>","source_id":"<id from SOURCES, facts only>"}],"hashtags":["word"]}
 
 What each kind means:
-- fact: a statement a reader could check. It must carry a source_id copied exactly from SOURCES, and it may repeat only what that source says. Copy every number, date and name exactly as the source gives it. If no source supports a statement, do not write it as a fact.
+- fact: a statement a reader could check. It must carry a source_id copied exactly from SOURCES, and it may repeat only what that source says. Restate it close to the source's own words and keep to what the source says, with nothing added. Copy every number, date and name exactly as the source gives it. If no source supports a statement, do not write it as a fact.
 - puffery: warm, general voice with nothing to check. No superlatives, no rankings, no "best", "only", "number one", "guaranteed", no comparison with another business.
 - cta: one clear next step for the reader. It carries no source.
 - disclosure: a plain note about a material connection, if the task says one applies. Otherwise leave it out.
 
 Hard rules:
+- Numbers, dates, prices, percentages and years may appear only inside a fact that cites the source holding them, or in a statement copied from an approved claim. Never put a number in puffery or in a call to action.
+- Do not claim awards, certifications, licences, years in business or customer counts unless an approved claim says so.
 - Use only the sources listed. Never invent figures, prices, results, awards, reviews, quotes, customer stories, dates or competitor names.
 - No health, safety, legal or financial promises. No testimonials unless a source holds the exact words.
 - Leave out the words and claims on the owner's avoid lists.

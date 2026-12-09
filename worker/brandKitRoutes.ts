@@ -7,16 +7,18 @@
  *
  * Session auth. A project id goes through openProject, so a client login only reads its own client's kit
  * and cannot save. Approved claims, banned words and the rest are the owner's own rules, so they are
- * stored as given after validation. Evidence ids in a check come from the request until the audit and
- * claim ledger feed them in a later slice.
+ * stored as given after validation. A check never trusts the request for evidence, competitors or the
+ * never-say list: competitors and negativeConstraints are read from the account's saved Business DNA, and
+ * facts can cite approved claims only until the audit and claim ledger feed evidence in a later slice.
  */
 import type { Env } from './env';
 import { json, identify, billingId } from './workerUtils';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { flagEnabled } from './preprodFlags';
 import { openProject } from './tenantGate';
+import { getWorkspace } from './userStore';
 import { EMPTY_BRAND_KIT, parseBrandKit, type BrandKit } from '../services/marketing/brandKit';
-import { SEGMENT_KINDS, checkAsset, type AssetKind, type AssetSegment, type EmailFields, type EvidenceItem } from '../services/marketing/checkAsset';
+import { SEGMENT_KINDS, checkAsset, type AssetKind, type AssetSegment, type EmailFields } from '../services/marketing/checkAsset';
 
 const ASSET_KINDS: readonly AssetKind[] = ['social_post', 'email', 'gbp_post', 'faq_block', 'video_script', 'ad'];
 
@@ -42,9 +44,20 @@ async function loadKit(env: Env, accountId: string, projectId: string): Promise<
   return { kit: EMPTY_BRAND_KIT, updatedAt: row.updated_at };
 }
 
-function textList(value: unknown, max: number, maxChars: number): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).slice(0, max).map((v) => v.trim().slice(0, maxChars));
+/** Competitors and the never-say list from the account's saved Business DNA, never from the request. */
+export async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
+  const empty = { competitors: [], bannedClaims: [] };
+  try {
+    const record = await getWorkspace(env, accountId);
+    const raw = record?.payload.storage?.luminara_business_dna;
+    if (!raw) return empty;
+    const dna = JSON.parse(raw) as { competitors?: unknown; negativeConstraints?: unknown };
+    const list = (v: unknown, max: number) =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, max).map((x) => x.trim().slice(0, 200)) : [];
+    return { competitors: list(dna.competitors, 50), bannedClaims: list(dna.negativeConstraints, 100) };
+  } catch {
+    return empty;
+  }
 }
 
 function readSegments(value: unknown): AssetSegment[] | null {
@@ -59,18 +72,6 @@ function readSegments(value: unknown): AssetSegment[] | null {
       text: typeof row.text === 'string' ? row.text : '',
       ...(typeof row.source_id === 'string' ? { source_id: row.source_id.slice(0, 120) } : {}),
     });
-  }
-  return out;
-}
-
-function readEvidence(value: unknown): EvidenceItem[] {
-  if (!Array.isArray(value)) return [];
-  const out: EvidenceItem[] = [];
-  for (const entry of value.slice(0, 50)) {
-    const row = (entry ?? {}) as Record<string, unknown>;
-    if (typeof row.id === 'string' && row.id.trim() && typeof row.text === 'string') {
-      out.push({ id: row.id.trim().slice(0, 120), text: row.text.slice(0, 8000) });
-    }
   }
   return out;
 }
@@ -135,16 +136,17 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
     const segments = readSegments(body.segments);
     if (!segments) return json({ ok: false, error: `segments must be a list of up to 60 items, each with a kind of ${SEGMENT_KINDS.join(', ')}.` }, 400);
     const { kit } = await loadKit(env, accountId, projectId);
+    const dna = await savedDna(env, accountId);
     const result = checkAsset({
       kind,
       segments,
       kit,
-      bannedClaims: textList(body.bannedClaims, 100, 200),
-      competitors: textList(body.competitors, 50, 100),
-      evidence: readEvidence(body.evidence),
+      bannedClaims: dna.bannedClaims,
+      competitors: dna.competitors,
       email: readEmail(body.email),
     });
-    return json({ ok: true, ...result });
+    // Evidence in the request is ignored on purpose: only approved claims can back a fact here.
+    return json({ ok: true, ...result, evidenceAccepted: false });
   }
 
   return json({ ok: false, error: 'Method not allowed' }, 405);

@@ -96,6 +96,38 @@ describe('brand kit routes', () => {
     expect((await call(env, '/brand-kit/check', 'POST', { kind: 'poster', segments: [] })).status).toBe(400);
   });
 
+  it('ignores evidence, competitors and never-say lists sent in the request, and reads them from saved Business DNA', async () => {
+    const env = makeEnv();
+    principal.accountId = 'a1';
+    await call(env, '/brand-kit', 'PUT', KIT);
+    const forged = await call(env, '/brand-kit/check', 'POST', {
+      kind: 'social_post',
+      segments: [{ kind: 'fact', text: 'We ship to 40 countries.', source_id: 'e1' }],
+      evidence: [{ id: 'e1', text: 'We ship to 40 countries.' }],
+    });
+    expect(forged.body.status).toBe('blocked');
+    expect(forged.body.evidenceAccepted).toBe(false);
+    const payload = JSON.stringify({ storage: { luminara_business_dna: JSON.stringify({ competitors: ['Rivalco'], negativeConstraints: ['carbon neutral'] }) } });
+    (env.DB as any).sqlite.prepare(`INSERT INTO user_workspace (account_id, payload, updated_at) VALUES ('a1', ?, 1)`).run(payload);
+    const saved = await call(env, '/brand-kit/check', 'POST', {
+      kind: 'social_post',
+      segments: [{ kind: 'puffery', text: 'Unlike Rivalco we are carbon neutral.' }],
+      competitors: [],
+      bannedClaims: [],
+    });
+    expect(saved.body.findings.map((f: { rule: string }) => f.rule).sort()).toEqual(['banned_claim', 'competitor_comparison']);
+  });
+
+  it('drops a trustedFor flag sent in a request', async () => {
+    const env = makeEnv();
+    principal.accountId = 'a1';
+    const res = await call(env, '/brand-kit/check', 'POST', {
+      kind: 'social_post',
+      segments: [{ kind: 'puffery', text: 'The best.', trustedFor: ['superlative'] }],
+    });
+    expect(res.body.status).toBe('blocked');
+  });
+
   it('puts the kit in the privacy export and removes it on erase, for that account only', async () => {
     const env = makeEnv();
     for (const account of ['a1', 'a2']) {

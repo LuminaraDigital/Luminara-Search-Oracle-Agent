@@ -65,7 +65,7 @@ function makeEnv(extra: Record<string, unknown> = {}, paid: string[] = []): Env 
 const GOOD_MODEL = {
   segments: [
     { kind: 'puffery', part: 'hook', text: 'Help the AI tools find your site.' },
-    { kind: 'fact', part: 'body', text: 'We checked example.com on 3 December 2026 and found no llms.txt file.', source_id: 'finding:f1:e1' },
+    { kind: 'fact', part: 'body', text: 'Checked example.com on 3 December 2026.', source_id: 'finding:f1:e1' },
     { kind: 'cta', part: 'cta', text: 'Ask us to add one this week.' },
   ],
   hashtags: ['#AISearch'],
@@ -137,7 +137,7 @@ describe('MK-2 generation, storage and the mocked provider', () => {
     const d = res.body.draft;
     expect(d.checkStatus).toBe('pass');
     expect(d.bodyMd).toBe(
-      'Help the AI tools find your site.\n\nWe checked example.com on 3 December 2026 and found no llms.txt file.\n\nAsk us to add one this week.\n\n#AISearch',
+      'Help the AI tools find your site.\n\nChecked example.com on 3 December 2026.\n\nAsk us to add one this week.\n\n#AISearch',
     );
     expect(d.provenance).toMatchObject({ tokensIn: 900, tokensOut: 300, byok: false });
     expect(rows(env, `SELECT kind, status, finding_id FROM prepared_assets WHERE id = '${d.id}'`)).toEqual([
@@ -483,13 +483,12 @@ describe('MK-2 review fixes', () => {
     expect(res.body.draft.checkStatus).toBe('blocked');
   });
 
-  it('reads never-say claims and competitors from stored Business DNA, ignoring the request', async () => {
+  it('reads never-say claims and competitors from saved Business DNA (the same source as the brand kit check), ignoring the request', async () => {
     principal.accountId = 'a1';
     const env = makeEnv({ DRAFT_DAILY_LIMIT: '5' });
-    (env.DB as any).sqlite.exec(
-      `INSERT INTO business_memories (id, account_id, domain, memory_type, title, content, structured_data_json, status, created_at, updated_at, last_verified_at)
-       VALUES ('m1', 'a1', 'example.com', 'business_dna', 'DNA', 'x', '{"negativeConstraints":["free setup"],"competitors":["Acme"]}', 'active', 1, 1, 1)`,
-    );
+    (env.DB as any).sqlite.prepare(
+      `INSERT INTO user_workspace (account_id, payload, updated_at) VALUES ('a1', ?, 1)`,
+    ).run(JSON.stringify({ storage: { luminara_business_dna: JSON.stringify({ negativeConstraints: ['free setup'], competitors: ['Acme'] }) } }));
     const offer = { segments: [{ kind: 'puffery', part: 'hook', text: 'We offer free setup.' }] };
     const blocked = await post(env, fetcher(offer), { bannedClaims: [], competitors: [] });
     expect(blocked.body.draft.blocks.map((b: { rule: string }) => b.rule)).toContain('banned_claim');
@@ -573,5 +572,19 @@ describe('MK-2 review fixes', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.corrections).toBe(1);
     expect(rows(env, `SELECT bad_excerpt, good_excerpt FROM rsi_eval_cases`)).toEqual([{ bad_excerpt: 'Ask us to add one this week.', good_excerpt: 'Ask us to add one today.' }]);
+  });
+
+  it('exempts only the code-built email footer from the number rule, and blocks a number in puffery', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv();
+    const email = { segments: [{ kind: 'puffery', part: 'subject', text: 'A quick fix' }, { kind: 'puffery', part: 'hook', text: 'Hello there.' }, { kind: 'cta', part: 'cta', text: 'Reply to book.' }] };
+    const made = await post(env, fetcher(email), { kind: 'email', email: { senderName: 'Example Co', postalAddress: '1 High St, Sydney', unsubscribeUrl: 'https://example.com/u' } });
+    expect(made.body.draft.checkStatus).toBe('pass');
+    const texts = made.body.draft.segments.map((x: DraftSegment) => x.text);
+    texts[texts.length - 1] += ' Trusted by 5000 customers.';
+    const edited = await call(env, `/marketing/drafts/${made.body.draft.id}`, 'PATCH', { texts });
+    expect(edited.body.draft.checkStatus).toBe('blocked');
+    const num = await post(makeEnv(), fetcher({ segments: [{ kind: 'puffery', part: 'hook', text: 'Over 200 happy clients.' }] }));
+    expect(num.body.draft.blocks.map((b: { rule: string }) => b.rule)).toContain('invented_number');
   });
 });
