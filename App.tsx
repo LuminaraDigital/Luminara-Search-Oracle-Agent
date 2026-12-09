@@ -12,7 +12,7 @@ import { resolveTelegramStart } from './services/telegram/startParam';
 import { parseReferralStartParam } from './services/referrals/rules';
 import { holdPendingReferral } from './services/referrals/pendingReferral';
 import { claimStoredReferral } from './services/referrals/referralClient';
-import { resolveHostedScoutRail } from './services/audit/hostedScoutRail';
+import { isGuestAuditLoginDetail, resolveHostedScoutRail } from './services/audit/hostedScoutRail';
 import { resolveContinuumIdeaId, continuumEventForViewChange } from './services/ideaScout/continuum';
 import { ChatComposer, ChatTranscript } from './components/chat/DeferredChat';
 import Waveform from './components/Waveform';
@@ -243,6 +243,11 @@ const App: React.FC = () => {
     }
   });
   const [loginWallMode, setLoginWallMode] = useState<'signin' | 'signup' | null>(null);
+  const [guestAuditWall, setGuestAuditWall] = useState(false);
+  const openLoginWallMode = (mode: 'signin' | 'signup' | null, guestAudit = false) => {
+    setGuestAuditWall(mode !== null && guestAudit);
+    setLoginWallMode(mode);
+  };
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -446,10 +451,10 @@ const App: React.FC = () => {
     const target = agentConnectTarget(window.location.search);
     if (!target || appAuth.loading) return;
     if (appAuth.authenticated) void resumeAgentConnect(target);
-    else setLoginWallMode('signin');
+    else openLoginWallMode('signin');
   }, [appAuth.loading, appAuth.authenticated]);
 
-  const mcpApprovalDialog = useMcpApproval(appAuth, () => setLoginWallMode('signin'));
+  const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
   setAccountSignedIn(appAuth.loading ? null : appAuth.authenticated);
@@ -465,6 +470,7 @@ const App: React.FC = () => {
   // Dismiss login wall modal immediately when authenticated.
   useEffect(() => {
     if (!appAuth.authenticated || appAuth.loading || !loginWallMode) return;
+    setGuestAuditWall(false);
     setLoginWallMode(null);
     if (readPendingCardCheckout() || cardCheckoutInFlight()) {
       void resumePendingCardCheckout().then((result) => {
@@ -505,11 +511,13 @@ const App: React.FC = () => {
   useEffect(() => {
     const openSettings = () => setIsKeyModalOpen(true);
     const openLogin = (event: Event) => {
-      setLoginWallMode(applyLoginDetail(event instanceof CustomEvent ? event.detail : undefined));
+      const detail = event instanceof CustomEvent ? event.detail : undefined;
+      openLoginWallMode(applyLoginDetail(detail), isGuestAuditLoginDetail(detail));
     };
     const checkHash = () => {
       const h = window.location.hash.toUpperCase();
       if (h.includes('SETTINGS') || h.includes('KEYS')) openSettings();
+      if (h === '#SIGNIN') openLoginWallMode('signin');
     };
     const onSignOut = () => {
       setIsKeyModalOpen(false);
@@ -551,7 +559,7 @@ const App: React.FC = () => {
       // A plain Sign in from a marketing page must not replay an older Probe domain.
       setAuditHandoff(null);
     }
-    setLoginWallMode(mode);
+    openLoginWallMode(mode);
   };
 
   const loginWallModal = loginWallMode ? (
@@ -559,10 +567,11 @@ const App: React.FC = () => {
       auth={appAuth}
       initialMode={loginWallMode}
       forCardCheckout={readPendingCardCheckout() !== null}
+      forGuestAudit={guestAuditWall}
       isModal
       onClose={() => {
         clearPendingCardCheckout();
-        setLoginWallMode(null);
+        openLoginWallMode(null);
       }}
     />
   ) : null;
