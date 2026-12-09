@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BRAND_ARCHETYPES, MAX_EMOTIONAL_HOOKS, type ApprovedClaim, type BrandKit } from '../../services/marketing/brandKit';
+import { BrandInterview } from './BrandInterview';
 import { fetchBrandKit, saveBrandKit } from '../../services/marketing/brandKitClient';
 
 const FIELD = 'w-full bg-black/60 border border-white/20 rounded-xl p-3 text-xs text-white';
@@ -56,6 +57,8 @@ export const BrandKitPanel: React.FC<{ neverSay: string[] }> = ({ neverSay }) =>
           Rules your marketing copy is checked against. A fact only passes when it points at a claim you approved or at evidence you can show.
         </p>
       </div>
+
+      <BrandInterview onSaved={setKit} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>

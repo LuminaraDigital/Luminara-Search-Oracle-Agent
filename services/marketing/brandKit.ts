@@ -22,6 +22,24 @@ export const BRAND_ARCHETYPES = [
 export type BrandArchetype = (typeof BRAND_ARCHETYPES)[number];
 
 export const MAX_EMOTIONAL_HOOKS = 2;
+export const MAX_ESSENCE_VALUES = 5;
+export const TONE_MIN = 1;
+export const TONE_MAX = 5;
+
+/**
+ * The owner's answers from the guided brand essence interview (MK-1b). Voice guidance only: nothing here
+ * is an approved claim, and checkAsset never reads it, so it cannot back a fact.
+ */
+export interface BrandEssence {
+  mission: string;
+  vision: string;
+  values: string[];
+  purpose: string;
+  /** 1 is formal, 5 is playful. Null until answered. */
+  tone: number | null;
+}
+
+export const EMPTY_ESSENCE: BrandEssence = { mission: '', vision: '', values: [], purpose: '', tone: null };
 
 const LIMITS = {
   voiceRules: 20,
@@ -51,6 +69,8 @@ export interface BrandKit {
   jurisdictions: string[];
   archetype: BrandArchetype | null;
   emotionalHooks: string[];
+  /** Set by the brand essence interview. Absent until the owner saves it. */
+  essence?: BrandEssence;
 }
 
 export const EMPTY_BRAND_KIT: BrandKit = {
@@ -96,6 +116,37 @@ function stringList(
 function validSource(source: string): boolean {
   if (/^https:\/\/\S+$/i.test(source)) return true;
   return /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,120}$/.test(source);
+}
+
+const ESSENCE_TEXT_CHARS = 400;
+
+/** Turns untrusted JSON into a BrandEssence, or says what is wrong in plain words. */
+export function parseBrandEssence(input: unknown): { ok: true; essence: BrandEssence } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Send the answers as an object.' };
+  const raw = input as Record<string, unknown>;
+  const text = (value: unknown, label: string): { ok: true; text: string } | { ok: false; error: string } => {
+    if (value === undefined || value === null) return { ok: true, text: '' };
+    if (typeof value !== 'string') return { ok: false, error: `${label} must be text.` };
+    const trimmed = value.trim();
+    if (trimmed.length > ESSENCE_TEXT_CHARS) return { ok: false, error: `${label} must be ${ESSENCE_TEXT_CHARS} characters or fewer.` };
+    return { ok: true, text: trimmed };
+  };
+  const mission = text(raw.mission, 'Mission');
+  if (!mission.ok) return mission;
+  const vision = text(raw.vision, 'Vision');
+  if (!vision.ok) return vision;
+  const purpose = text(raw.purpose, 'Purpose');
+  if (!purpose.ok) return purpose;
+  const values = stringList(raw.values, MAX_ESSENCE_VALUES, 'Values', 80);
+  if (!values.ok) return { ok: false, error: `Pick up to ${MAX_ESSENCE_VALUES} values, 80 characters each.` };
+  let tone: number | null = null;
+  if (raw.tone !== undefined && raw.tone !== null) {
+    if (typeof raw.tone !== 'number' || !Number.isInteger(raw.tone) || raw.tone < TONE_MIN || raw.tone > TONE_MAX) {
+      return { ok: false, error: `Tone is a whole number from ${TONE_MIN} (formal) to ${TONE_MAX} (playful).` };
+    }
+    tone = raw.tone;
+  }
+  return { ok: true, essence: { mission: mission.text, vision: vision.text, values: values.items, purpose: purpose.text, tone } };
 }
 
 /** Turns untrusted JSON into a BrandKit, or says what is wrong in plain words. */
@@ -151,6 +202,13 @@ export function parseBrandKit(input: unknown): { ok: true; kit: BrandKit } | { o
     approvedClaims.push({ id, text, source, ...(expiresAt ? { expiresAt } : {}) });
   }
 
+  let essence: BrandEssence | undefined;
+  if (raw.essence !== undefined && raw.essence !== null) {
+    const parsed = parseBrandEssence(raw.essence);
+    if (!parsed.ok) return parsed;
+    essence = parsed.essence;
+  }
+
   return {
     ok: true,
     kit: {
@@ -161,6 +219,7 @@ export function parseBrandKit(input: unknown): { ok: true; kit: BrandKit } | { o
       jurisdictions: jurisdictions.items,
       archetype,
       emotionalHooks: hooks.items,
+      ...(essence ? { essence } : {}),
     },
   };
 }

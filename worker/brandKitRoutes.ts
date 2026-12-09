@@ -4,6 +4,9 @@
  *   GET  /brand-kit?projectId=   the kit for the account, or for one project (empty kit when none saved)
  *   PUT  /brand-kit              save the kit; body is the kit plus an optional projectId
  *   POST /brand-kit/check        run checkAsset against the saved kit
+ *   GET,PUT /brand-kit/interview  MK-1b essence answers (mission, vision, values, purpose, tone, archetype, hooks);
+ *                                 404 unless MK_BRAND_INTERVIEW_ENABLED is "true". GET adds a prefill from saved Business DNA.
+ *                                 The answers are voice guidance only: checkAsset never reads them.
  *
  * Session auth. A project id goes through openProject, so a client login only reads its own client's kit
  * and cannot save. Approved claims, banned words and the rest are the owner's own rules, so they are
@@ -17,7 +20,7 @@ import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { flagEnabled } from './preprodFlags';
 import { openProject } from './tenantGate';
 import { getWorkspace } from './userStore';
-import { EMPTY_BRAND_KIT, parseBrandKit, type BrandKit } from '../services/marketing/brandKit';
+import { EMPTY_BRAND_KIT, EMPTY_ESSENCE, parseBrandEssence, parseBrandKit, type BrandKit } from '../services/marketing/brandKit';
 import { SEGMENT_KINDS, checkAsset, type AssetKind, type AssetSegment, type EmailFields } from '../services/marketing/checkAsset';
 
 const ASSET_KINDS: readonly AssetKind[] = ['social_post', 'email', 'gbp_post', 'faq_block', 'video_script', 'ad'];
@@ -26,8 +29,12 @@ export function isBrandKitEnabled(env: Pick<Env, 'MK_ASSET_CHECK_ENABLED'>): boo
   return flagEnabled(env.MK_ASSET_CHECK_ENABLED);
 }
 
+export function isBrandInterviewEnabled(env: Pick<Env, 'MK_BRAND_INTERVIEW_ENABLED'>): boolean {
+  return flagEnabled(env.MK_BRAND_INTERVIEW_ENABLED);
+}
+
 export function isBrandKitPath(path: string): boolean {
-  return path === '/brand-kit' || path === '/brand-kit/check';
+  return path === '/brand-kit' || path === '/brand-kit/check' || path === '/brand-kit/interview';
 }
 
 async function loadKit(env: Env, accountId: string, projectId: string): Promise<{ kit: BrandKit; updatedAt: number | null }> {
@@ -44,17 +51,29 @@ async function loadKit(env: Env, accountId: string, projectId: string): Promise<
   return { kit: EMPTY_BRAND_KIT, updatedAt: row.updated_at };
 }
 
+async function saveKit(env: Env, accountId: string, projectId: string, userId: string, kit: BrandKit): Promise<number> {
+  const now = Date.now();
+  await env.DB!.prepare(
+    `INSERT INTO brand_kits (account_id, project_id, kit_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(account_id, project_id) DO UPDATE SET kit_json = excluded.kit_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+  )
+    .bind(accountId, projectId, JSON.stringify(kit), userId, now)
+    .run();
+  return now;
+}
+
 /** Competitors and the never-say list from the account's saved Business DNA, never from the request. */
-async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
-  const empty = { competitors: [], bannedClaims: [] };
+async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[]; mission: string }> {
+  const empty = { competitors: [], bannedClaims: [], mission: '' };
   try {
     const record = await getWorkspace(env, accountId);
     const raw = record?.payload.storage?.luminara_business_dna;
     if (!raw) return empty;
-    const dna = JSON.parse(raw) as { competitors?: unknown; negativeConstraints?: unknown };
+    const dna = JSON.parse(raw) as { competitors?: unknown; negativeConstraints?: unknown; mission?: unknown };
     const list = (v: unknown, max: number) =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, max).map((x) => x.trim().slice(0, 200)) : [];
-    return { competitors: list(dna.competitors, 50), bannedClaims: list(dna.negativeConstraints, 100) };
+    return { competitors: list(dna.competitors, 50), bannedClaims: list(dna.negativeConstraints, 100),
+      mission: typeof dna.mission === 'string' ? dna.mission.trim().slice(0, 400) : '' };
   } catch {
     return empty;
   }
@@ -86,6 +105,7 @@ function readEmail(value: unknown): EmailFields | undefined {
 export async function handleBrandKitRoute(request: Request, env: Env, path: string): Promise<Response | null> {
   if (!isBrandKitPath(path)) return null;
   if (!isBrandKitEnabled(env)) return json({ ok: false, error: 'Not found' }, 404);
+  if (path === '/brand-kit/interview' && !isBrandInterviewEnabled(env)) return json({ ok: false, error: 'Not found' }, 404);
   const who = await identify(request, env);
   if (who.error || !who.user) return json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401);
   if (!env.DB) return json({ ok: false, error: 'Database unavailable' }, 503);
@@ -103,6 +123,8 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
     body = read.value as Record<string, unknown>;
   }
 
+  if (path === '/brand-kit/interview' && request.method === 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
+
   const projectId = String((write ? body.projectId : new URL(request.url).searchParams.get('projectId')) ?? '').trim();
   let accountId = billingId(user);
   if (projectId) {
@@ -116,17 +138,35 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
     return json({ ok: true, kit, updatedAt });
   }
 
-  if (path === '/brand-kit' && request.method === 'PUT') {
-    const { projectId: _ignored, ...rest } = body;
-    const parsed = parseBrandKit(rest);
+  if (path === '/brand-kit/interview' && request.method === 'GET') {
+    const { kit, updatedAt } = await loadKit(env, accountId, projectId);
+    const dna = await savedDna(env, accountId);
+    // Only answers the site already holds are offered, and only as a suggestion the owner confirms.
+    return json({ ok: true, essence: kit.essence ?? EMPTY_ESSENCE, archetype: kit.archetype, emotionalHooks: kit.emotionalHooks, prefill: dna.mission ? { mission: dna.mission } : {}, updatedAt });
+  }
+
+  if (path === '/brand-kit/interview' && request.method === 'PUT') {
+    const essence = parseBrandEssence(body);
+    if (!essence.ok) return json({ ok: false, error: essence.error }, 400);
+    const { kit: current } = await loadKit(env, accountId, projectId);
+    const parsed = parseBrandKit({
+      ...current,
+      essence: essence.essence,
+      ...('archetype' in body ? { archetype: body.archetype } : {}),
+      ...('emotionalHooks' in body ? { emotionalHooks: body.emotionalHooks } : {}),
+    });
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
-    const now = Date.now();
-    await env.DB.prepare(
-      `INSERT INTO brand_kits (account_id, project_id, kit_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(account_id, project_id) DO UPDATE SET kit_json = excluded.kit_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    )
-      .bind(accountId, projectId, JSON.stringify(parsed.kit), user.id, now)
-      .run();
+    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit);
+    return json({ ok: true, kit: parsed.kit, updatedAt: now });
+  }
+
+  if (path === '/brand-kit' && request.method === 'PUT') {
+    const { projectId: _ignored, essence: _essence, ...rest } = body;
+    // The interview owns the essence: a plain kit save keeps what is stored.
+    const { kit: current } = await loadKit(env, accountId, projectId);
+    const parsed = parseBrandKit({ ...rest, ...(current.essence ? { essence: current.essence } : {}) });
+    if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
+    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit);
     return json({ ok: true, kit: parsed.kit, updatedAt: now });
   }
 
