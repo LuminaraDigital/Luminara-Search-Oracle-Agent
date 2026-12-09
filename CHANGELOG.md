@@ -5,6 +5,14 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit app shell, first slice (Track TM1)
+
+- A new signed-in web shell with three places (Home, Teammates, Inbox) and a Work panel that
+  shows the Instant Audit's own steps as they happen. An audit ends in a receipt that becomes a
+  public report link anyone can open. Behind `ORBIT_SHELL`: on in staging for web accounts
+  created from 2026-12-10 (`?orbit=1` to try it), off in production. The audit engine is
+  unchanged; the classic app is unchanged for everyone else. Verify: `docs/verify/orbit.md`.
+
 ### Luminara Suite crew prompts (spec 0034)
 
 - Every model-facing prompt (web and desktop Oracle, Telegram bot, connector, Android) is built

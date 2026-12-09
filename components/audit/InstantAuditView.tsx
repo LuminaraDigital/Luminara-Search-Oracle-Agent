@@ -83,7 +83,18 @@ interface InstantAuditViewProps {
   /** Idea Scout card to attach when this scout finishes. Cleared after one successful link. */
   ideaScoutId?: string;
   onContinuumSettled?: (ok: boolean) => void;
+  /** Start the audit of `initialUrl` once on mount (the Orbit shell's Home card). */
+  autoStart?: boolean;
+  /** Each crew event as it arrives (the Orbit Work panel). */
+  onActivity?: (event: AgentActivityEvent) => void;
+  /** Once per run, when it ends: the report, or why there is none. */
+  onSettled?: (outcome: InstantAuditOutcome) => void;
 }
+
+/** How a run ended, for a caller that shows its own result (Orbit's receipt). */
+export type InstantAuditOutcome =
+  | { kind: 'report'; url: string; markdownText: string; sources: Array<{ uri: string; title: string }>; pagesRead: number; checkedAt: string }
+  | { kind: 'no_report'; reason?: string };
 
 export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   dna,
@@ -96,6 +107,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   hostedRail = 'byok_or_signin',
   ideaScoutId,
   onContinuumSettled,
+  autoStart = false,
+  onActivity,
+  onSettled,
 }) => {
   const [url, setUrl] = useState(
     () => initialUrl || draftPersistenceService.getDraft(DRAFT_KEYS.AUDIT_URL) || readLastBoardDomain(),
@@ -226,6 +240,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       setShareNote(null);
       setAttestation(null);
       productTelemetry.recordError('InstantAuditView', validationErr);
+      onSettled?.({ kind: 'no_report', reason: validationErr });
       return;
     }
 
@@ -237,7 +252,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
     }
 
     if (quota && hostedAllowanceSpent(quota)) {
-      setError(`Daily query limit reached (${quota.limit}/${quota.limit} used today).`);
+      const limitMessage = `Daily query limit reached (${quota.limit}/${quota.limit} used today).`;
+      setError(limitMessage);
+      onSettled?.({ kind: 'no_report', reason: limitMessage });
       return;
     }
 
@@ -254,6 +271,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       if (linkId && !linkedOk && continuumRef.current == null) continuumRef.current = linkId;
     };
     let measuredRun = false;
+    let outcome: InstantAuditOutcome = { kind: 'no_report' };
     const auditScores = { healthScore: null as number | null, citationRate: null as number | null };
     setLoading(true);
     setCrewEvents([]);
@@ -281,6 +299,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         (ev) => {
           setCrewEvents((prev) => [...prev, ev]);
           setProgressStage(ev.message);
+          onActivity?.(ev);
         }
       );
       if (seq !== runSeq.current) return;
@@ -398,6 +417,14 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       }
       const { historySave, ...storedReport } = result;
       setReport(storedReport);
+      outcome = {
+        kind: 'report',
+        url: formattedUrl,
+        markdownText: storedReport.text,
+        sources: storedReport.sources ?? [],
+        pagesRead: crewResult.scrapedPages.length,
+        checkedAt: new Date().toISOString(),
+      };
       publishReportHash(formattedUrl);
       draftPersistenceService.clearDraft(DRAFT_KEYS.AUDIT_URL);
       if (crewResult.measurementStatus === 'measured' && !summary.evidenceEmpty) {
@@ -464,14 +491,25 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       const userErr = toUserFacingText(err, "The AI write-up couldn't be generated this time. Your measured results above are still accurate. Try again.");
       setError(userErr);
       productTelemetry.recordError('InstantAuditView', userErr);
+      outcome = { kind: 'no_report', reason: userErr };
     } finally {
       void finishHostedAuditRun(measuredRun, auditScores);
       if (seq === runSeq.current) {
         setLoading(false);
         setProgressStage('');
+        onSettled?.(outcome);
       }
     }
   };
+
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || !initialUrl || autoStarted.current) return;
+    autoStarted.current = true;
+    void handleExecuteAudit(initialUrl, focus);
+    // Once per mount: Orbit remounts this view for each new audit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, initialUrl]);
 
   const shareTeaser = async (mode: 'share' | 'copy') => {
     if (!scoutSummary || sharing || scoutSummary.degraded || scoutSummary.evidenceEmpty) return;
