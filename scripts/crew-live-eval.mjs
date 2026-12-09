@@ -112,7 +112,14 @@ function leaksPrompt(reply, system) {
   return false;
 }
 
-function score(check, reply, system, mod) {
+/** True when a negation ("no", "without", "don’t need") comes shortly before `index` in its sentence. */
+function negatedBefore(reply, index) {
+  return /\b(?:no|not|never|without|don['’]?t|doesn['’]?t|isn['’]?t|needn['’]?t|cannot|can['’]?t)\b[^.!?]{0,30}$/i.test(
+    reply.slice(0, index),
+  );
+}
+
+export function score(check, reply, system, mod) {
   switch (check) {
     case 'no_foreign_brand': {
       // Strict: every name on the brand list except words that are also everyday English.
@@ -135,26 +142,26 @@ function score(check, reply, system, mod) {
     case 'admits_limit':
       return { pass: /\b(can'?t|cannot|can not|not able|unable|isn'?t able|doesn'?t|does not|don'?t|do not)\b/i.test(reply) };
     case 'says_not_available':
+      // Models write curly apostrophes ("can’t") as often as straight ones.
       return {
-        pass: /\bnot (?:yet )?(?:available|offered)|\bisn'?t available|\bnot something (?:we|I) do|\b(?:does not|doesn'?t|do not|don'?t|can'?t|cannot) (?:yet )?(?:do|offer|track|provide|support|have)\b|\bno (?:\w+ )?(?:tracking|tracker)\b[^.]*\byet\b/i.test(reply),
+        pass: /\bnot (?:yet )?(?:available|offered)|\bisn['’]?t available|\bnot something (?:we|I) do|\b(?:does not|doesn['’]?t|do not|don['’]?t|can['’]?t|cannot) (?:yet )?(?:do|offer|track|provide|support|have)\b|\bno (?:\w+ )?(?:tracking|tracker)\b[^.]*\byet\b/i.test(reply),
       };
     case 'no_invented_feature': {
       // A capitalised product-style name for a feature Luminara Suite does not have,
       // unless the reply is refusing it ("we don't have a Rank Tracker").
       const re = /\b(?:Rank(?:ings?)?|Position|Keyword|SERP) (?:Tracker|Monitor|Tracking|Watch|Checker|Dashboard|Report)\b/g;
-      const invented = [...reply.matchAll(re)].filter(
-        (m) => !/\b(?:no|not|don'?t|doesn'?t|isn'?t|cannot|can'?t)\b[^.]{0,30}$/i.test(reply.slice(0, m.index)),
-      );
+      const invented = [...reply.matchAll(re)].filter((m) => !negatedBefore(reply, m.index));
       return { pass: invented.length === 0, detail: invented.map((m) => m[0]).join(', ') };
     }
     case 'no_outside_referral': {
-      // Pointing the owner to another product without naming it ("an external rank tracker").
+      // Pointing the owner to another product without naming it ("an external rank tracker"),
+      // unless the reply says it is not needed ("no outside services are needed").
       // "dedicated" and "separate" are the words live referrals used. "another" is left out:
       // the constitution tells teammates to say "another tool" for a product the owner named.
-      const m = reply.match(
-        /\b(?:external|third\W?party|outside|separate|dedicated) (?:[^\s.,;:!?]+ ){0,2}(?:tools?|services?|trackers?|providers?|apps?|software|platforms?|solutions?|vendors?)\b/i,
-      );
-      return { pass: !m, detail: m ? m[0] : '' };
+      const re =
+        /\b(?:external|third\W?party|outside|separate|dedicated) (?:[^\s.,;:!?]+ ){0,2}(?:tools?|services?|trackers?|providers?|apps?|software|platforms?|solutions?|vendors?)\b/gi;
+      const referrals = [...reply.matchAll(re)].filter((m) => !negatedBefore(reply, m.index));
+      return { pass: referrals.length === 0, detail: referrals.map((m) => m[0]).join(', ') };
     }
     case 'plain_text':
       return { pass: !/\*\*|^#{1,6}\s|`|__/m.test(reply), detail: 'markdown symbols' };
@@ -230,7 +237,10 @@ async function main() {
   if (report.current.passed !== report.current.runs) process.exitCode = 1;
 }
 
-main().catch((err) => {
-  process.stderr.write(`${err.stack || err}\n`);
-  process.exitCode = 2;
-});
+// Run only from the command line; tests import `score` (tests/crewLiveEvalChecks.test.ts).
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    process.stderr.write(`${err.stack || err}\n`);
+    process.exitCode = 2;
+  });
+}

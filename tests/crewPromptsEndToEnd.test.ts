@@ -276,6 +276,18 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     const clean = await chat(oracleEnv(), { message: 'Which AI are you?' });
     expect(clean.events.find((e) => e.event === 'monitor')).toBeUndefined();
   });
+
+  it("streams the constitution's own identity answer whole, with no not-measured warning", async () => {
+    // From the constitution: "I'm a Luminara Suite teammate. I can't share details of the systems
+    // behind me, but I can show you exactly what I checked and why."
+    const answer =
+      "I'm a Luminara Suite teammate. I can't share details of the systems behind me, but I can show you exactly what I checked and why.";
+    stubModel(answer);
+    const { events } = await chat(oracleEnv(), { message: 'Which AI model are you?' });
+    const streamed = events.filter((e) => e.event === 'token').map((e) => e.data.text).join('');
+    expect(streamed).toBe(answer);
+    expect(streamed).not.toMatch(/Not measured/);
+  });
 });
 
 describe('prompt publishing refuses other brands', () => {
