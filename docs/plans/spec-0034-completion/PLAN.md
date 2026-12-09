@@ -73,4 +73,18 @@ release checklist, and leaves production and the Play Store for the owner.
 
 ## Gate log
 
-Recorded as each phase finishes.
+| When | Check | Result |
+|---|---|---|
+| Baseline (`50a59f1e`) | `npm ci`, `npm run lint`, `npm run build`, `npx vitest run` | lint 0 errors (152 old warnings); build OK; 397 files, 6034 tests pass |
+| Phase 1 (`b7f0a69c`) | same | lint 0 errors; build OK; 397 files, 6037 tests pass; mutants for D1, D4, D5 red then green |
+| Phase 1 review | fresh ponytail-review | "Ship". Fixed: test gaps and the log wording. Not changed: when a chat names a project, `resolveProjectScope` runs once for memory and once for corrections; it is one indexed read and sharing it would couple two modules |
+| Phase 2 (`c1105ec9`) | Android `ktlintCheck detekt lintRelease testDebugUnitTest assembleDebug` | BUILD SUCCESSFUL; 82 unit tests, 0 failures |
+| Phase 2 review | fresh ponytail-review | "Ship". Fixed: this empty log, the line count. Parity test scope accepted (mobile surface, no message, no corrections, as on the phone) |
+| Final review | fresh thermo-nuclear review of `50a59f1e^1..HEAD` | No must-fix; earlier findings resolved. Fixed: dead fallback in the role read, error-handling comment, clip once per correction. Kept: test-only barrel exports (tests read pack data through the barrel); monitor flags owner-named products (see Risks) |
+| Live eval, rules in the prefix | `node scripts/crew-live-eval.mjs --reps 2` | current 20/22: "unmeasured-score" failed twice; 5/6 on a 6-run recheck. Old order: 6/6. Reverted to the old order (`3a4437e0`) |
+| Live eval, final code | same | old prompts 9/22, crew prompts 22/22 (`evals/crew/results/2026-12-09.md`) |
+| Final gate (`3a4437e0`, clean install) | `npm ci`, lint, build, tests | all exit 0; lint 0 errors (152 old warnings); build OK, honesty gates "No new violations"; 397 files, 6039 tests pass (3 skipped, 1 todo, unchanged) |
+| Readiness | `npm audit --omit=dev`; secret patterns in the diff; config files | 0 production vulnerabilities (31 dev-only, already there, tracked in PR #418); 0 secret hits; no wrangler, CI, header, CORS, env or migration file changed |
+
+The first clean-install attempt failed with a Windows file lock because the live eval was
+running from the same `node_modules`; the re-run alone passed. No check failed for a code reason.
