@@ -58,9 +58,11 @@ import {
   resumePendingCardCheckout,
 } from './components/paywall/pendingCardCheckout';
 import { labsVisible } from './services/ui/labsAccess';
+import { useOrbitShell } from './services/orbit/useOrbitShell';
 
 // Lazy-loaded secondary pages & views to keep the landing page and app shell ultra-lean.
 // lazyWithReload recovers from post-deploy hashed chunk misses with one full page reload.
+const OrbitShell = lazyWithReload(() => import('./components/orbit/OrbitShell').then(m => ({ default: m.OrbitShell })));
 const LegalPage = lazyWithReload(() => import('./components/LegalPage').then(m => ({ default: m.LegalPage })));
 const DeleteAccountPage = lazyWithReload(() => import('./components/DeleteAccountPage').then(m => ({ default: m.DeleteAccountPage })));
 const HelpPage = lazyWithReload(() => import('./components/help/HelpPage').then(m => ({ default: m.HelpPage })));
@@ -455,6 +457,7 @@ const App: React.FC = () => {
   }, [appAuth.loading, appAuth.authenticated]);
 
   const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
+  const orbit = useOrbitShell(appAuth, inTelegram);
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
   setAccountSignedIn(appAuth.loading ? null : appAuth.authenticated);
@@ -1291,12 +1294,57 @@ const App: React.FC = () => {
     );
   }
 
+  // Orbit app shell (Track TM1): web accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
+  if (orbit.pending) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <ViewLoader label="workspace" />
+      </>
+    );
+  }
+  if (orbit.active) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <Suspense fallback={<ViewLoader label="Loading Orbit" />}>
+        <OrbitShell
+          dna={dna}
+          accountLabel={appAuth.label}
+          onOpenClassic={(target) => {
+            orbit.openClassic();
+            setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
+          }}
+          onLeaveOrbit={() => {
+            orbit.leave();
+            setView(AppView.DASHBOARD);
+          }}
+          onSignOut={() => void logoutToLanding()}
+        />
+      </Suspense>
+      </>
+    );
+  }
+
   // Main App Shell (Oracle Agent, Instant Audit, Command Suite, Harness)
   return (
     <>
     {introOverlay}
     {loginWallModal}
     {mcpApprovalDialog}
+    {orbit.eligible && (
+      <button
+        type="button"
+        onClick={orbit.backToOrbit}
+        className="fixed z-[60] right-4 bottom-4 min-h-11 px-4 rounded-full bg-gold text-black font-semibold shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        Back to Orbit
+      </button>
+    )}
     <div
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
       style={{
