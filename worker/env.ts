@@ -340,6 +340,11 @@ export interface Env extends DataPlaneEnv {
    * Must be "true" alongside CRM_BASE_URL; unset/false keeps all /api/crm/* routes and CRM MCP tools inert.
    */
   CRM_BRIDGE_ENABLED?: string;
+  /**
+   * MK-2b: turns AI answer samples into competitor_gap findings (POST /projects/:id/competitor-gaps/refresh).
+   * Default "false": the route answers 404 and the dashboard panel stays hidden.
+   */
+  MK_COMPETITOR_GAPS_ENABLED?: string;
   /** Canonical Luminara CRM origin (e.g. https://crm.luminarasuite.com). */
   CRM_BASE_URL?: string;
   /** Base64 32-byte Ed25519 private seed (or PKCS8 DER) used to sign 60s single-use CRM launch assertions. */

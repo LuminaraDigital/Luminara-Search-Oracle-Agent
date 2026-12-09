@@ -24,6 +24,7 @@ export const PREPROD_GATED_FLAGS = [
   'REQUEST_SIGNING_REQUIRED',
   'GSC_OAUTH_ENABLED',
   'HERO_AB_ENABLED',
+  'MK_COMPETITOR_GAPS_ENABLED',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

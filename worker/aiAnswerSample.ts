@@ -22,6 +22,7 @@ import {
   type AiSampleReasonCode,
 } from '../services/audit/aiAnswerSample';
 import type { Env } from './env';
+import { recordAiAnswerSamples } from './aiAnswerSampleStore';
 import { safeLog } from './logRedaction';
 import { meterDailyUse } from './securityHardening';
 import { clientIp } from './security';
@@ -206,7 +207,11 @@ export async function collectAiAnswerSample(
 ): Promise<AiAnswerSample> {
   const caller = await callerOf(request, env);
   const cached = await readCached(input.host);
-  if (cached) return present(cached, caller.tier);
+  if (cached) {
+    const reused = present(cached, caller.tier);
+    await recordAiAnswerSamples(env, caller.accountId, input.host, reused);
+    return reused;
+  }
 
   const prompts = buyerPrompts({
     agencyName: input.agencyName,
@@ -287,5 +292,7 @@ export async function collectAiAnswerSample(
   };
   await writeCached(input.host, body);
   safeLog('free_ai_sample', { outcome: 'measured', prompts: rows.length });
-  return present(body, caller.tier);
+  const measured = present(body, caller.tier);
+  await recordAiAnswerSamples(env, caller.accountId, input.host, measured);
+  return measured;
 }

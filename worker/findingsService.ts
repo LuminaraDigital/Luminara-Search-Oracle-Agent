@@ -38,7 +38,7 @@ export type FindingRow = {
   updated_at: number;
 };
 
-function randomId(prefix: string): string {
+export function randomId(prefix: string): string {
   const buf = new Uint8Array(12);
   crypto.getRandomValues(buf);
   return `${prefix}_${Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -53,7 +53,7 @@ function normalizeDomain(raw: string): string {
     .trim();
 }
 
-function rowToPublic(row: FindingRow) {
+export function rowToPublic(row: FindingRow) {
   let evidence: unknown = null;
   if (row.evidence_json) {
     try {
@@ -79,6 +79,66 @@ function rowToPublic(row: FindingRow) {
     updatedAt: row.updated_at,
     clientId: row.client_id,
   };
+}
+
+export type FindingUpsert = {
+  id: string;
+  auditRunId: string;
+  accountId: string;
+  clientId: string | null;
+  domain: string;
+  stableKey: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  evidenceJson: string | null;
+  status: string;
+  owner: string | null;
+  dueAt: number | null;
+  now: number;
+};
+
+/** One row per account, domain and stable key. A repeat updates the text and evidence and keeps the work status. */
+export async function upsertAuditFinding(env: Env, f: FindingUpsert): Promise<FindingRow | null> {
+  await env.DB!.prepare(
+    `INSERT INTO audit_findings (
+      id, audit_run_id, account_id, client_id, domain, stable_key,
+      category, severity, title, description, evidence_json, status, owner, due_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account_id, domain, stable_key) DO UPDATE SET
+      audit_run_id = excluded.audit_run_id,
+      category = excluded.category,
+      severity = excluded.severity,
+      title = excluded.title,
+      description = excluded.description,
+      evidence_json = COALESCE(excluded.evidence_json, audit_findings.evidence_json),
+      updated_at = excluded.updated_at,
+      client_id = COALESCE(excluded.client_id, audit_findings.client_id)
+    `,
+  )
+    .bind(
+      f.id,
+      f.auditRunId,
+      f.accountId,
+      f.clientId,
+      f.domain,
+      f.stableKey,
+      f.category,
+      f.severity,
+      f.title,
+      f.description,
+      f.evidenceJson,
+      f.status,
+      f.owner,
+      f.dueAt,
+      f.now,
+      f.now,
+    )
+    .run();
+  return env.DB!.prepare(`SELECT * FROM audit_findings WHERE account_id = ? AND domain = ? AND stable_key = ?`)
+    .bind(f.accountId, f.domain, f.stableKey)
+    .first<FindingRow>();
 }
 
 type BulkItem = {
@@ -172,47 +232,23 @@ export async function handleFindingsRoute(
       const owner = item.owner ? String(item.owner).slice(0, 120) : null;
       const dueAt = typeof item.dueAt === 'number' && Number.isFinite(item.dueAt) ? item.dueAt : null;
 
-      await env.DB.prepare(
-        `INSERT INTO audit_findings (
-          id, audit_run_id, account_id, client_id, domain, stable_key,
-          category, severity, title, description, evidence_json, status, owner, due_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(account_id, domain, stable_key) DO UPDATE SET
-          audit_run_id = excluded.audit_run_id,
-          category = excluded.category,
-          severity = excluded.severity,
-          title = excluded.title,
-          description = excluded.description,
-          evidence_json = COALESCE(excluded.evidence_json, audit_findings.evidence_json),
-          updated_at = excluded.updated_at,
-          client_id = COALESCE(excluded.client_id, audit_findings.client_id)
-        `,
-      )
-        .bind(
-          id,
-          auditRunId,
-          accountId,
-          clientId,
-          domain,
-          stableKey,
-          category,
-          severity,
-          title,
-          description,
-          evidenceJson,
-          status,
-          owner,
-          dueAt,
-          now,
-          now,
-        )
-        .run();
-
-      const row = await env.DB.prepare(
-        `SELECT * FROM audit_findings WHERE account_id = ? AND domain = ? AND stable_key = ?`,
-      )
-        .bind(accountId, domain, stableKey)
-        .first<FindingRow>();
+      const row = await upsertAuditFinding(env, {
+        id,
+        auditRunId,
+        accountId,
+        clientId,
+        domain,
+        stableKey,
+        category,
+        severity,
+        title,
+        description,
+        evidenceJson,
+        status,
+        owner,
+        dueAt,
+        now,
+      });
       if (row) upserted.push(rowToPublic(row));
     }
 

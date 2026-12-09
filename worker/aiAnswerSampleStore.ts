@@ -1,0 +1,54 @@
+/**
+ * Keeps each AI answer sample of a signed-in account in D1 (migration 0068), so later work reads
+ * stored rows and never asks a model or search engine again. Only the question, the date and the
+ * cited domains are kept. The answer text stays out.
+ */
+import type { AiAnswerSample } from '../services/audit/aiAnswerSample';
+import type { Env } from './env';
+import { safeLog } from './logRedaction';
+
+/** Same host form on write and read: lower case, no scheme, no www, no path. */
+export function sampleHost(raw: string): string {
+  return raw
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .split('/')[0]
+    .toLowerCase()
+    .trim();
+}
+
+/** One row per buyer question. The same account, site, question and answer time is stored once. */
+export async function recordAiAnswerSamples(
+  env: Env,
+  accountId: string,
+  host: string,
+  sample: AiAnswerSample,
+): Promise<void> {
+  if (!env.DB || !accountId || sample.status !== 'measured') return;
+  const answeredAt = Date.parse(sample.answeredAt);
+  const domain = sampleHost(host);
+  if (!Number.isFinite(answeredAt) || !domain) return;
+  try {
+    for (const prompt of sample.prompts) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO ai_answer_samples
+           (id, account_id, domain, query, provider, business_cited, cited_domains_json, answered_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          `aas_${crypto.randomUUID()}`,
+          accountId,
+          domain,
+          prompt.prompt.slice(0, 500),
+          sample.provider,
+          prompt.siteIsSource ? 1 : 0,
+          JSON.stringify(prompt.citedDomains.slice(0, 8)),
+          answeredAt,
+          Date.now(),
+        )
+        .run();
+    }
+  } catch {
+    safeLog('ai_answer_sample_store', { outcome: 'failed' });
+  }
+}
