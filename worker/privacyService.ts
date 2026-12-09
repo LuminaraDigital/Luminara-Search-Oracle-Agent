@@ -665,6 +665,15 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
     'run_provenance_unlinked',
     `UPDATE run_provenance SET parent_run_id = NULL WHERE parent_run_id IN (SELECT run_id FROM run_provenance WHERE account_id = ?)`,
   );
+  // Connected publishing destinations: scheduled posts go back to draft while the credential still
+  // exists, then the stored credential is deleted with the other ERASED_TABLES rows below. WordPress has
+  // no remote revoke we can rely on, so the owner removes the application password on their own site.
+  try {
+    const { cancelScheduledPublications } = await import('./publishService');
+    counts.scheduled_posts_returned_to_draft = (await cancelScheduledPublications(env, {}, accountId)).cancelled;
+  } catch {
+    // Best effort: erasure must not stall on a customer's site being down.
+  }
   const { revokeAllApiKeys } = await import('./apiKeyService');
   counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
   for (const table of ERASED_TABLES) await drop(table, `DELETE FROM ${table} WHERE account_id = ?`);

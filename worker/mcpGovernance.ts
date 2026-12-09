@@ -169,7 +169,7 @@ export function decideToolCall(
 
 export type ActionRequestStatus = 'pending' | 'approved' | 'denied' | 'consumed';
 
-export type ActionRequestKind = 'tool' | 'budget_override';
+export type ActionRequestKind = 'tool' | 'budget_override' | 'publish';
 
 export type ActionRequestRow = {
   id: string;
@@ -318,7 +318,7 @@ async function decide(
   const result = await env.DB.prepare(
     `UPDATE mcp_action_requests
      SET status = ?, decided_by = ?, decided_at = ?
-     WHERE id = ? AND user_id = ? AND status = 'pending' AND (? = 'denied' OR expires_at > ?)`,
+     WHERE id = ? AND user_id = ? AND status = 'pending' AND kind <> 'publish' AND (? = 'denied' OR expires_at > ?)`,
   )
     .bind(status, adminId, now, id, ownerId, status, now)
     .run();
@@ -376,4 +376,126 @@ export async function consumeApprovedRequest(
     .bind(userId, toolName, Date.now(), pid, pid, argsHash)
     .run();
   return (result.meta?.changes ?? 0) > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Publish approvals (Track MK-3). Same table, kind = 'publish'.
+//
+// A publish approval is decided only by the web / Mini App routes in worker/publishRoutes.ts, which
+// run behind session auth. The generic decide() above refuses kind = 'publish', and the tool
+// approval routes read kind = 'tool' only, so no MCP or API-key path can approve one.
+// ---------------------------------------------------------------------------
+
+export type PublishApprovalArgs = {
+  assetId: string;
+  /** SHA-256 of the exact body text the owner reviewed. Any edit changes it and voids the approval. */
+  bodyHash: string;
+  target: string;
+  connectionId: string;
+  /** Epoch milliseconds, or null for "hand over as a draft now". */
+  scheduledFor: number | null;
+};
+
+export function publishToolName(target: string): string {
+  return `publish:${target}`;
+}
+
+export async function createPublishRequest(
+  env: UserStoreEnv,
+  params: { accountId: string; projectId: string; args: PublishApprovalArgs },
+): Promise<{ id: string; existing: boolean; expiresAt: number } | null> {
+  if (!env.DB) return null;
+  const now = Date.now();
+  const argsHash = await hashToolArgs(params.args);
+  if (!argsHash) return null;
+  const toolName = publishToolName(params.args.target);
+  const existing = await env.DB.prepare(
+    `SELECT id, expires_at FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = ? AND status = 'pending' AND kind = 'publish' AND expires_at > ?
+       AND project_id = ? AND args_hash = ?
+     ORDER BY created_at DESC LIMIT 1`,
+  )
+    .bind(params.accountId, toolName, now, params.projectId, argsHash)
+    .first<{ id: string; expires_at: number }>();
+  if (existing?.id) return { id: existing.id, existing: true, expiresAt: existing.expires_at };
+  const id = crypto.randomUUID();
+  // Ids, a hash, a target and a time: nothing here is secret, so the display copy is the real copy.
+  await env.DB.prepare(
+    `INSERT INTO mcp_action_requests
+     (id, user_id, project_id, tool_name, args_json, args_hash, status, expires_at, created_at, kind)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, 'publish')`,
+  )
+    .bind(id, params.accountId, params.projectId, toolName, JSON.stringify(params.args), argsHash, now + APPROVAL_TTL_MS, now)
+    .run();
+  return { id, existing: false, expiresAt: now + APPROVAL_TTL_MS };
+}
+
+/** One publish request, only for the account that owns it. */
+export async function getOwnedPublishRequest(
+  env: UserStoreEnv,
+  id: string,
+  accountId: string,
+): Promise<ActionRequestRow | null> {
+  if (!env.DB || !id) return null;
+  const row = await env.DB.prepare(
+    `SELECT ${ROW_COLUMNS} FROM mcp_action_requests WHERE id = ? AND user_id = ? AND kind = 'publish' LIMIT 1`,
+  )
+    .bind(id, accountId)
+    .first();
+  return (row as ActionRequestRow | null) ?? null;
+}
+
+/**
+ * Decides a pending publish request. The caller has already checked the approver. An expired request
+ * can still be denied, never approved.
+ */
+export async function decidePublishRequest(
+  env: UserStoreEnv,
+  id: string,
+  accountId: string,
+  deciderUserId: string,
+  status: 'approved' | 'denied',
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const now = Date.now();
+  const result = await env.DB.prepare(
+    `UPDATE mcp_action_requests SET status = ?, decided_by = ?, decided_at = ?
+     WHERE id = ? AND user_id = ? AND kind = 'publish' AND status = 'pending' AND (? = 'denied' OR expires_at > ?)`,
+  )
+    .bind(status, deciderUserId, now, id, accountId, status, now)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * Spends one approved, unexpired publish approval whose hash matches `args` exactly, and returns its id.
+ * Null when there is none: wrong body, other target or connection, already spent, expired or never approved.
+ * The flip to 'consumed' is guarded by status, so two racing calls cannot both win.
+ */
+export async function consumePublishApproval(
+  env: UserStoreEnv,
+  accountId: string,
+  projectId: string,
+  args: PublishApprovalArgs,
+  requestId?: string,
+): Promise<string | null> {
+  if (!env.DB) return null;
+  const argsHash = await hashToolArgs(args);
+  if (!argsHash) return null;
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    `SELECT id FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = ? AND status = 'approved' AND kind = 'publish' AND expires_at > ?
+       AND project_id = ? AND args_hash = ? AND (? IS NULL OR id = ?)
+     ORDER BY created_at LIMIT 1`,
+  )
+    .bind(accountId, publishToolName(args.target), now, projectId, argsHash, requestId ?? null, requestId ?? null)
+    .first<{ id: string }>();
+  if (!row?.id) return null;
+  const result = await env.DB.prepare(
+    `UPDATE mcp_action_requests SET status = 'consumed' WHERE id = ? AND status = 'approved'`,
+  )
+    .bind(row.id)
+    .run();
+  return (result.meta?.changes ?? 0) > 0 ? row.id : null;
 }
