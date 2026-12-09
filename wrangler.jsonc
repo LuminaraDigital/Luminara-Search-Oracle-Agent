@@ -142,6 +142,10 @@
     // Citation Watch. The daily cron writes runs only when this is "true".
     "CITATION_WATCH_LIVE": "false",
     "DOMAIN_VERIFY_ENABLED": "false",
+    // Brand kit and asset check routes (Track MK-1). Off means 404.
+    "MK_ASSET_CHECK_ENABLED": "false",
+    // Model-written marketing drafts (Track MK-2). Off means 404.
+    "MK_DRAFTS_ENABLED": "false",
     // Signed Audit Receipt minting. Owner and operator revoke stay available. Public verify stays on.
     // HMAC key is a secret (wrangler secret put AUDIT_RECEIPT_ACCOUNT_HMAC_KEY), not a var.
     "AUDIT_RECEIPTS_ENABLED": "false",
@@ -298,6 +302,10 @@
         // Citation Watch. The daily cron writes runs only when this is "true".
         "CITATION_WATCH_LIVE": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
+        // Brand kit and asset check routes (Track MK-1). Off means 404.
+        "MK_ASSET_CHECK_ENABLED": "false",
+        // Model-written marketing drafts (Track MK-2). Off means 404.
+        "MK_DRAFTS_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         // REPLACE with your funded TON testnet merchant (kQ/0Q) before staging soak.
         // Synthetic CRC-valid placeholder for CI/validate-env; not a funded wallet.
@@ -425,6 +433,10 @@
         // Citation Watch. The daily cron writes runs only when this is "true".
         "CITATION_WATCH_LIVE": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
+        // Brand kit and asset check routes (Track MK-1). Off means 404.
+        "MK_ASSET_CHECK_ENABLED": "false",
+        // Model-written marketing drafts (Track MK-2). Off means 404.
+        "MK_DRAFTS_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         "TON_RECEIVING_ADDRESS": "UQC2rrXgl2W5GhkSJ7lpoUAUXsBsDLNI4CXXUDqEdtCZ176T",
         // The address the owner has confirmed, in their own wallet app, to be theirs. It must equal the address above.

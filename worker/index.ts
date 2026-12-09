@@ -203,6 +203,8 @@ import { handleEmailUnsubscribe, runWithWaitUntil } from './welcomeEmail';
 export { DailyQuota } from './dailyQuota';
 import { createProject, deleteProject, getProject, setProjectIndustry } from './projectService';
 import { handleIndustryWorkspaceRoute } from './workspaceRoutes';
+import { handleBrandKitRoute, isBrandKitPath } from './brandKitRoutes';
+import { handleMarketingDraftsRoute, isMarketingDraftsPath } from './marketingDrafts';
 import { accountForProjectPath, accountForReportId, createTargetAccount, listVisibleProjects } from './tenantGate';
 import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
@@ -2197,6 +2199,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   ) {
     const industryResponse = await handleIndustryWorkspaceRoute(request, env, path);
     if (industryResponse) return withCors(industryResponse);
+  }
+
+  if (isBrandKitPath(path)) {
+    const brandKitResponse = await handleBrandKitRoute(request, env, path);
+    if (brandKitResponse) return withCors(brandKitResponse);
+  }
+
+  if (isMarketingDraftsPath(path)) {
+    const draftsResponse = await handleMarketingDraftsRoute(request, env, path);
+    if (draftsResponse) return withCors(draftsResponse);
   }
 
   // APS: projects + context
