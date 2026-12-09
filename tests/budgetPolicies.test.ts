@@ -309,7 +309,7 @@ describe('hard stop and approve-once resume', () => {
 
   it('enforcement fails open when the budget tables are missing (H1)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const env = makeEnv(new Map(), { DB: createSqliteD1({ skipMigrations: ['0012', '0013', '0019', '0061'] }) });
+    const env = makeEnv(new Map(), { DB: createSqliteD1({ skipMigrations: ['0012', '0013', '0019', '0061', '0065'] }) });
     expect(await isBudgetHalted(env, 'acct_x', MAY_15)).toBe(false);
   });
 

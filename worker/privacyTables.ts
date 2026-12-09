@@ -93,6 +93,7 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   },
   { key: 'agentTraceSpans', table: 'agent_trace_spans' },
   { key: 'brandKits', table: 'brand_kits' },
+  { key: 'marketingDrafts', table: 'marketing_drafts' },
   {
     key: 'externalMcpServers',
     table: 'mcp_external_servers',
@@ -154,5 +155,6 @@ export const ERASED_TABLES = [
   'license_redemptions',
   'license_trial_claims',
   'brand_kits',
+  'marketing_drafts',
   ...RSI_TABLES,
 ];

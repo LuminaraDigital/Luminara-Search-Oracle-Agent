@@ -219,6 +219,14 @@ export interface Env extends DataPlaneEnv {
   DOMAIN_VERIFY_ENABLED?: string;
   /** Brand kit and asset check routes (Track MK-1). Off unless "true". */
   MK_ASSET_CHECK_ENABLED?: string;
+  /** Model-written marketing drafts as prepared assets (Track MK-2). Off unless "true". */
+  MK_DRAFTS_ENABLED?: string;
+  /** Free drafts per UTC day (default 1, never unlimited). */
+  DRAFT_DAILY_LIMIT?: string;
+  /** Paid plans: drafts per UTC month (default 30, never unlimited). */
+  DRAFT_MONTHLY_BUNDLES?: string;
+  /** Paid plans: model tokens per UTC month across drafts (default 400000, never unlimited). */
+  DRAFT_MONTHLY_TOKENS?: string;
   /** Secret. Ed25519 private JWK (JSON) that signs Trust Receipts and Signed Audit Receipts. Generate with `npm run keys:receipt`. */
   RECEIPT_SIGNING_KEY?: string;
   /** JSON array of retired Ed25519 public JWKs still published so old receipts verify. */
