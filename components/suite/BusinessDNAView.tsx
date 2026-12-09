@@ -12,6 +12,7 @@ import { optionalPortalUrl } from '../../services/audit/agencyProfile';
 import { IndustrySelect } from '../industries/IndustrySelect';
 import { DEFAULT_INDUSTRY_ID, industryProfile } from '../../services/industries/industryProfiles';
 import { saveAccountIndustry } from '../../services/industries/industryClient';
+import { BrandKitPanel } from './BrandKitPanel';
 
 interface BusinessDNAViewProps {
   currentDNA: BusinessDNA | null;
@@ -443,6 +444,7 @@ export const BusinessDNAView: React.FC<BusinessDNAViewProps> = ({ currentDNA, on
           </div>
         </div>
       )}
+      <BrandKitPanel neverSay={formData.negativeConstraints ?? []} />
     </div>
   );
 };

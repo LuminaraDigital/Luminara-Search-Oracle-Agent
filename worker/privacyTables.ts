@@ -92,6 +92,7 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
     where: OWN_USER_IDS,
   },
   { key: 'agentTraceSpans', table: 'agent_trace_spans' },
+  { key: 'brandKits', table: 'brand_kits' },
   {
     key: 'externalMcpServers',
     table: 'mcp_external_servers',
@@ -152,5 +153,6 @@ export const ERASED_TABLES = [
   // account is gone: a new sign-up is a new account id.
   'license_redemptions',
   'license_trial_claims',
+  'brand_kits',
   ...RSI_TABLES,
 ];
