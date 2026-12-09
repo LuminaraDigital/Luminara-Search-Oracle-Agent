@@ -98,11 +98,11 @@ export async function checkOrRecordExternalEffect<T>(
       await markExternalEffect(env, effectKey, args.accountId, 'unknown', { reason: 'stale_lease' }, now, 'pending');
       return { duplicate: true, effectKey, cachedResult: null, unknown: true };
     }
-    if (existing.status === 'failed') {
-      // The destination refused it outright, so nothing ran. Reopen the same key for a fresh approval.
+    if (existing.status === 'failed' || existing.status === 'cancelled') {
+      // Refused outright (nothing ran) or cancelled by the owner afterwards. Reopen the same key for a fresh approval.
       const reopened = await env.DB.prepare(
         `UPDATE external_effects SET status = 'pending', result_json = NULL, updated_at = ?, payload_hash = ?
-         WHERE effect_key = ? AND account_id = ? AND status = 'failed'`,
+         WHERE effect_key = ? AND account_id = ? AND status IN ('failed', 'cancelled')`,
       )
         .bind(now, payloadHash, effectKey, args.accountId)
         .run();
@@ -152,10 +152,10 @@ export async function markExternalEffect(
   env: Env,
   effectKey: string,
   accountId: string,
-  status: 'failed' | 'unknown',
+  status: 'failed' | 'unknown' | 'cancelled',
   detail: unknown,
   now = Date.now(),
-  onlyFrom: 'pending' | null = 'pending',
+  onlyFrom: 'pending' | 'completed' | null = 'pending',
 ): Promise<void> {
   if (!env.DB) return;
   await env.DB.prepare(

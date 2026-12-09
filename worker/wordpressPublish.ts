@@ -27,8 +27,8 @@ export type WpDeps = {
 };
 
 export const WORDPRESS_TIMEOUT_MS = 15_000;
-const MAX_TITLE = 300;
-const MAX_CONTENT = 100_000;
+export const MAX_TITLE = 300;
+export const MAX_CONTENT = 100_000;
 
 export type SiteCheck = { ok: true; base: string } | { ok: false; error: string };
 

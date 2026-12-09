@@ -412,12 +412,73 @@ describe('MK-3 connector vault, cancel and privacy', () => {
     expect(text).not.toContain('abcd efgh');
     expect(text).not.toContain('v1:');
 
-    const fetchStub = vi.fn(async () => new Response('{}', { status: 200 }));
+    // DNS-over-HTTPS answers with a public address; the stub counts only calls to the site.
+    const fetchStub = vi.fn(async (url: string) =>
+      String(url).includes('cloudflare-dns.com')
+        ? new Response(JSON.stringify({ Status: 0, Answer: [{ type: String(url).includes('type=AAAA') ? 28 : 1, data: String(url).includes('type=AAAA') ? '2606:4700::1' : '93.184.216.34' }] }))
+        : new Response('{}', { status: 200 }),
+    );
     vi.stubGlobal('fetch', fetchStub);
     const counts = await eraseAccountRows(h.env, ACCOUNT);
     expect(counts.scheduled_posts_returned_to_draft).toBe(1);
-    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(fetchStub.mock.calls.filter(([u]) => !String(u).includes('cloudflare-dns.com')).length).toBe(1);
     expect(rows(h, `SELECT account_id FROM connector_connections`)).toEqual([{ account_id: 'other' }]);
     expect(rows(h, `SELECT account_id FROM asset_publications`)).toEqual([{ account_id: 'other' }]);
+  });
+});
+
+describe('MK-3 review fixes', () => {
+  it('lets the same unchanged item and slot be published again after a cancel', async () => {
+    const h = await setup();
+    h.db.sqlite.exec(`UPDATE prepared_assets SET scheduled_for = ${Date.now() + 24 * 3600_000}`);
+    const first = await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: await approvedRequest(h) });
+    if (!first.ok) throw new Error(first.code);
+    const cancelled = await cancelScheduledPublications(h.env, h.deps, ACCOUNT);
+    expect(cancelled.cancelled).toBe(1);
+    const again = await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: await approvedRequest(h) });
+    expect(again).toMatchObject({ ok: true });
+    expect(h.fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not spend the approval when the connection is gone or the ledger refuses', async () => {
+    const h = await setup();
+    const id = await approvedRequest(h);
+    h.db.sqlite.exec(`DELETE FROM connector_connections`);
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: id })).toMatchObject({ ok: false, code: 'CONNECTION_NOT_FOUND' });
+    expect(rows(h, `SELECT status FROM mcp_action_requests`)).toEqual([{ status: 'approved' }]);
+
+    const h2 = await setup();
+    const id2 = await approvedRequest(h2);
+    // Another run holds a fresh lease on the same item and slot.
+    await checkOrRecordExternalEffect(h2.env, {
+      accountId: ACCOUNT, projectId: PROJECT, targetSystem: 'wordpress', actionKind: 'publish_post', noTakeover: true,
+      payload: { assetId: 'asset1', slot: 'draft', bodyHash: (await requestPublish(h2.env, h2.deps, { accountId: ACCOUNT, projectId: PROJECT, assetId: 'asset1', connectionId: h2.connectionId }) as { preview: { bodyHash: string } }).preview.bodyHash, connectionId: h2.connectionId },
+    });
+    expect(await executePublish(h2.env, h2.deps, { accountId: ACCOUNT, requestId: id2 })).toMatchObject({ ok: false, code: 'IN_PROGRESS' });
+    expect(rows(h2, `SELECT status FROM mcp_action_requests WHERE id = '${id2}'`)).toEqual([{ status: 'approved' }]);
+    expect(h2.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a title or body that would be cut off', async () => {
+    const h = await setup();
+    h.db.sqlite.exec(`UPDATE prepared_assets SET title = '${'t'.repeat(301)}'`);
+    expect(await requestPublish(h.env, h.deps, { accountId: ACCOUNT, projectId: PROJECT, assetId: 'asset1', connectionId: h.connectionId })).toMatchObject({ ok: false, code: 'ASSET_TOO_LONG' });
+    h.db.sqlite.exec(`UPDATE prepared_assets SET title = 'ok', body_md = '${'x'.repeat(100_000)}'`);
+    expect(await requestPublish(h.env, h.deps, { accountId: ACCOUNT, projectId: PROJECT, assetId: 'asset1', connectionId: h.connectionId })).toMatchObject({ ok: false, code: 'ASSET_TOO_LONG' });
+  });
+
+  it('checks the site resolves to a public address at execute and cancel, not only on save', async () => {
+    const h = await setup();
+    const id = await approvedRequest(h);
+    const blocked = { ...h.deps, wp: { ...h.deps.wp, hostIsPublic: async () => false } };
+    expect(await executePublish(h.env, blocked, { accountId: ACCOUNT, requestId: id })).toMatchObject({ ok: false, code: 'DESTINATION_REJECTED' });
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(rows(h, `SELECT status FROM mcp_action_requests`)).toEqual([{ status: 'approved' }]);
+
+    const ok = await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: id });
+    if (!ok.ok) throw new Error(ok.code);
+    const cancel = await (await import('../worker/publishService')).cancelPublication(h.env, blocked, { accountId: ACCOUNT, publicationId: ok.publication.id });
+    expect(cancel).toMatchObject({ ok: false, code: 'DESTINATION_REJECTED' });
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
   });
 });
