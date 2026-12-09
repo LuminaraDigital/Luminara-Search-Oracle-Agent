@@ -31,6 +31,57 @@ import { HEALTH_CLAIM_RULE } from '../services/audit/healthClaimGuard';
 import { UNTRUSTED_CONTENT_RULE } from '../utils/untrustedContent';
 import { failedEvalNames, runPromptEvals, runSkillEvals } from '../services/rsi/skillEvals';
 import { skillsGeneratorService } from '../services/harness/skillsGeneratorService';
+import { listMcpToolCatalogue } from '../worker/mcpServer';
+
+describe('crew prompt feature list', () => {
+  // Each feature the constitution names, and connector tools that prove it ships.
+  const FEATURE_TOOLS: Record<string, string[]> = {
+    'Site check': ['run_site_check'],
+    'Scheduled checks': ['set_project_monitor', 'list_project_alerts'],
+    'keyword ideas': ['research_keywords'],
+    'a domain overview': ['get_domain_overview'],
+    'the top search results for one query': ['get_serp_results'],
+    'a backlink overview': ['get_backlinks_overview'],
+    'an AI visibility snapshot': ['get_visibility_snapshot'],
+    'a page speed summary': ['get_pagespeed_summary'],
+    Projects: ['list_projects'],
+    'saved reports': ['list_reports'],
+    'business memory': ['get_business_memory'],
+    'enquiries and booking slots': ['list_enquiries', 'propose_booking_slots'],
+  };
+  const tools = new Set(listMcpToolCatalogue().map((t) => t.name));
+
+  it('names only features that ship as Luminara Suite tools', () => {
+    for (const [feature, names] of Object.entries(FEATURE_TOOLS)) {
+      expect(CREW_CONSTITUTION, feature).toContain(feature);
+      for (const name of names) expect(tools.has(name), `${feature}: ${name}`).toBe(true);
+    }
+  });
+
+  it('says the one-off research uses credits, and those tools are paid', () => {
+    expect(CREW_CONSTITUTION).toContain('One-off research, which uses credits');
+    const research = ['research_keywords', 'get_domain_overview', 'get_serp_results', 'get_backlinks_overview', 'get_visibility_snapshot', 'get_pagespeed_summary'];
+    for (const name of research) {
+      expect(listMcpToolCatalogue().find((t) => t.name === name)?.creditClass, name).toBe('paid');
+    }
+  });
+
+  it('lists what is not available yet, and no tool provides it', () => {
+    expect(CREW_CONSTITUTION).toContain(
+      "Not available yet: tracking keyword positions over time, posting to social profiles, answering customers' messages for the owner, and running ads.",
+    );
+    const unavailable = /rank_track|track_rank|position_track|social|post_to|publish_post|reply_to|(?:^|_)ads?(?:_|$)/;
+    expect([...tools].filter((name) => unavailable.test(name))).toEqual([]);
+  });
+
+  it('reaches every teammate on every surface', () => {
+    for (const teammate of CREW_TEAMMATES) {
+      for (const surface of CREW_SURFACES) {
+        expect(buildCrewSystemPrompt({ teammate, surface })).toContain('# What Luminara Suite can do today');
+      }
+    }
+  });
+});
 
 describe('brand guard', () => {
   it('finds other companies, assistants and models in any case', () => {

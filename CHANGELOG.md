@@ -17,6 +17,7 @@ the owner's release.
 - Owner corrections reach the prompt as quoted data: the newest eight, and only the chat
   project's site when a project is in scope.
 - The Oracle rules stay after the playbook, nearest the conversation: a live check followed them more reliably there than in the cached prefix (8 of 8 runs against 5 of 8).
+- The crew prompts list what Luminara Suite can do today and what it cannot do yet (for example tracking keyword positions over time). A live staging chat had invented a "Rankings Tracker"; a new frozen probe now fails on that, and a test ties each listed feature to a shipped tool. Live check with the new probe: old prompts 8 of 24, crew prompts 24 of 24 (`evals/crew/results/2026-12-09-features.md`).
 - Android uses a generated copy of the same prompts; `npm run android:crew-prompts` now works
   in every shell, Windows included.
 - Live check against a proxy model: the old prompts passed 8 and 9 of 22 runs, the crew prompts
