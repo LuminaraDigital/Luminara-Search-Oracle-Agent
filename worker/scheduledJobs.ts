@@ -22,7 +22,8 @@ export type ScheduledJobName =
   | 'recovery_campaign_sweep'
   | 'project_monitor'
   | 'mcp_oauth_refresh_prune'
-  | 'outcome_followup';
+  | 'outcome_followup'
+  | 'social_brief';
 
 export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
   'sentinel',
@@ -40,6 +41,7 @@ export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
   'project_monitor',
   'mcp_oauth_refresh_prune',
   'outcome_followup',
+  'social_brief',
 ];
 
 /**
@@ -60,6 +62,8 @@ export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
  * scheduled() starts them only when the fire falls on Monday UTC.
  */
 export const DAILY_CRON = '0 8 * * *';
+/** Once an hour, so an opted-in account is briefed at 08:00 in its own time zone. */
+export const HOURLY_CRON = '0 * * * *';
 
 const MONDAY_ONLY_JOBS = new Set<ScheduledJobName>(['rsi_skill_curator', 'rsi_posting_reflection']);
 
@@ -81,6 +85,7 @@ const CRON_JOBS: Record<string, readonly ScheduledJobName[]> = {
     'mcp_oauth_refresh_prune',
     'outcome_followup',
   ],
+  [HOURLY_CRON]: ['social_brief'],
 };
 
 /** RSI maintenance runs on the daily trigger, and only on Monday UTC. */

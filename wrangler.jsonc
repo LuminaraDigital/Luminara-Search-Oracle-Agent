@@ -10,7 +10,7 @@
   // Daily Drift Sentinel at 08:00 UTC. RSI weekly work rides this trigger on Mondays.
   // A second cron expression would exceed the account's Workers cron-trigger cap.
   "triggers": {
-    "crons": ["0 8 * * *"]
+    "crons": ["0 8 * * *", "0 * * * *"]
   },
 
   // Ceiling for one Worker invocation, including the 08:00 UTC cron. Without this field the
@@ -186,6 +186,8 @@
     "CREW_SOCIAL_ENABLED": "false",
     // Approved social publish. Off until the owner turns it on.
     "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+    // Opt-in local social brief. Off until the owner turns it on.
+    "CREW_SOCIAL_BRIEF_ENABLED": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true"
@@ -340,6 +342,7 @@
         // Luminara Social in hosted chat. Off until the owner turns it on.
         "CREW_SOCIAL_ENABLED": "false",
         "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+        "CREW_SOCIAL_BRIEF_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true"
@@ -466,6 +469,7 @@
         // Luminara Social in hosted chat. Off until the owner turns it on.
         "CREW_SOCIAL_ENABLED": "false",
         "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+        "CREW_SOCIAL_BRIEF_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true"
