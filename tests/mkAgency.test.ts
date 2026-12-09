@@ -183,7 +183,7 @@ describe('MK-4 client approver', () => {
     expect(rows(h, `SELECT step, decision, note FROM publish_approval_steps`)).toEqual([
       { step: 'client', decision: 'rejected', note: 'Wrong price on the second line.' },
     ]);
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -209,7 +209,7 @@ describe('MK-4 two-step approval', () => {
     expect(await decide(h, STAFF, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: true, status: 'waiting', waitingFor: 'client' });
     expect(rows(h, `SELECT status FROM mcp_action_requests`)).toEqual([{ status: 'pending' }]);
     // Not spendable after one step, and the MK-3 route cannot finish it.
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
     expect(await decidePublish(h.env, h.deps, { accountId: ACCOUNT, user: OWNER, requestId: req.requestId, decision: 'approve', seenBodyHash: req.preview.bodyHash }))
       .toMatchObject({ ok: false, code: 'USE_AGENCY_APPROVAL' });
     const pending = await listPendingApprovals(h.env, CLIENT_A, P1);
@@ -235,7 +235,7 @@ describe('MK-4 two-step approval', () => {
     // Reverting the edit does not bring the staff step back.
     h.db.sqlite.exec(`UPDATE prepared_assets SET body_md = 'First paragraph.' WHERE id = 'asset1'`);
     expect(await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: false, code: 'STAFF_FIRST' });
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
