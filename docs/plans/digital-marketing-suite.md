@@ -33,7 +33,11 @@ Rules for every Track MK session:
   1. **Brand archetype and emotional hooks** in the brand kit (MK-1): the owner picks an archetype and two emotional hooks; drafts use them as voice guidance.
   2. **Short-form video scripts** (TikTok, Reels, Shorts) as a draft kind `video_script` (MK-2): script and shot list only, no video generation vendor.
   3. **Learning from the owner's edits** (MK-2): the diff between a draft and what the owner approved is recorded as a correction through the existing RSI corrections path (spec 0022), so the next draft improves. Never auto-promoted into the constitution.
-  Not taken: "parallel campaign factory" and mass generation (fails the coherence rule), Chrome DevTools scraping for research (we already have grounded research), kie.ai video generation.
+  4. **Guided brand essence interview** (MK-1b): mission, vision, values and purpose asked one at a time, plus a position on a tone spectrum (formal to playful). Built on Business DNA extraction, so most answers arrive pre-filled from the site and the owner only confirms. Fits Track DF's non-technical owner.
+  5. **Platform format rules as data** (MK-2): per channel, our own table of length limits, hook length, structure (hook, value, call to action) and hashtag counts, written from each platform's own docs. Drafts are generated to it, and `checkAsset` gains a format check.
+  6. **Competitor content gaps as findings** (MK-2b): topics competitors are cited for and the business is not become findings, so a draft can answer them under the coherence rule.
+  7. **Topic lifecycle label** (later): emerging, peaking or saturated on Idea Scout topics, only where we have dated evidence.
+  Not taken: "parallel campaign factory" and mass generation (fails the coherence rule), Chrome DevTools scraping for research (we already have grounded research), kie.ai video generation, colour psychology tables, SWOT and Five Forces templates (Stress Test and Research cover strategy), real-time A/B orchestration (MK-5 gate).
 
 The own-brand rule still applies to MIT code: concepts only, no copied files.
 
@@ -164,7 +168,7 @@ Now:
 - **D1** Accept that through Q1 2027 Luminara will not match suite feature lists (no social scheduler, email sender or ads manager). It wins on next move plus measured proof and exports to the tools buyers keep. **Owner: yes (2026-12-09).**
 - **D4** Model drafts are metered, never unlimited; numbers come from the pricing track. **Owner: yes (2026-12-09).**
 - **D5** No MK code before 28 Dec. **Owner: overridden (2026-12-09): build now, no waiting.** Build starts 2026-12-09 with MK-P, MK-1 and MK-3 in parallel, then MK-2 and MK-4. Every slice ships behind its flag (default `"false"`) as a draft PR into staging, so the growth push is not exposed to unfinished features. Section 10's "no MK code before 28 Dec" is superseded.
-- **D6** Request Google Business Profile API access. **In progress 2026-12-09** from the Luminara Digital Agency Google account, Cloud project `luminara-suite` (number 274315225068), profile "Luminara Digital" (Verified). Google reviews it; approval shows as 300 QPM on the project's Business Profile API quotas.
+- **D6** Request Google Business Profile API access. **Owner submitted 2026-12-09** from the Luminara Digital Agency Google account, Cloud project `luminara-suite` (number 274315225068), profile "Luminara Digital" (Verified). Google reviews it; approval shows as 300 QPM on the project's Business Profile API quotas.
 - **D7** Agency design partners. **Owner: none yet (2026-12-09); the product is how we find them.** MK-P's business exit counts the first 3 agencies that sign up and receive the report.
 
 Later:
