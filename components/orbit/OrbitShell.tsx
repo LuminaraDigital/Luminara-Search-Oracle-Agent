@@ -115,6 +115,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
               hostedRail="signed_in_hosted"
               onActivity={onActivity}
               onSettled={onSettled}
+              showTour={false}
             />
           </div>
         )}
