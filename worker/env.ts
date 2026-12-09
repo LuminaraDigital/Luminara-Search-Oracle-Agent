@@ -286,6 +286,12 @@ export interface Env extends DataPlaneEnv {
    * Staging is "true". Production stays "false" until the owner turns it on.
    */
   HERO_AB_ENABLED?: string;
+  /**
+   * "true" lets hosted chat answer a social-post request as Luminara Social.
+   * Absent and anything other than an on value keep the Oracle prompt.
+   * Social drafts only: it does not publish, schedule or send.
+   */
+  CREW_SOCIAL_ENABLED?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

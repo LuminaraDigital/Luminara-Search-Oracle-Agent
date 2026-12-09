@@ -182,6 +182,8 @@
     "BUDGET_ENFORCEMENT": "hard",
     // Homepage hero experiment. Off until the owner turns it on. Staging is the exception.
     "HERO_AB_ENABLED": "false",
+    // Luminara Social in hosted chat. Off until the owner turns it on.
+    "CREW_SOCIAL_ENABLED": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true"
@@ -333,6 +335,8 @@
         "BUDGET_ENFORCEMENT": "soft",
         // Homepage hero experiment. On here so staging can measure it. Production stays off.
         "HERO_AB_ENABLED": "true",
+        // Luminara Social in hosted chat. Off until the owner turns it on.
+        "CREW_SOCIAL_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true"
@@ -456,6 +460,8 @@
         "BUDGET_ENFORCEMENT": "hard",
         // Homepage hero experiment. Off until the owner turns it on.
         "HERO_AB_ENABLED": "false",
+        // Luminara Social in hosted chat. Off until the owner turns it on.
+        "CREW_SOCIAL_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true"

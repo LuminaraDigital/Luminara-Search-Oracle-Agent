@@ -27,7 +27,7 @@ export type PlaybookLesson = {
 export const GLOBAL_PLAYBOOK: readonly PlaybookLesson[] = [
   {
     id: 'gl-001',
-    teammates: ['oracle', 'auditor', 'fixer', 'coach'],
+    teammates: ['oracle', 'auditor', 'fixer', 'coach', 'social'],
     text: 'When the owner asks for a score, give the measured facts you have and say no single score was measured, instead of inventing one.',
     source: 'chat honesty incidents: invented 70/100 style scores (oracleInteractionGuard monitor)',
   },
