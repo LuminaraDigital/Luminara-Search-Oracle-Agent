@@ -1,7 +1,8 @@
 /**
  * Same-entity check for Instant Audit.
  * Prose names this business only when it contains the domain or the full legal name.
- * The site hostname alone is a source, not a name. A shared stem is a different organization.
+ * A generic word from that name is not the name. A shared distinctive word is a different organization.
+ * The site hostname alone is a source, not a name.
  */
 
 export type AuditedEntity = {
@@ -26,6 +27,8 @@ export type WikidataSearchHit = {
 };
 
 const MIN_STEM = 4;
+/** shortcut: agency, digital, realty, suite only, add a word when another brand token false-matches. */
+const GENERIC_NAME_TOKENS = new Set(['agency', 'digital', 'realty', 'suite']);
 
 export const NAMESAKE_OMISSION_NOTE =
   'Omitted search rows about a different organization that only shares the name. They are not this business. Do not cite them or recommend a citation on their domain.';
@@ -83,23 +86,35 @@ function textHasHost(text: string, host: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9-])${escapeRegExp(host)}(?=$|[^a-z0-9.-]|\\.(?![a-z0-9]))`, 'i').test(text);
 }
 
+function brandTokens(brand: string): string[] {
+  return brand.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((token) => token.length > 1);
+}
+
 function distinctPhrase(brand: string, stem: string): string | null {
-  const normalized = brand.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!normalized || normalized === stem) return null;
-  const tokens = normalized.split(/\s+/).filter((token) => token.length > 1);
-  if (tokens.length === 0) return null;
-  if (tokens.length === 1) return tokens[0] === stem ? null : tokens[0];
+  const tokens = brandTokens(brand);
+  if (tokens.length === 0 || tokens.join(' ') === stem) return null;
+  if (tokens.length === 1) return tokens[0] === stem || GENERIC_NAME_TOKENS.has(tokens[0]) ? null : tokens[0];
   return tokens.join(' ');
 }
 
 function phrasePresent(text: string, phrase: string): boolean {
   const words = phrase.split(' ').map(escapeRegExp);
-  return new RegExp(`(?:^|\\W)${words.join('\\W+')}(?:$|\\W)`, 'i').test(text);
+  // A space or a hyphen joins the name. A colon or comma starts another word.
+  return new RegExp(`(?:^|[^a-z0-9])${words.join('(?:\\s+|-)')}(?:$|[^a-z0-9])`, 'i').test(text);
 }
 
 function stemWordPresent(text: string, stem: string): boolean {
   if (stem.length < MIN_STEM) return false;
   return new RegExp(`(?:^|\\W)${escapeRegExp(stem)}(?:$|\\W)`, 'i').test(text);
+}
+
+/** luminarasuite is luminara + suite. The distinctive word alone is someone else. A generic word is not. */
+function compoundWordPresent(text: string, brand: string, stem: string): boolean {
+  const tokens = brandTokens(brand);
+  if (tokens.join('') !== stem) return false;
+  return tokens.some((token) => (
+    token.length >= MIN_STEM && !GENERIC_NAME_TOKENS.has(token) && stemWordPresent(text, token)
+  ));
 }
 
 function namesakeHostInText(text: string, audited: string): boolean {
@@ -149,13 +164,17 @@ export function classifyMention(entity: AuditedEntity, row: MentionRow): Mention
   if (textHasHost(blob, audited)) return 'same';
   if (urlNamesake || namesakeHostInText(blob, audited)) return 'namesake';
 
-  const phrase = distinctPhrase(entity.brandName || '', stem);
+  const brand = entity.brandName || '';
+  const phrase = distinctPhrase(brand, stem);
   const body = echoedLabelBody(blob, phrase, row.query);
-  if (body && (stemWordPresent(body, stem) || namesakeHostInText(body, audited)) && !(phrase && phrasePresent(body, phrase))) {
+  const sharesWord = (value: string): boolean => (
+    stemWordPresent(value, stem) || compoundWordPresent(value, brand, stem)
+  );
+  if (body && !(phrase && phrasePresent(body, phrase)) && (sharesWord(body) || namesakeHostInText(body, audited))) {
     return 'namesake';
   }
   if (phrase && phrasePresent(blob, phrase) && !urlNamesake) return 'same';
-  if (stemWordPresent(blob, stem) && !ownSite) return 'namesake';
+  if (sharesWord(blob) && !ownSite) return 'namesake';
   if (ownSite) return 'source';
   return 'other';
 }

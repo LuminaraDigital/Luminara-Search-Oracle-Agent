@@ -712,7 +712,7 @@ describe('guest full audit sign-in', () => {
     expect(guestNeedsFullAuditSignIn('byok_or_signin')).toBe(true);
     expect(guestNeedsFullAuditSignIn('signed_in_hosted')).toBe(false);
     requestGuestFullAuditSignIn('clinic.example');
-    expect(seen[0]?.detail).toEqual({ mode: 'signin' });
+    expect(seen[0]?.detail).toEqual({ mode: 'signin', guestAudit: true });
     expect(draftPersistenceService.getDraft(DRAFT_KEYS.AUDIT_URL)).toBe('clinic.example');
     storage.luminara_groq_key = 'gsk_test';
     expect(guestNeedsFullAuditSignIn('byok_or_signin')).toBe(false);
