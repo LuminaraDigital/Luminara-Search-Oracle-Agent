@@ -223,6 +223,7 @@ export async function deleteProject(
       db.prepare(`DELETE FROM project_action_outcomes WHERE account_id = ? AND project_id = ?`).bind(accountId, id),
       db.prepare(`DELETE FROM project_monitor_alerts WHERE account_id = ? AND project_id = ?`).bind(accountId, id),
       db.prepare(`DELETE FROM project_monitors WHERE account_id = ? AND project_id = ?`).bind(accountId, id),
+      db.prepare(`DELETE FROM mk_gsc_snapshots WHERE account_id = ? AND project_id = ?`).bind(accountId, id),
       db.prepare(`DELETE FROM project_industries WHERE project_id = ?`).bind(id),
       db.prepare(`DELETE FROM recovery_runs WHERE account_id = ? AND project_id = ?`).bind(accountId, id),
       db.prepare(
