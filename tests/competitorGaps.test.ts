@@ -16,7 +16,9 @@ const OWNER = 4301;
 const VIEWER = 4302;
 const STRANGER = 4303;
 const DAY = 24 * 60 * 60 * 1000;
-const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
+// Relative to now: the 90 day read window and 180 day retention use the real clock.
+const T0 = Date.now() - 20 * DAY;
+const T0_DAY = new Date(T0).toISOString().slice(0, 10);
 
 function signInitData(userId: number): string {
   const fields: Record<string, string> = {
@@ -122,8 +124,8 @@ describe('MK-2b competitor gaps', () => {
     expect(finding.category).toBe('competitor_gap');
     expect(finding.severity).toBe('low');
     expect(finding.evidence.competitors).toEqual(['rival.example']);
-    expect(finding.evidence.sampleDate).toBe('2026-12-01');
-    expect(finding.description).toBe('A Tavily answer to "best agent in Richmond" cited competitor rival.example, not harbour.example (latest 2026-12-01).');
+    expect(finding.evidence.sampleDate).toBe(T0_DAY);
+    expect(finding.description).toBe(`A Tavily answer to "best agent in Richmond" cited competitor rival.example, not harbour.example (latest ${T0_DAY}).`);
   });
 
   it('makes no gap when the business is cited', async () => {
@@ -235,6 +237,104 @@ describe('MK-2b competitor gaps', () => {
     expect(await count(on)).toBe(3);
     await recordAiAnswerSamples(on, 'acct', 'harbour.example', three);
     expect(await count(on)).toBe(3);
+  });
+
+  it('closes an open gap when a later sample cites the business, and leaves done and wont_fix alone', async () => {
+    const env = makeEnv();
+    const { accountId, project } = await seedOwner(env);
+    await saveDna(env, accountId, ['rival.example']);
+    await recordAiAnswerSamples(env, accountId, 'harbour.example', sample('harbour.example', T0, [
+      { q: 'q open', cited: ['rival.example'] },
+      { q: 'q done', cited: ['rival.example'] },
+      { q: 'q wont', cited: ['rival.example'] },
+    ]));
+    const first = (await (await call(env, OWNER, project.id, 'POST'))!.json()) as Refresh;
+    expect(first.findings).toHaveLength(3);
+    const byQuery = (q: string) => first.findings.find((f) => f.evidence.query === q)!;
+    await env.DB!.prepare(`UPDATE audit_findings SET status = 'done' WHERE id = ?`).bind(byQuery('q done').id).run();
+    await env.DB!.prepare(`UPDATE audit_findings SET status = 'wont_fix' WHERE id = ?`).bind(byQuery('q wont').id).run();
+    await recordAiAnswerSamples(env, accountId, 'harbour.example', sample('harbour.example', T0 + DAY, [
+      { q: 'q open', cited: ['rival.example'], own: true },
+      { q: 'q done', cited: ['rival.example'], own: true },
+      { q: 'q wont', cited: ['rival.example'], own: true },
+    ]));
+    const second = (await (await call(env, OWNER, project.id, 'POST'))!.json()) as Refresh;
+    expect(second.findings).toEqual([]);
+    expect(second.closed).toBe(1);
+    const rows = await env.DB!.prepare(`SELECT id, status, evidence_json FROM audit_findings`).all<{ id: string; status: string; evidence_json: string }>();
+    const status = Object.fromEntries((rows.results || []).map((r) => [r.id, r.status]));
+    expect(status[byQuery('q open').id]).toBe('done');
+    expect(status[byQuery('q done').id]).toBe('done');
+    expect(status[byQuery('q wont').id]).toBe('wont_fix');
+    const closedRow = (rows.results || []).find((r) => r.id === byQuery('q open').id)!;
+    const newest = await env.DB!.prepare(`SELECT id FROM ai_answer_samples WHERE query = 'q open' AND business_cited = 1`).first<{ id: string }>();
+    const evidence = JSON.parse(closedRow.evidence_json) as { closed: { reason: string; sampleId: string; note: string } };
+    expect(evidence.closed.reason).toBe('business_cited');
+    expect(evidence.closed.sampleId).toBe(newest!.id);
+    expect(evidence.closed.note).toBe(
+      `Closed automatically: the newest AI answer (sample ${newest!.id}, ${new Date(T0 + DAY).toISOString().slice(0, 10)}) cited harbour.example.`,
+    );
+    // The untouched ones keep their old evidence.
+    const keptDone = (rows.results || []).find((r) => r.id === byQuery('q done').id)!;
+    expect(JSON.parse(keptDone.evidence_json).closed).toBeUndefined();
+  });
+
+  it('deletes this account\'s samples older than 180 days when it stores a new one', async () => {
+    const env = makeEnv();
+    const insert = (id: string, acct: string, at: number) =>
+      env.DB!.prepare(
+        `INSERT INTO ai_answer_samples (id, account_id, domain, query, provider, business_cited, cited_domains_json, answered_at, created_at)
+         VALUES (?, ?, 'harbour.example', 'q', 'Tavily', 0, '[]', ?, 1)`,
+      ).bind(id, acct, at).run();
+    await insert('old-mine', 'acct', Date.now() - 200 * DAY);
+    await insert('recent-mine', 'acct', Date.now() - 170 * DAY);
+    await insert('old-other', 'other', Date.now() - 200 * DAY);
+    await recordAiAnswerSamples(env, 'acct', 'harbour.example', sample('harbour.example', Date.now(), [{ q: 'q', cited: [] }]));
+    const ids = ((await env.DB!.prepare(`SELECT id FROM ai_answer_samples ORDER BY id`).all<{ id: string }>()).results || []).map((r) => r.id);
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain('recent-mine');
+    expect(ids).toContain('old-other');
+    expect(ids).not.toContain('old-mine');
+  });
+
+  it('keeps an older topic in view when a recent topic has many samples', async () => {
+    const env = makeEnv();
+    const { accountId, project } = await seedOwner(env);
+    await saveDna(env, accountId, ['rival.example']);
+    const now = Date.now();
+    const insert = env.DB!.prepare(
+      `INSERT INTO ai_answer_samples (id, account_id, domain, query, provider, business_cited, cited_domains_json, answered_at, created_at)
+       VALUES (?, ?, 'harbour.example', ?, 'Tavily', 0, '["rival.example"]', ?, 1)`,
+    );
+    await env.DB!.batch([
+      insert.bind('old-topic', accountId, 'quiet question', now - 60 * DAY),
+      ...Array.from({ length: 400 }, (_, i) => insert.bind(`busy-${i}`, accountId, 'busy question', now - i * 60_000)),
+    ]);
+    const body = (await (await call(env, OWNER, project.id, 'POST'))!.json()) as Refresh;
+    const queries = body.findings.map((f) => f.evidence.query).sort();
+    expect(queries).toEqual(['busy question', 'quiet question']);
+    const busy = body.findings.find((f) => f.evidence.query === 'busy question')!;
+    expect(busy.evidence.evidenceCount).toBe(10);
+    expect(busy.severity).toBe('high');
+    expect(body.samples).toBe(11);
+  });
+
+  it('stores a staff member\'s sample under the client project account', async () => {
+    const env = makeEnv();
+    const { accountId } = await seedOwner(env, 'client.example');
+    await env.DB!.prepare(`INSERT INTO client_workspaces (id, account_id, name, created_at, updated_at) VALUES ('ws1', ?, 'Agency', 1, 1)`).bind(accountId).run();
+    await env.DB!.prepare(
+      `INSERT INTO client_workspace_members (workspace_id, email, user_id, role, client_id, status, invited_at)
+       VALUES ('ws1', 's@example.com', ?, 'staff', NULL, 'active', 1)`,
+    ).bind(String(VIEWER)).run();
+    const staff = { id: String(VIEWER), source: 'telegram', accountId: String(VIEWER) } as const;
+    await recordAiAnswerSamples(env, staff.accountId, 'client.example', sample('client.example', T0, [{ q: 'q', cited: [] }]), staff);
+    await recordAiAnswerSamples(env, staff.accountId, 'unrelated.example', sample('unrelated.example', T0, [{ q: 'q', cited: [] }]), staff);
+    const rows = (await env.DB!.prepare(`SELECT domain, account_id FROM ai_answer_samples ORDER BY domain`).all<{ domain: string; account_id: string }>()).results;
+    expect(rows).toEqual([
+      { domain: 'client.example', account_id: accountId },
+      { domain: 'unrelated.example', account_id: String(VIEWER) },
+    ]);
   });
 
   it('rejects a client-viewer with 403 and another account with 404', async () => {

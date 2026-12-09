@@ -22,6 +22,7 @@ import {
   type AiSampleReasonCode,
 } from '../services/audit/aiAnswerSample';
 import type { Env } from './env';
+import type { HostedIdentity } from './userTypes';
 import { recordAiAnswerSamples } from './aiAnswerSampleStore';
 import { safeLog } from './logRedaction';
 import { meterDailyUse } from './securityHardening';
@@ -152,14 +153,14 @@ async function dailyUsed(env: Env, prefix: string, id: string): Promise<number |
   }
 }
 
-async function callerOf(request: Request, env: Env): Promise<{ tier: Tier; accountId: string; ip: string }> {
+async function callerOf(request: Request, env: Env): Promise<{ tier: Tier; accountId: string; ip: string; user?: HostedIdentity }> {
   const ip = clientIp(request);
   try {
     const who = await identify(request, env);
     if (!who.user) return { tier: 'guest', accountId: '', ip };
     const sub = await getActiveSubscription(env, who.user);
-    if (sub) return { tier: 'paid', accountId: billingId(who.user), ip };
-    return { tier: 'free', accountId: billingId(who.user), ip };
+    if (sub) return { tier: 'paid', accountId: billingId(who.user), ip, user: who.user };
+    return { tier: 'free', accountId: billingId(who.user), ip, user: who.user };
   } catch {
     return { tier: 'guest', accountId: '', ip };
   }
@@ -209,7 +210,7 @@ export async function collectAiAnswerSample(
   const cached = await readCached(input.host);
   if (cached) {
     const reused = present(cached, caller.tier);
-    await recordAiAnswerSamples(env, caller.accountId, input.host, reused);
+    await recordAiAnswerSamples(env, caller.accountId, input.host, reused, caller.user);
     return reused;
   }
 
@@ -293,6 +294,6 @@ export async function collectAiAnswerSample(
   await writeCached(input.host, body);
   safeLog('free_ai_sample', { outcome: 'measured', prompts: rows.length });
   const measured = present(body, caller.tier);
-  await recordAiAnswerSamples(env, caller.accountId, input.host, measured);
+  await recordAiAnswerSamples(env, caller.accountId, input.host, measured, caller.user);
   return measured;
 }

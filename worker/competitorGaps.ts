@@ -13,7 +13,10 @@ import { sampleHost } from './aiAnswerSampleStore';
 import { randomId, rowToPublic, upsertAuditFinding, type FindingRow } from './findingsService';
 import { findingStableKey } from '../services/audit/findingStableKey';
 import {
+  citesBusiness,
   deriveGaps,
+  gapHost,
+  topicKey,
   gapSummary,
   gapTitle,
   type CompetitorGap,
@@ -22,7 +25,9 @@ import {
 import type { SeoProject } from '../services/projects/types';
 
 const SAMPLE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
-const MAX_SAMPLES = 300;
+/** Newest samples read per question, so a busy topic cannot push an older one out. */
+const MAX_SAMPLES_PER_TOPIC = 10;
+const MAX_SAMPLES = 2000;
 const MAX_GAPS = 20;
 
 type SampleDbRow = {
@@ -62,9 +67,13 @@ function parseDomains(raw: string): string[] {
 
 async function storedSamples(env: Env, accountId: string, domain: string, now: number): Promise<GapSample[]> {
   const res = await env.DB!.prepare(
-    `SELECT id, query, provider, business_cited, cited_domains_json, answered_at
-       FROM ai_answer_samples
-      WHERE account_id = ? AND domain = ? AND answered_at >= ?
+    `SELECT id, query, provider, business_cited, cited_domains_json, answered_at FROM (
+       SELECT *, ROW_NUMBER() OVER (
+         PARTITION BY lower(trim(query)) ORDER BY answered_at DESC, id ASC
+       ) AS rn
+         FROM ai_answer_samples
+        WHERE account_id = ? AND domain = ? AND answered_at >= ?
+     ) WHERE rn <= ${MAX_SAMPLES_PER_TOPIC}
       ORDER BY answered_at DESC, id ASC LIMIT ?`,
   )
     .bind(accountId, domain, now - SAMPLE_WINDOW_MS, MAX_SAMPLES)
@@ -95,10 +104,65 @@ function evidenceFor(gap: CompetitorGap, domain: string) {
   };
 }
 
+/**
+ * Closes open gap findings that the current samples no longer support. The usual cause is that
+ * the newest answer now cites the business. wont_fix and done findings are never touched.
+ */
+async function closeStaleGaps(
+  env: Env,
+  project: SeoProject,
+  domain: string,
+  keep: ReadonlySet<string>,
+  samples: readonly GapSample[],
+  now: number,
+): Promise<number> {
+  const open = await env.DB!.prepare(
+    `SELECT id, stable_key, evidence_json FROM audit_findings
+      WHERE account_id = ? AND domain = ? AND category = 'competitor_gap' AND status IN ('open', 'in_progress')`,
+  )
+    .bind(project.accountId, domain)
+    .all<{ id: string; stable_key: string; evidence_json: string | null }>();
+  let closed = 0;
+  for (const row of open.results || []) {
+    if (keep.has(row.stable_key)) continue;
+    let evidence: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = row.evidence_json ? JSON.parse(row.evidence_json) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) evidence = parsed as Record<string, unknown>;
+    } catch {
+      evidence = {};
+    }
+    const key = typeof evidence.query === 'string' ? topicKey(evidence.query) : '';
+    const newest = samples
+      .filter((sample) => topicKey(sample.query) === key)
+      .reduce<GapSample | null>((a, b) => (!a || b.answeredAt > a.answeredAt ? b : a), null);
+    const cited = newest !== null && citesBusiness(newest, gapHost(domain));
+    const note = newest && cited
+      ? `Closed automatically: the newest AI answer (sample ${newest.id}, ${new Date(newest.answeredAt).toISOString().slice(0, 10)}) cited ${domain}.`
+      : 'Closed automatically: the stored AI answer samples no longer show a rival cited without the business.';
+    await env.DB!.prepare(
+      `UPDATE audit_findings SET status = 'done', evidence_json = ?, updated_at = ?
+        WHERE id = ? AND account_id = ? AND status IN ('open', 'in_progress')`,
+    )
+      .bind(
+        JSON.stringify({
+          ...evidence,
+          closed: { reason: cited ? 'business_cited' : 'no_longer_a_gap', note, sampleId: newest?.id ?? null, closedAt: new Date(now).toISOString() },
+        }),
+        now,
+        row.id,
+        project.accountId,
+      )
+      .run();
+    closed += 1;
+  }
+  return closed;
+}
+
 export async function refreshCompetitorGaps(
   env: Env,
   project: SeoProject,
-): Promise<{ created: number; updated: number; samples: number; findings: ReturnType<typeof rowToPublic>[] }> {
+): Promise<{ created: number; updated: number; closed: number; samples: number; findings: ReturnType<typeof rowToPublic>[] }> {
   const domain = sampleHost(project.domain);
   const now = Date.now();
   const samples = await storedSamples(env, project.accountId, domain, now);
@@ -139,7 +203,9 @@ export async function refreshCompetitorGaps(
     if (!before) created += 1;
     findings.push(rowToPublic(row));
   }
-  return { created, updated: findings.length - created, samples: samples.length, findings };
+  const keep = new Set(findings.map((finding) => finding.stableKey));
+  const closed = await closeStaleGaps(env, project, domain, keep, samples, now);
+  return { created, updated: findings.length - created, closed, samples: samples.length, findings };
 }
 
 async function listGapFindings(env: Env, project: SeoProject) {

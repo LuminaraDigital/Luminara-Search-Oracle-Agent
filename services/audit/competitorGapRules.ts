@@ -58,7 +58,7 @@ export function gapSeverity(evidenceCount: number): CompetitorGap['severity'] {
   return 'low';
 }
 
-function citesBusiness(sample: GapSample, own: string): boolean {
+export function citesBusiness(sample: GapSample, own: string): boolean {
   return sample.businessCited || sample.citedDomains.some((domain) => gapHost(domain) === own);
 }
 
