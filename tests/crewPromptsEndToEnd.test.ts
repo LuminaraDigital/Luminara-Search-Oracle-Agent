@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/index';
 import { handleOracleChatSse } from '../worker/oracleChat';
-import { recordCorrection, publishGatedPrompt } from '../worker/rsiCorrections';
+import { listRecentCorrections, recordCorrection, publishGatedPrompt, rollbackGatedPrompt } from '../worker/rsiCorrections';
 import { upsertAgentSkillVersion } from '../worker/agentSkills';
 import { rememberConstraint } from '../worker/scopedMemory';
 import { createProject } from '../worker/projectService';
@@ -174,6 +174,40 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     expect(unscoped).toContain('- For www.bakery.example:');
     expect(unscoped).toContain('- For bakery.example:');
     expect(unscoped).toContain('- For florist.example:');
+
+    // Stale, deleted or foreign projectId must not fall back to all-site corrections.
+    await chat(env, { message: 'When are we open?', projectId: 'proj_missing_or_foreign' });
+    const missingScope = calls[2].body.messages[0].content;
+    expect(missingScope).not.toContain('We are closed on Sundays');
+    expect(missingScope).not.toContain('We deliver on Tuesdays');
+
+    // listRecentCorrections normalizes uppercase and leading www. on the domain filter.
+    const normalized = await listRecentCorrections(env, 'acct_crew', { domain: 'WWW.BAKERY.EXAMPLE', limit: 8 });
+    expect(normalized).toHaveLength(2);
+  });
+
+  it('still answers with the bundled Oracle role when agent_skills throws a transient D1 error', async () => {
+    const db = createSqliteD1();
+    const broken = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== 'prepare') return Reflect.get(target, prop, receiver);
+        return (sql: string) => {
+          if (/agent_skills/i.test(sql)) throw new Error('D1_TIMEOUT');
+          return target.prepare(sql);
+        };
+      },
+    });
+    const env = oracleEnv(broken as typeof db);
+    const calls = stubModel();
+    const warn = vi.mocked(console.warn);
+    const { status, events } = await chat(env, { message: 'Explain my audit report' });
+    expect(status).toBe(200);
+    expect(calls[0].body.messages[0].content).toContain(TEAMMATE_PROMPTS.oracle);
+    const logged = warn.mock.calls.map((args) => String(args[0]));
+    expect(logged.some((l) => l.includes('oracle_role_load_failed'))).toBe(true);
+    const provenance = events.find((e) => e.event === 'provenance')?.data;
+    expect(provenance.skillVersion).toBe(0);
+    expect(events.map((e) => e.event)).toContain('done');
   });
 
   it('still answers with the crew prompt when the corrections, memory and owner-rules reads fail', async () => {
@@ -325,6 +359,60 @@ describe('prompt publishing refuses other brands', () => {
     const accepted = await publish(env, '# Your role: Luminara Oracle\nAnswer in two lines.', '10.9.0.2');
     expect(accepted.status).toBe(201);
     expect(((await accepted.json()) as { version: number }).version).toBe(1);
+  });
+
+  it('admin /enable refuses to re-enable a pre-gate branded version while allowing disable', async () => {
+    const db = createSqliteD1();
+    const env = adminEnv(db);
+    await db
+      .prepare(
+        "INSERT INTO agent_skills (skill_slug, version, enabled, prompt_body, created_at, created_by, notes) VALUES ('oracle-chat', 1, 0, 'You are Claude.', ?, 'legacy', 'pre-gate')",
+      )
+      .bind(Date.now())
+      .run();
+    const enableRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/admin/skills/oracle-chat/enable', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-admin-secret': 'crew-admin-secret', 'cf-connecting-ip': '10.9.0.3' },
+        body: JSON.stringify({ version: 1, enabled: true }),
+      }),
+      env,
+      ctx,
+    );
+    expect(enableRes.status).toBe(400);
+    const enableBody = (await enableRes.json()) as { code: string };
+    expect(enableBody.code).toBe('PROMPT_NAMES_OTHER_BRAND');
+    const row = await db.prepare("SELECT enabled FROM agent_skills WHERE skill_slug = 'oracle-chat' AND version = 1").first<{ enabled: number }>();
+    expect(row?.enabled).toBe(0);
+
+    const disableRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/admin/skills/oracle-chat/enable', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-admin-secret': 'crew-admin-secret', 'cf-connecting-ip': '10.9.0.4' },
+        body: JSON.stringify({ version: 1, enabled: false }),
+      }),
+      env,
+      ctx,
+    );
+    expect(disableRes.status).toBe(200);
+  });
+
+  it('rollbackGatedPrompt refuses to restore a legacy branded previous version', async () => {
+    const db = createSqliteD1();
+    const env = oracleEnv(db);
+    await upsertAgentSkillVersion(env, { slug: 'oracle-chat', promptBody: 'You are ChatGPT.' });
+    const published = await publishGatedPrompt(env, 'acct_crew', {
+      slug: 'oracle-chat',
+      promptBody: '# Your role\nYou are Luminara Oracle. Answer briefly.',
+      evidenceRefs: ['eval:run-2'],
+      changesAlreadyThisRound: 0,
+    });
+    expect(published.version).toBe(2);
+    const rolled = await rollbackGatedPrompt(env, 'acct_crew', 'oracle-chat');
+    expect(rolled.disabledVersion).toBe(2);
+    expect(rolled.restoredVersion).toBeNull();
+    const v1 = await db.prepare("SELECT enabled FROM agent_skills WHERE skill_slug = 'oracle-chat' AND version = 1").first<{ enabled: number }>();
+    expect(v1?.enabled).toBe(0);
   });
 
   it('self-improvement gate: publishGatedPrompt refuses a branded prompt with the luminara-only check', async () => {

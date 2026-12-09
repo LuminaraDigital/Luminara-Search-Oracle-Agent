@@ -12,7 +12,8 @@ import {
   type OutcomeSignal,
   type RewardWeights,
 } from '../services/rl/luminaraRewardFunctions';
-import { setAgentSkillEnabled, upsertAgentSkillVersion } from './agentSkills';
+import { readAgentSkillVersion, setAgentSkillEnabled, upsertAgentSkillVersion } from './agentSkills';
+import { isLuminaraOnly } from '../services/prompts/crew';
 import { RsiUserError } from './rsiErrors';
 
 const ROUND_MS = 24 * 60 * 60 * 1000;
@@ -96,8 +97,9 @@ export async function listRecentCorrections(
   opts: { domain: string | null; limit: number },
 ): Promise<Array<Pick<UserCorrection, 'domain' | 'badExcerpt' | 'goodExcerpt' | 'createdAt'>>> {
   const db = requireDb(env);
-  const siteFilter = opts.domain ? 'AND domain IN (?, ?)' : '';
-  const binds: unknown[] = opts.domain ? [accountId, opts.domain, `www.${opts.domain}`] : [accountId];
+  const bareDomain = opts.domain ? opts.domain.trim().toLowerCase().replace(/^www\./, '') : null;
+  const siteFilter = bareDomain ? 'AND domain IN (?, ?)' : '';
+  const binds: unknown[] = bareDomain ? [accountId, bareDomain, `www.${bareDomain}`] : [accountId];
   try {
     const rows = await db
       .prepare(
@@ -366,7 +368,16 @@ export async function rollbackGatedPrompt(env: Env, accountId: string, slug: str
       .first<{ version: number; previous_version: number | null }>();
     if (!row) throw new RsiUserError('No gated prompt publish to roll back.', 404);
     await setAgentSkillEnabled(env, clean, row.version, false);
-    if (row.previous_version != null) await setAgentSkillEnabled(env, clean, row.previous_version, true);
+    let restoredVersion: number | null = null;
+    if (row.previous_version != null) {
+      const prevSkill = await readAgentSkillVersion(env, clean, row.previous_version);
+      if (prevSkill && isLuminaraOnly(prevSkill.promptBody)) {
+        await setAgentSkillEnabled(env, clean, row.previous_version, true);
+        restoredVersion = row.previous_version;
+      } else if (prevSkill) {
+        await setAgentSkillEnabled(env, clean, row.previous_version, false);
+      }
+    }
     await db
       .prepare(`UPDATE rsi_prompt_changes SET counts_toward_cap = 0 WHERE account_id = ? AND slug = ? AND version = ?`)
       .bind(accountId, clean, row.version)
@@ -379,7 +390,7 @@ export async function rollbackGatedPrompt(env: Env, accountId: string, slug: str
       )
       .bind(crypto.randomUUID(), accountId, clean, row.version, row.previous_version, 'rollback', Date.now())
       .run();
-    return { disabledVersion: row.version, restoredVersion: row.previous_version };
+    return { disabledVersion: row.version, restoredVersion };
   } catch (err) {
     rethrow(err);
   }
