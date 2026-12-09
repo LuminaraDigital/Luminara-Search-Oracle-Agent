@@ -57,3 +57,61 @@ export async function approvalModeFor(env: Env, accountId: string, projectId: st
     throw err;
   }
 }
+
+/**
+ * Re-checked when a request is spent (MK-4). Under a client or both rule, every required step needs an
+ * approved row for the live body hash from someone who is still allowed to give it. This catches a rule
+ * changed, or an approver revoked, after the approval was given. Under `staff` nothing extra is needed.
+ */
+export async function signoffSatisfied(
+  env: Env,
+  p: { accountId: string; projectId: string; requestId: string; bodyHash: string },
+): Promise<boolean> {
+  const mode = await approvalModeFor(env, p.accountId, p.projectId);
+  if (mode === 'staff') return true;
+  const project = await env.DB!.prepare(`SELECT client_id FROM projects WHERE id = ? AND account_id = ?`)
+    .bind(p.projectId, p.accountId)
+    .first<{ client_id: string | null }>();
+  const steps = await env.DB!.prepare(
+    `SELECT step, decided_by FROM publish_approval_steps
+     WHERE request_id = ? AND account_id = ? AND decision = 'approved' AND body_hash = ?`,
+  )
+    .bind(p.requestId, p.accountId, p.bodyHash)
+    .all<{ step: string; decided_by: string }>();
+  for (const step of requiredSteps(mode)) {
+    const hit = (steps.results ?? []).find((s) => s.step === step);
+    if (!hit) return false;
+    const allowed =
+      step === 'client'
+        ? await env.DB!.prepare(
+            `SELECT 1 AS ok FROM client_workspace_members m JOIN client_workspaces w ON w.id = m.workspace_id
+             WHERE m.user_id = ? AND w.account_id = ? AND m.role = 'client_viewer' AND m.status = 'active'
+               AND m.client_approver = 1 AND m.client_id = ? LIMIT 1`,
+          )
+            .bind(hit.decided_by, p.accountId, project?.client_id ?? '')
+            .first()
+        : await env.DB!.prepare(
+            `SELECT 1 AS ok FROM client_workspace_members m JOIN client_workspaces w ON w.id = m.workspace_id
+             WHERE m.user_id = ? AND w.account_id = ? AND m.status = 'active'
+               AND (m.role = 'owner' OR (m.role = 'staff' AND m.publish_approver = 1)) LIMIT 1`,
+          )
+            .bind(hit.decided_by, p.accountId)
+            .first();
+    if (!allowed) return false;
+  }
+  return true;
+}
+
+/** Removes step approvals still waiting on a pending request for one client (all approvers, or one person). */
+export async function voidPendingSteps(env: Env, accountId: string, clientId: string, decidedBy?: string): Promise<void> {
+  await env.DB!.prepare(
+    `DELETE FROM publish_approval_steps
+     WHERE account_id = ? AND decision = 'approved'${decidedBy ? ' AND decided_by = ?' : ''}
+       AND request_id IN (
+         SELECT id FROM mcp_action_requests
+         WHERE user_id = ? AND kind = 'publish' AND status = 'pending'
+           AND project_id IN (SELECT id FROM projects WHERE account_id = ? AND client_id = ?))`,
+  )
+    .bind(...(decidedBy ? [accountId, decidedBy, accountId, accountId, clientId] : [accountId, accountId, accountId, clientId]))
+    .run();
+}

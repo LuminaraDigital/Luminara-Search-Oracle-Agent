@@ -34,7 +34,7 @@ import {
 } from './wordpressPublish';
 import { billingId, sha256Hex } from './workerUtils';
 import { flagEnabled } from './preprodFlags';
-import { approvalModeFor } from './agencyPolicy';
+import { approvalModeFor, signoffSatisfied } from './agencyPolicy';
 
 export const PUBLISH_TARGET_WORDPRESS = 'wordpress';
 /** A schedule must be at least this far ahead when it is requested. */
@@ -384,6 +384,10 @@ export async function executePublish(
   const now = input.now ?? Date.now();
   if (ready.args.scheduledFor !== null && ready.args.scheduledFor <= now) {
     return fail(409, 'SCHEDULE_PASSED', 'The scheduled time has passed. Start again with a new time.');
+  }
+  // MK-4: a rule or approver changed after approval must not let the request through without the client.
+  if (!(await signoffSatisfied(env, { accountId: input.accountId, projectId, requestId: row.id, bodyHash: ready.args.bodyHash }))) {
+    return fail(409, 'SIGNOFF_REQUIRED', 'This client now needs sign-off that has not been given. Ask the approver to approve it again.');
   }
   // The approval is rebuilt from the asset as it is now, so an edit since approval finds nothing to spend.
   const approvalId = await consumePublishApproval(env, input.accountId, projectId, ready.args, row.id);

@@ -31,6 +31,7 @@ import {
   agencyEnabled,
   approvalModeFor,
   requiredSteps,
+  voidPendingSteps,
   type ApprovalMode,
   type ApprovalStep,
 } from './agencyPolicy';
@@ -288,6 +289,8 @@ export async function setApprovalPolicy(
   )
     .bind(workspace.id, own, clientId, mode, user.id, Date.now())
     .run();
+  // A changed rule starts every waiting request over: steps given under the old rule do not carry across.
+  await voidPendingSteps(env, own, clientId);
   return { ok: true, mode };
 }
 
@@ -302,6 +305,14 @@ export async function setClientApprover(
   const workspace = await workspaceForAccount(env, billingId(user));
   const email = normalizeEmail(input.email);
   if (!workspace || !email) return fail(403, 'NOT_OWNER', 'Only the workspace owner can change this.');
+  const member = await env.DB.prepare(
+    `SELECT user_id, client_id FROM client_workspace_members WHERE workspace_id = ? AND lower(email) = ? AND role = 'client_viewer'`,
+  )
+    .bind(workspace.id, email)
+    .first<{ user_id: string | null; client_id: string | null }>();
+  if (member?.user_id && member.client_id && !input.allowed) {
+    await voidPendingSteps(env, workspace.accountId, member.client_id, member.user_id);
+  }
   const res = await env.DB.prepare(
     `UPDATE client_workspace_members SET client_approver = ? WHERE workspace_id = ? AND lower(email) = ? AND role = 'client_viewer'`,
   )

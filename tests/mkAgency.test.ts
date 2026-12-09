@@ -51,6 +51,7 @@ async function setup(opts: { agency?: string } = {}): Promise<Harness> {
       ('asset2', '${ACCOUNT}', 'blog_post', 'Other', 'Second client text.', 'ready', '${P2}', 'wordpress', NULL, 1, 1);
     INSERT INTO client_workspaces (id, account_id, name, created_at, updated_at) VALUES ('ws1', '${ACCOUNT}', 'Agency', 1, 1);
     INSERT INTO client_workspace_members (workspace_id, email, user_id, role, client_id, status, invited_at, publish_approver, client_approver) VALUES
+      ('ws1', 'owner@x.com', 'tg-owner', 'owner', NULL, 'active', 1, 0, 0),
       ('ws1', 'staff@x.com', 'tg-staff', 'staff', NULL, 'active', 1, 1, 0),
       ('ws1', 'staff2@x.com', 'tg-staff2', 'staff', NULL, 'active', 1, 0, 0),
       ('ws1', 'ca@x.com', 'tg-ca', 'client_viewer', 'c1', 'active', 1, 0, 1),
@@ -182,7 +183,7 @@ describe('MK-4 client approver', () => {
     expect(rows(h, `SELECT step, decision, note FROM publish_approval_steps`)).toEqual([
       { step: 'client', decision: 'rejected', note: 'Wrong price on the second line.' },
     ]);
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -208,7 +209,7 @@ describe('MK-4 two-step approval', () => {
     expect(await decide(h, STAFF, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: true, status: 'waiting', waitingFor: 'client' });
     expect(rows(h, `SELECT status FROM mcp_action_requests`)).toEqual([{ status: 'pending' }]);
     // Not spendable after one step, and the MK-3 route cannot finish it.
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
     expect(await decidePublish(h.env, h.deps, { accountId: ACCOUNT, user: OWNER, requestId: req.requestId, decision: 'approve', seenBodyHash: req.preview.bodyHash }))
       .toMatchObject({ ok: false, code: 'USE_AGENCY_APPROVAL' });
     const pending = await listPendingApprovals(h.env, CLIENT_A, P1);
@@ -234,7 +235,7 @@ describe('MK-4 two-step approval', () => {
     // Reverting the edit does not bring the staff step back.
     h.db.sqlite.exec(`UPDATE prepared_assets SET body_md = 'First paragraph.' WHERE id = 'asset1'`);
     expect(await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: false, code: 'STAFF_FIRST' });
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -245,7 +246,7 @@ describe('MK-4 two-step approval', () => {
     await decide(h, STAFF, req.requestId, req.preview.bodyHash);
     await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash);
     h.db.sqlite.exec(`UPDATE prepared_assets SET title = 'Changed' WHERE id = 'asset1'`);
-    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -257,6 +258,50 @@ describe('MK-4 two-step approval', () => {
     await decide(h, STAFF, req.requestId, req.preview.bodyHash);
     expect(await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash, { decision: 'reject', note: 'No.' })).toMatchObject({ ok: true, status: 'denied' });
     expect(await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: false, code: 'ALREADY_DECIDED' });
+  });
+});
+
+describe('MK-4 sign-off re-checked when the request is spent', () => {
+  it('refuses a staff-approved request once the owner switches the client to client or both', async () => {
+    for (const mode of ['client', 'both']) {
+      const h = await setup();
+      const req = await request(h);
+      expect(await decide(h, STAFF, req.requestId, req.preview.bodyHash)).toMatchObject({ ok: true, status: 'approved' });
+      await setMode(h, mode);
+      expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
+      expect(h.fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('starts waiting requests over when the rule changes', async () => {
+    const h = await setup();
+    await setMode(h, 'both');
+    const req = await request(h);
+    await decide(h, STAFF, req.requestId, req.preview.bodyHash);
+    expect(rows(h, `SELECT step FROM publish_approval_steps`)).toHaveLength(1);
+    await setMode(h, 'client');
+    expect(rows(h, `SELECT step FROM publish_approval_steps`)).toEqual([]);
+  });
+
+  it('refuses an approved request after its client approver is revoked, and drops their waiting steps', async () => {
+    const h = await setup();
+    await setMode(h, 'both');
+    const req = await request(h);
+    await decide(h, STAFF, req.requestId, req.preview.bodyHash);
+    await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash);
+    expect(await setClientApprover(h.env, OWNER, { email: 'ca@x.com', allowed: false })).toMatchObject({ ok: true });
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
+    expect(h.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses when a staff step was given by someone whose grant was removed', async () => {
+    const h = await setup();
+    await setMode(h, 'both');
+    const req = await request(h);
+    await decide(h, STAFF, req.requestId, req.preview.bodyHash);
+    await decide(h, CLIENT_A, req.requestId, req.preview.bodyHash);
+    h.db.sqlite.exec(`UPDATE client_workspace_members SET publish_approver = 0 WHERE user_id = 'tg-staff'`);
+    expect(await executePublish(h.env, h.deps, { accountId: ACCOUNT, requestId: req.requestId })).toMatchObject({ ok: false, code: 'SIGNOFF_REQUIRED' });
   });
 });
 
