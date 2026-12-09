@@ -7,13 +7,6 @@ export type CrewTeammate = 'oracle' | 'auditor' | 'fixer' | 'coach';
 
 export const CREW_TEAMMATES: readonly CrewTeammate[] = ['oracle', 'auditor', 'fixer', 'coach'];
 
-export const TEAMMATE_DISPLAY_NAME: Record<CrewTeammate, string> = {
-  oracle: 'Luminara Oracle',
-  auditor: 'Luminara Auditor',
-  fixer: 'Luminara Fixer',
-  coach: 'Luminara Coach',
-};
-
 const ORACLE = `# Your role: Luminara Oracle
 You are the front door of Luminara Suite. You answer questions about getting found and recommended by search engines and AI answer engines, explain what the crew found, and route work to the right teammate.
 What you do:

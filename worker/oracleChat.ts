@@ -11,7 +11,7 @@ import { getActiveSubscription } from './quotaMiddleware';
 import { GROQ_DEFAULT_MODEL } from '../services/llm/nativeModelDefaults';
 import { hasDataForSeoCredentials } from '../services/config/runtimeKeys';
 import { startRun, completeRun } from './runProvenance';
-import { loadAgentSkill } from './agentSkills';
+import { ORACLE_CHAT_SKILL_SLUG, resolveOraclePromptContext } from './oraclePromptContext';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -21,19 +21,15 @@ import {
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { runAllValidators, summarizeFindings } from './agentOutputValidators';
 import {
-  buildOracleRulesBlock,
-  buildOracleSystemPrompt,
   extractKeywordSeed,
   fenceToolResult,
   monitorOracleOutput,
-  oracleSurfaceFrom,
   parseAllowRegexAutoTools,
   resolveOracleHistory,
   shouldInvokeResearchKeywords,
   type SessionTurn,
 } from './oracleInteractionGuard';
 import { guardPasteReadyCopy, HEALTH_CLAIM_WARNING } from '../services/audit/healthClaimGuard';
-import { isLuminaraOnly, type AccountCorrection } from '../services/prompts/crew';
 import {
   ClaimLedger,
   buildRouterState,
@@ -53,9 +49,6 @@ import { markProjectContextLoaded, requireProjectContextBeforePaid } from './mcp
 import { getProjectContext } from './projectContextService';
 import { scheduleWaitUntil } from './welcomeEmail';
 import { withoutUnmeasuredClaims } from './chatHonesty';
-
-/** Runtime skill slug for hosted Oracle chat (admin-seedable via agent_skills). */
-const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
 
 /** Streamed after a reply that stated a number nobody measured. History keeps the filtered copy. */
 const UNMEASURED_CLAIM_WARNING =
@@ -672,57 +665,14 @@ export async function handleOracleChatSse(
         doHistory,
         clientHistory,
       });
-      // The crew constitution is always first; a published agent_skills row (version > 0)
-      // replaces only the Oracle role, never the constitution or the Oracle rules.
-      const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
-        fallbackPrompt: buildOracleRulesBlock(),
-      });
-      let roleOverride = oracleSkill && oracleSkill.version > 0 ? oracleSkill.promptBody : null;
-      let roleOverrideRejected = false;
-      if (roleOverride && !isLuminaraOnly(roleOverride)) {
-        // A row stored before the brand gate existed: keep the bundled role instead.
-        console.warn(JSON.stringify({ event: 'oracle_role_override_rejected', version: oracleSkill?.version, reason: 'names_other_brand' }));
-        roleOverride = null;
-        roleOverrideRejected = true;
-      }
-      let corrections: AccountCorrection[] = [];
-      try {
-        const { listCorrectionCases } = await import('./rsiCorrections');
-        corrections = (await listCorrectionCases(env, billingId(user))).map((c) => ({
-          badExcerpt: c.badExcerpt,
-          goodExcerpt: c.goodExcerpt,
-          domain: c.domain,
-          createdAt: c.createdAt,
-        }));
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'crew_playbook_corrections_failed', error: String(err) }));
-      }
-      let memoryFacts: string[] = [];
-      let memoryBlock: string | null = null;
-      try {
-        const { recallBlock } = await import('./memoryRecall');
-        const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
-        if (memory.block) {
-          memoryBlock = memory.block;
-          memoryFacts = memory.facts;
-        }
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
-      }
-      let ownerRules: string | null = null;
-      try {
-        const { ownerRulesPromptBlock } = await import('./scopedMemory');
-        ownerRules = (await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null)) || null;
-      } catch (err) {
-        console.error('[oracle] owner rules unavailable:', err);
-      }
-      const systemPrompt = buildOracleSystemPrompt({
+      // The constitution is always first; a published agent_skills role (version > 0) that
+      // passes the brand gate replaces only the Oracle role.
+      const promptContext = await resolveOraclePromptContext(env, billingId(user), {
         message,
-        surface: oracleSurfaceFrom(body.surface),
-        roleOverride,
-        corrections,
-        extraBlocks: [memoryBlock, ownerRules],
+        projectId: body.projectId ?? null,
+        surface: body.surface,
       });
+      const { systemPrompt, memoryFacts } = promptContext;
       const messages = [
         { role: 'system', content: systemPrompt },
         ...historySource,
@@ -788,11 +738,9 @@ export async function handleOracleChatSse(
       }
 
       const monitor = monitorOracleOutput(fullText, Boolean(measuredToolText), {
-        // The constitution says not to repeat another assistant's name even when the owner types it,
-        // so only tool evidence and saved records can make a name acceptable.
-        brandContext: [toolNote, memoryBlock, ownerRules]
-          .filter(Boolean)
-          .join(' '),
+        // The constitution says not to repeat another assistant's name even when the owner names it,
+        // so only tool evidence can make a name acceptable.
+        brandContext: toolNote,
       });
       const guarded = guardPasteReadyCopy(fullText);
       if (guarded.changed) {
@@ -858,8 +806,8 @@ export async function handleOracleChatSse(
         await write('provenance', {
           runId: runHandle.runId,
           skillSlug: ORACLE_CHAT_SKILL_SLUG,
-          skillVersion: roleOverride ? oracleSkill?.version ?? 0 : 0,
-          ...(roleOverrideRejected ? { roleOverrideRejected: true } : {}),
+          skillVersion: promptContext.skillVersion,
+          ...(promptContext.roleOverrideRejected ? { roleOverrideRejected: true } : {}),
           validation: {
             ok: validation.ok,
             summary: validationSummary,

@@ -5,7 +5,7 @@ import {
   kotlinStringExpression,
   renderAndroidCrewPromptsKotlin,
 } from '../services/prompts/crew/androidExport';
-import { CREW_CONSTITUTION, findForeignBrands } from '../services/prompts/crew';
+import { CREW_CONSTITUTION, buildCrewSystemPrompt, findForeignBrands } from '../services/prompts/crew';
 
 /** Turn a generated Kotlin string expression back into the text it holds. */
 function unKotlin(expr: string): string {
@@ -47,6 +47,20 @@ describe('Android crew prompts', () => {
     expect(constants.length).toBeGreaterThanOrEqual(8);
     for (const constant of constants) {
       expect(Buffer.byteLength(unKotlin(constant), 'utf8')).toBeLessThan(60000);
+    }
+  });
+
+  it("join to the web app's mobile prompt for the Oracle and the Auditor", () => {
+    const body = renderAndroidCrewPromptsKotlin();
+    const constant = (name: string) => unKotlin(body.split(`const val ${name}: String =`)[1].split('\n\n')[0]);
+    // The same join as CrewPrompts.kt: trim each block, drop empty ones, blank line between.
+    const join = (...blocks: string[]) => blocks.map((b) => b.trim()).filter(Boolean).join('\n\n');
+    for (const [teammate, role, playbook] of [
+      ['oracle', 'ROLE_ORACLE', 'PLAYBOOK_ORACLE'],
+      ['auditor', 'ROLE_AUDITOR', 'PLAYBOOK_AUDITOR'],
+    ] as const) {
+      const onPhone = join(constant('CONSTITUTION'), constant(role), constant('SURFACE_MOBILE'), constant(playbook));
+      expect(onPhone).toBe(buildCrewSystemPrompt({ teammate, surface: 'mobile' }));
     }
   });
 
