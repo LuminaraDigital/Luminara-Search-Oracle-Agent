@@ -85,6 +85,39 @@ export async function listCorrectionEvalCases(env: Env, accountId: string): Prom
   }
 }
 
+/**
+ * The newest active corrections for a chat prompt, only the columns the playbook uses.
+ * With a domain, only that site's corrections (stored with or without "www."); without
+ * one, every site's, each labelled with its domain in the prompt.
+ */
+export async function listRecentCorrections(
+  env: Env,
+  accountId: string,
+  opts: { domain: string | null; limit: number },
+): Promise<Array<Pick<UserCorrection, 'domain' | 'badExcerpt' | 'goodExcerpt' | 'createdAt'>>> {
+  const db = requireDb(env);
+  const siteFilter = opts.domain ? 'AND domain IN (?, ?)' : '';
+  const binds: unknown[] = opts.domain ? [accountId, opts.domain, `www.${opts.domain}`] : [accountId];
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT domain, bad_excerpt, good_excerpt, created_at FROM rsi_eval_cases
+         WHERE account_id = ? AND active = 1 ${siteFilter}
+         ORDER BY created_at DESC LIMIT ?`,
+      )
+      .bind(...binds, opts.limit)
+      .all<Pick<CaseRow, 'domain' | 'bad_excerpt' | 'good_excerpt' | 'created_at'>>();
+    return (rows.results || []).map((row) => ({
+      domain: row.domain,
+      badExcerpt: row.bad_excerpt,
+      goodExcerpt: row.good_excerpt,
+      createdAt: row.created_at,
+    }));
+  } catch (err) {
+    rethrow(err);
+  }
+}
+
 export async function recordCorrection(
   env: Env,
   accountId: string,

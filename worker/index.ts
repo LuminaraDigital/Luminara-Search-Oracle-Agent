@@ -214,6 +214,7 @@ import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlFo
 import { reportBrandForAccount } from './reportBrand';
 import { createApiKey, listApiKeys, revokeApiKey } from './apiKeyService';
 import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
 
@@ -1467,6 +1468,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const body = (read.value || {}) as { promptBody?: string; modelHint?: string; notes?: string };
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
+      }
+      const foreignBrands = findForeignBrands(body.promptBody);
+      if (foreignBrands.length) {
+        return withCors(json({
+          ok: false,
+          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+          code: 'PROMPT_NAMES_OTHER_BRAND',
+        }, 400));
       }
       try {
         const { version } = await upsertAgentSkillVersion(env, {

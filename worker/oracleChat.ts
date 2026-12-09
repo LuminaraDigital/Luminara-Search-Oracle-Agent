@@ -11,7 +11,7 @@ import { getActiveSubscription } from './quotaMiddleware';
 import { GROQ_DEFAULT_MODEL } from '../services/llm/nativeModelDefaults';
 import { hasDataForSeoCredentials } from '../services/config/runtimeKeys';
 import { startRun, completeRun } from './runProvenance';
-import { loadAgentSkill } from './agentSkills';
+import { ORACLE_CHAT_SKILL_SLUG, resolveOraclePromptContext } from './oraclePromptContext';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -21,7 +21,6 @@ import {
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { runAllValidators, summarizeFindings } from './agentOutputValidators';
 import {
-  buildOracleSystemPrompt,
   extractKeywordSeed,
   fenceToolResult,
   monitorOracleOutput,
@@ -30,7 +29,7 @@ import {
   shouldInvokeResearchKeywords,
   type SessionTurn,
 } from './oracleInteractionGuard';
-import { guardPasteReadyCopy, HEALTH_CLAIM_WARNING, withHealthClaimRule } from '../services/audit/healthClaimGuard';
+import { guardPasteReadyCopy, HEALTH_CLAIM_WARNING } from '../services/audit/healthClaimGuard';
 import {
   ClaimLedger,
   buildRouterState,
@@ -50,9 +49,6 @@ import { markProjectContextLoaded, requireProjectContextBeforePaid } from './mcp
 import { getProjectContext } from './projectContextService';
 import { scheduleWaitUntil } from './welcomeEmail';
 import { withoutUnmeasuredClaims } from './chatHonesty';
-
-/** Runtime skill slug for hosted Oracle chat (admin-seedable via agent_skills). */
-const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
 
 /** Streamed after a reply that stated a number nobody measured. History keeps the filtered copy. */
 const UNMEASURED_CLAIM_WARNING =
@@ -86,6 +82,8 @@ type OracleChatBody = {
   rememberTool?: boolean;
   /** Busy-turn policy: `accept` joins the active turn, `reject` (default on chat) returns 409. */
   midTurn?: MidTurnPolicy;
+  /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
+  surface?: string;
 };
 
 /**
@@ -667,29 +665,14 @@ export async function handleOracleChatSse(
         doHistory,
         clientHistory,
       });
-      const bundledOraclePrompt = buildOracleSystemPrompt();
-      const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
-        fallbackPrompt: bundledOraclePrompt,
+      // The constitution is always first; a published agent_skills role (version > 0) that
+      // passes the brand gate replaces only the Oracle role.
+      const promptContext = await resolveOraclePromptContext(env, billingId(user), {
+        message,
+        projectId: body.projectId ?? null,
+        surface: body.surface,
       });
-      let systemPrompt = withHealthClaimRule(oracleSkill?.promptBody || bundledOraclePrompt);
-      let memoryFacts: string[] = [];
-      try {
-        const { recallBlock } = await import('./memoryRecall');
-        const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
-        if (memory.block) {
-          systemPrompt = `${systemPrompt}\n\n${memory.block}`;
-          memoryFacts = memory.facts;
-        }
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
-      }
-      try {
-        const { ownerRulesPromptBlock } = await import('./scopedMemory');
-        const ownerRules = await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null);
-        if (ownerRules) systemPrompt = `${systemPrompt}\n\n${ownerRules}`;
-      } catch (err) {
-        console.error('[oracle] owner rules unavailable:', err);
-      }
+      const { systemPrompt, memoryFacts } = promptContext;
       const messages = [
         { role: 'system', content: systemPrompt },
         ...historySource,
@@ -754,7 +737,11 @@ export async function handleOracleChatSse(
         }
       }
 
-      const monitor = monitorOracleOutput(fullText, Boolean(measuredToolText));
+      const monitor = monitorOracleOutput(fullText, Boolean(measuredToolText), {
+        // The constitution says not to repeat another assistant's name even when the owner names it,
+        // so only tool evidence can make a name acceptable.
+        brandContext: toolNote,
+      });
       const guarded = guardPasteReadyCopy(fullText);
       if (guarded.changed) {
         // Tokens already sent keep the original phrases. The warning follows them, and history stores the stripped copy.
@@ -819,7 +806,8 @@ export async function handleOracleChatSse(
         await write('provenance', {
           runId: runHandle.runId,
           skillSlug: ORACLE_CHAT_SKILL_SLUG,
-          skillVersion: oracleSkill?.version ?? 0,
+          skillVersion: promptContext.skillVersion,
+          ...(promptContext.roleOverrideRejected ? { roleOverrideRejected: true } : {}),
           validation: {
             ok: validation.ok,
             summary: validationSummary,

@@ -5,6 +5,7 @@
  * Proxy mode is on when the Worker serves the app, or when VITE_API_BASE points at it.
  */
 import { getInitDataRaw } from './telegram/tma';
+import { isDesktopShell } from './desktop/desktopShell';
 import { loadFirebaseAuth, readCachedFirebaseIdToken, readFreshCachedFirebaseIdToken } from './auth/firebaseIdToken';
 import { takeAccountBoot } from './auth/accountBoot';
 import { toUserFacingText } from '../utils/userFacingText';
@@ -1113,6 +1114,8 @@ export async function* streamOracleChat(input: {
       runId: string;
       skillSlug?: string;
       skillVersion?: number;
+      /** True when a published Oracle role named another company and the bundled role ran instead. */
+      roleOverrideRejected?: boolean;
       validation?: {
         ok: boolean;
         summary?: { block: number; warn: number; info: number };
@@ -1142,6 +1145,7 @@ export async function* streamOracleChat(input: {
         sessionId: input.sessionId,
         projectId: input.projectId,
         history: input.history,
+        surface: isDesktopShell() ? 'desktop' : 'web',
         ...(input.invokeTool ? { invokeTool: input.invokeTool, confirmTool: Boolean(input.confirmTool) } : {}),
       }),
       signal: input.signal,
