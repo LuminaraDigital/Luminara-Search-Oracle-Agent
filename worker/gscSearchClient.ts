@@ -34,31 +34,53 @@ function hostOf(domain: string): string {
   return domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
 }
 
-/** The property to query. A supplied property must belong to the project's own domain. */
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac']);
+const HOST_RE = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+
+/** Registrable domain, by a small rule (last two labels, three after co/com/org style second levels). Not the public suffix list. */
+export function registrableDomain(host: string): string {
+  const labels = host.split('.');
+  if (labels.length <= 2) return host;
+  const tld = labels[labels.length - 1] || '';
+  const second = labels[labels.length - 2] || '';
+  const keep = tld.length === 2 && SECOND_LEVEL.has(second) ? 3 : 2;
+  return labels.slice(-keep).join('.');
+}
+
+/**
+ * The property to query. Default is the registrable domain (a subdomain project usually has no sc-domain property of its own).
+ * A supplied property must share the project's registrable domain. The stored value is normalized to lowercase.
+ */
 export function gscSiteUrlFor(domain: string, supplied?: string): { ok: true; siteUrl: string } | { ok: false; error: string } {
   const host = hostOf(domain);
   if (!host) return { ok: false, error: 'Project has no domain.' };
   const given = (supplied || '').trim();
-  if (!given) return { ok: true, siteUrl: `sc-domain:${host}` };
+  if (!given) return { ok: true, siteUrl: `sc-domain:${registrableDomain(host)}` };
   let givenHost = '';
-  if (given.startsWith('sc-domain:')) givenHost = given.slice('sc-domain:'.length).toLowerCase();
-  else {
+  let normalized = '';
+  if (given.toLowerCase().startsWith('sc-domain:')) {
+    givenHost = given.slice('sc-domain:'.length).toLowerCase();
+    if (!HOST_RE.test(givenHost)) return { ok: false, error: 'Property must be an https address or sc-domain.' };
+    normalized = `sc-domain:${givenHost}`;
+  } else {
     try {
       const url = new URL(given);
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, error: 'Property must be an https address or sc-domain.' };
       givenHost = url.hostname.toLowerCase();
+      normalized = `${url.protocol}//${givenHost}${url.port ? `:${url.port}` : ''}${url.pathname}`;
     } catch {
       return { ok: false, error: 'Property must be an https address or sc-domain.' };
     }
   }
-  const bare = givenHost.replace(/^www\./, '');
-  if (bare !== host && !bare.endsWith(`.${host}`)) return { ok: false, error: 'That property does not belong to this project domain.' };
-  return { ok: true, siteUrl: given };
+  if (registrableDomain(givenHost.replace(/^www\./, '')) !== registrableDomain(host)) {
+    return { ok: false, error: 'That property does not belong to this project domain.' };
+  }
+  return { ok: true, siteUrl: normalized };
 }
 
 export type GscReadResult =
   | { ok: true; reading: ProofGscReading; cached: boolean }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; code?: string };
 
 type Row = {
   id: string;
@@ -88,13 +110,23 @@ export function rowToReading(row: Row): ProofGscReading {
 
 const COLUMNS = 'id, site_url, start_date, end_date, measured_at, clicks, impressions, ctr, position';
 
-export async function listGscReadings(env: Env, accountId: string, projectId: string, limit = 2): Promise<ProofGscReading[]> {
+/**
+ * The latest reading, then the newest earlier reading of the SAME property whose window ends before the latest starts.
+ * Overlapping windows (refreshes on consecutive days) are never paired.
+ */
+export async function listGscReadings(env: Env, accountId: string, projectId: string): Promise<ProofGscReading[]> {
   if (!env.DB) return [];
-  const res = await env.DB.prepare(
+  const latest = await env.DB.prepare(
     `SELECT ${COLUMNS} FROM mk_gsc_snapshots WHERE account_id = ? AND project_id = ?
-     ORDER BY end_date DESC, measured_at DESC LIMIT ?`,
-  ).bind(accountId, projectId, limit).all<Row>();
-  return (res.results || []).map(rowToReading);
+     ORDER BY end_date DESC, measured_at DESC LIMIT 1`,
+  ).bind(accountId, projectId).first<Row>();
+  if (!latest) return [];
+  const previous = await env.DB.prepare(
+    `SELECT ${COLUMNS} FROM mk_gsc_snapshots
+     WHERE account_id = ? AND project_id = ? AND site_url = ? AND end_date < ?
+     ORDER BY end_date DESC, measured_at DESC LIMIT 1`,
+  ).bind(accountId, projectId, latest.site_url, latest.start_date).first<Row>();
+  return previous ? [rowToReading(latest), rowToReading(previous)] : [rowToReading(latest)];
 }
 
 async function accessToken(env: Env, accountId: string, fetcher: typeof fetch): Promise<{ ok: true; token: string } | { ok: false; status: number; error: string }> {
@@ -135,8 +167,8 @@ function num(value: unknown): number | null {
 
 /**
  * Fetch (or reuse) the 28 day total for a project's property and store it.
- * No dimensions are requested, so Google returns one aggregate row. Zero rows means no data, stored as zeros
- * only when Google answered with 200 and an empty list; any other answer stores nothing.
+ * No dimensions are requested, so Google returns one aggregate row. An empty answer means no data: nothing is
+ * stored (never a zero reading) and the result is NO_DATA. Any other bad answer also stores nothing.
  */
 export async function readGscTotals(
   env: Env,
@@ -169,8 +201,14 @@ export async function readGscTotals(
         body: JSON.stringify({ startDate, endDate, dataState: 'final' }),
       },
     );
+    if (res.status === 429) return { ok: false, status: 429, error: 'Google is rate limiting Search Console reads. Try again later.' };
     if (res.status === 403 || res.status === 404) {
-      return { ok: false, status: 409, error: 'Google says this account has no access to that Search Console property.' };
+      const detail = (await res.json().catch(() => null)) as { error?: { errors?: Array<{ reason?: string }>; status?: string } } | null;
+      const reasons = (detail?.error?.errors || []).map((item) => item.reason || '');
+      if (reasons.some((reason) => /ratelimit|quotaexceeded/i.test(reason)) || detail?.error?.status === 'RESOURCE_EXHAUSTED') {
+        return { ok: false, status: 429, error: 'Google is rate limiting Search Console reads. Try again later.' };
+      }
+      return { ok: false, status: 409, error: 'Google says this account has no access to that Search Console property. Pick a property you own.' };
     }
     if (!res.ok) return { ok: false, status: 502, error: 'Search Console did not answer.' };
     const data = (await res.json().catch(() => null)) as { rows?: unknown } | null;
@@ -182,10 +220,13 @@ export async function readGscTotals(
     return { ok: false, status: 502, error: 'Could not reach Google.' };
   }
   const total = rows[0];
-  const clicks = total ? num(total.clicks) : 0;
-  const impressions = total ? num(total.impressions) : 0;
-  const ctr = total ? num(total.ctr) : 0;
-  const position = total ? num(total.position) : 0;
+  if (!total) {
+    return { ok: false, status: 409, code: 'NO_DATA', error: 'Search Console has no data for this property and period yet.' };
+  }
+  const clicks = num(total.clicks);
+  const impressions = num(total.impressions);
+  const ctr = num(total.ctr);
+  const position = num(total.position);
   if (clicks === null || impressions === null || ctr === null || position === null || ctr > 1) {
     return { ok: false, status: 502, error: 'Search Console sent an answer we could not read.' };
   }

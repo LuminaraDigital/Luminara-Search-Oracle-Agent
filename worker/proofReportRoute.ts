@@ -140,7 +140,7 @@ export async function buildProofReport(
   }
 
   const gscEnabled = gscReadEnabled(env);
-  const gscRows = gscEnabled ? await listGscReadings(env, args.accountId, project.id, 2) : [];
+  const gscRows = gscEnabled ? await listGscReadings(env, args.accountId, project.id) : [];
 
   return assembleProofReport({
     project: { id: project.id, name: project.name, domain: project.domain },
@@ -200,6 +200,6 @@ export async function handleProofReportRoute(
     domain: project.domain,
     siteUrl: typeof body.siteUrl === 'string' ? body.siteUrl : undefined,
   });
-  if (!result.ok) return json({ ok: false, error: result.error }, result.status as 400);
+  if (!result.ok) return json({ ok: false, error: result.error, code: result.code }, result.status as 400);
   return json({ ok: true, cached: result.cached, reading: result.reading });
 }

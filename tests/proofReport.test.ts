@@ -3,7 +3,7 @@ import type { Env } from '../worker/env';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
 import { createProject } from '../worker/projectService';
 import { handleProofReportRoute } from '../worker/proofReportRoute';
-import { readGscTotals, gscSiteUrlFor, gscWindow } from '../worker/gscSearchClient';
+import { readGscTotals, gscSiteUrlFor, gscWindow, listGscReadings } from '../worker/gscSearchClient';
 import { encryptGscToken } from '../worker/gscOAuth';
 import { openProject } from '../worker/tenantGate';
 import { collectExportPayload, eraseAccountRows } from '../worker/privacyService';
@@ -95,7 +95,7 @@ describe('proof report assembly', () => {
       for (const id of report.traceIds) expect(rowIds.has(id)).toBe(true);
       const md: string = body.markdownText;
       expect(md).toContain('Observed change: +15');
-      expect(md).toContain('row snapB');
+      expect(md).not.toMatch(/\brow\b|snapB/);
       expect(md.toLowerCase()).not.toContain('caused by');
       expect(md).not.toMatch(/%|ROI/);
       expect(md.includes('\u2014')).toBe(false);
@@ -297,6 +297,59 @@ describe('Search Console read client', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Search Console pairing and honesty', () => {
+  const ins = (db: SqliteD1, id: string, site: string, start: string, end: string) =>
+    db.sqlite.exec(`INSERT INTO mk_gsc_snapshots (id, account_id, project_id, site_url, start_date, end_date, measured_at, clicks, impressions, ctr, position, created_at)
+      VALUES ('${id}', 'acct1', 'p1', '${site}', '${start}', '${end}', 1, 1, 2, 0.5, 3, 1)`);
+
+  it('pairs the latest reading with a non-overlapping one of the same property', async () => {
+    const db = createSqliteD1();
+    const env = envWith(db, { GSC_READ_ENABLED: 'true' });
+    ins(db, 'old', 'sc-domain:example.com', '2026-10-01', '2026-10-28');
+    ins(db, 'other', 'https://example.com/', '2026-10-15', '2026-11-11');
+    ins(db, 'ov1', 'sc-domain:example.com', '2026-11-08', '2026-12-05');
+    ins(db, 'ov2', 'sc-domain:example.com', '2026-11-09', '2026-12-06');
+    const rows = await listGscReadings(env, 'acct1', 'p1');
+    expect(rows.map((r) => r.rowId)).toEqual(['ov2', 'old']);
+  });
+
+  it('stores nothing and answers NO_DATA when Google returns no rows', async () => {
+    const db = createSqliteD1();
+    const env = envWith(db, { GSC_READ_ENABLED: 'true' });
+    const enc = await encryptGscToken(env.GSC_TOKEN_KEY!, 'r');
+    db.sqlite.exec(`INSERT INTO gsc_oauth_tokens (account_id, refresh_token_enc, scopes, updated_at) VALUES ('acct1', '${enc}', 'x', 1)`);
+    const fetcher = vi.fn(async (url: string) =>
+      String(url).includes('oauth2') ? new Response(JSON.stringify({ access_token: 'a' }), { status: 200 }) : new Response('{}', { status: 200 })) as unknown as typeof fetch;
+    const res = await readGscTotals(env, { accountId: 'acct1', projectId: 'p1', domain: 'example.com', now: NOW, fetcher });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.code).toBe('NO_DATA');
+    expect((db.sqlite.prepare(`SELECT COUNT(*) AS n FROM mk_gsc_snapshots`).get() as { n: number }).n).toBe(0);
+  });
+
+  it('treats rate limits as try again later', async () => {
+    const db = createSqliteD1();
+    const env = envWith(db, { GSC_READ_ENABLED: 'true' });
+    const enc = await encryptGscToken(env.GSC_TOKEN_KEY!, 'r');
+    db.sqlite.exec(`INSERT INTO gsc_oauth_tokens (account_id, refresh_token_enc, scopes, updated_at) VALUES ('acct1', '${enc}', 'x', 1)`);
+    for (const [status, body] of [[429, '{}'], [403, JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } })]] as const) {
+      const fetcher = vi.fn(async (url: string) =>
+        String(url).includes('oauth2') ? new Response(JSON.stringify({ access_token: 'a' }), { status: 200 }) : new Response(body, { status })) as unknown as typeof fetch;
+      const res = await readGscTotals(env, { accountId: 'acct1', projectId: 'p1', domain: 'example.com', now: NOW, fetcher });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.status).toBe(429);
+    }
+  });
+
+  it('validates the sc-domain host and defaults a subdomain project to its registrable domain', () => {
+    expect(gscSiteUrlFor('example.com', 'sc-domain:evil.com#.example.com').ok).toBe(false);
+    expect(gscSiteUrlFor('example.com', 'sc-domain:evil.com/.example.com').ok).toBe(false);
+    expect(gscSiteUrlFor('example.com', 'SC-DOMAIN:Example.COM')).toEqual({ ok: true, siteUrl: 'sc-domain:example.com' });
+    expect(gscSiteUrlFor('shop.example.com')).toEqual({ ok: true, siteUrl: 'sc-domain:example.com' });
+    expect(gscSiteUrlFor('shop.example.com.au')).toEqual({ ok: true, siteUrl: 'sc-domain:example.com.au' });
+    expect(gscSiteUrlFor('shop.example.com', 'https://Shop.Example.com/').ok).toBe(true);
   });
 });
 

@@ -36,6 +36,7 @@ export function ProofReportPanel({ signedIn }: { signedIn: boolean }) {
   const [busy, setBusy] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [reload, setReload] = useState(0);
+  const [readOnly, setReadOnly] = useState(false);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -57,6 +58,7 @@ export function ProofReportPanel({ signedIn }: { signedIn: boolean }) {
     let cancelled = false;
     setError('');
     setShareUrl('');
+    setReadOnly(false);
     fetchProofReport(projectId)
       .then((next) => {
         if (!cancelled) setPayload(next);
@@ -84,6 +86,7 @@ export function ProofReportPanel({ signedIn }: { signedIn: boolean }) {
     });
     setBusy('');
     if (res.ok && res.url) setShareUrl(res.url);
+    else if (/403/.test(res.error || '')) setReadOnly(true);
     else setError(res.error || 'Could not create the share link.');
   }
 
@@ -94,7 +97,8 @@ export function ProofReportPanel({ signedIn }: { signedIn: boolean }) {
       await refreshProofSearchConsole(projectId);
       setReload((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read Search Console.');
+      if ((err as { status?: number }).status === 403) setReadOnly(true);
+      else setError(err instanceof Error ? err.message : 'Could not read Search Console.');
     } finally {
       setBusy('');
     }
@@ -206,19 +210,28 @@ export function ProofReportPanel({ signedIn }: { signedIn: boolean }) {
                 : ' No earlier reading to compare.'}
             </p>
           )}
-          <button
-            type="button"
-            className="mkt-cta-secondary !min-h-11 !py-2 !px-4 !text-xs mt-2"
-            disabled={busy !== ''}
-            onClick={() => void onSearchConsole()}
-          >
-            {busy === 'gsc' ? 'Reading' : 'Read Search Console now'}
-          </button>
+          {readOnly ? (
+            <p className="text-xs text-[var(--color-ink-2)] mt-2">Only the account owner or staff can refresh or share this report.</p>
+          ) : (
+            <>
+              <p className="text-xs text-[var(--color-ink-2)] mt-2">
+                We read the domain property for your site's main domain. If your Search Console property is a different address, ask the account owner to pick it.
+              </p>
+              <button
+                type="button"
+                className="mkt-cta-secondary !min-h-11 !py-2 !px-4 !text-xs mt-2"
+                disabled={busy !== ''}
+                onClick={() => void onSearchConsole()}
+              >
+                {busy === 'gsc' ? 'Reading' : 'Read Search Console now'}
+              </button>
+            </>
+          )}
         </>
       )}
 
       <div className="mt-6 flex flex-col sm:flex-row sm:items-center gap-3">
-        {canCreateShareLinks() ? (
+        {readOnly ? null : canCreateShareLinks() ? (
           <button
             type="button"
             className="mkt-cta-secondary !min-h-11 !py-2 !px-4 !text-xs"

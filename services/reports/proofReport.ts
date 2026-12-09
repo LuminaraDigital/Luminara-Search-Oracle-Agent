@@ -187,7 +187,7 @@ function gscSection(input: ProofReportInput): ProofGsc {
   if (!input.gscEnabled) return { state: 'off' };
   const [latest, previous] = input.gscRows;
   if (!latest) return { state: 'not_measured', reason: 'No Search Console reading is stored for this project yet.' };
-  const prior = previous && previous.endDate < latest.startDate ? previous : null;
+  const prior = previous && previous.siteUrl === latest.siteUrl && previous.endDate < latest.startDate ? previous : null;
   return {
     state: 'measured',
     latest,
@@ -242,7 +242,7 @@ function clean(text: string): string {
 }
 
 function readingText(item: ProofReading): string {
-  return `${item.value} (measured ${day(item.measuredAt)}, row ${item.rowId})`;
+  return `${item.value} (measured ${day(item.measuredAt)})`;
 }
 
 /** Markdown for the existing share link and print path. Same facts as the JSON report. */

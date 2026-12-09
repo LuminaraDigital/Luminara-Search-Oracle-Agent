@@ -266,5 +266,5 @@ export async function refreshProofSearchConsole(projectId: string): Promise<void
     { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
   );
   const data = (await r.json().catch(() => ({}))) as { error?: string };
-  if (!r.ok) throw new Error(data.error || `Search Console read failed (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(data.error || `Search Console read failed (${r.status})`), { status: r.status });
 }
