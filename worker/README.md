@@ -611,11 +611,15 @@ See `docs/adr/0001-firebase-gcp-data-plane.md` for the staging export commands a
 
 `CREW_SOCIAL_ENABLED=true` lets hosted chat answer a social-post request as Luminara Social (drafts, ideas, a voice profile, a weekly review, reply suggestions). Absent or any other value keeps the Oracle prompt, including the skills it already had. The flag is `false` in the top-level, staging and production vars. Social does not publish, schedule or send. It is not an MCP tool.
 
+## Social publish
+
+`CREW_SOCIAL_PUBLISH_ENABLED=true` lets an owner send one approved post through Buffer, or copy it and open it on X when no Buffer token is stored. The token is encrypted with `SOCIAL_TOKEN_KEY` (`wrangler secret put SOCIAL_TOKEN_KEY`) in `social_accounts`. The route is 404 while the flag is off. A reply or a direct message is refused. Publish calls `consumeApprovedRequest` first, so a missing or used approval sends nothing.
+
 ## Env vars
 
 Read: `ADMIN_SECRET`, `BOT_TOKEN`, `FIREBASE_PROJECT_ID`, `MCP_OAUTH_SECRET`,
 `PAGESPEED_API_KEY`, `REQUIRE_APP_CHECK`, `REQUIRE_TG_AUTH`,
-`REQUIRE_SUBSCRIPTION`, `FREE_DAILY_LIMIT`, `AUDIT_QUEUE_ENABLED`, `HERO_AB_ENABLED`, `CREW_SOCIAL_ENABLED`, provider
+`REQUIRE_SUBSCRIPTION`, `FREE_DAILY_LIMIT`, `AUDIT_QUEUE_ENABLED`, `HERO_AB_ENABLED`, `CREW_SOCIAL_ENABLED`, `CREW_SOCIAL_PUBLISH_ENABLED`, provider
 keys (`GEMINI`, `GROQ`, `OPENROUTER`, `DATAFORSEO`, `NIM`, `OLLAMA`), sidecar
 URLs, TON pricing vars, D1 `DB`, KV `LUMINARA_KV`. Secrets stay server-side.
 

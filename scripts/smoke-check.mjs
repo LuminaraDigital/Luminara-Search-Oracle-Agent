@@ -41,6 +41,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0047_weekly_visibility_email.sql',
   'migrations/0059_agentic_memory_and_vault.sql',
   'migrations/0060_crm_middle_layer_links.sql',
+  'migrations/0070_social_publish.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -82,6 +83,7 @@ const REQUIRED_D1_TABLES = [
   'memory_vault_snapshots',
   'agent_trace_spans',
   'suite_crm_links',
+  'social_accounts',
   'enquiry_crm_promotions',
 ];
 
