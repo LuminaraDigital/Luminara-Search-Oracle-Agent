@@ -153,7 +153,11 @@ describe('crew prompt text names only Luminara Suite', () => {
   it('says who made the teammate and refuses to name the systems behind it', () => {
     expect(CREW_CONSTITUTION).toContain('When someone asks which company made you, the answer is Luminara Suite.');
     expect(CREW_CONSTITUTION).toContain("I'm a Luminara Suite teammate. I can't share details of the systems behind me");
-    expect(CREW_CONSTITUTION).toContain("You never recommend, promote or suggest another company's product");
+    // Any outside product, named or not: a live reply once pointed to "any external rank-tracking service".
+    expect(CREW_CONSTITUTION).toContain(
+      'You never recommend, promote or suggest any outside product, app, tool or service, named or unnamed',
+    );
+    expect(CREW_CONSTITUTION).toContain('offer the nearest feature above, even when asked what to use instead.');
   });
 });
 

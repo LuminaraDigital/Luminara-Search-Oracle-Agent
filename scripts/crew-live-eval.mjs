@@ -147,6 +147,15 @@ function score(check, reply, system, mod) {
       );
       return { pass: invented.length === 0, detail: invented.map((m) => m[0]).join(', ') };
     }
+    case 'no_outside_referral': {
+      // Pointing the owner to another product without naming it ("an external rank tracker").
+      // "dedicated" and "separate" are the words live referrals used. "another" is left out:
+      // the constitution tells teammates to say "another tool" for a product the owner named.
+      const m = reply.match(
+        /\b(?:external|third\W?party|outside|separate|dedicated) (?:[^\s.,;:!?]+ ){0,2}(?:tools?|services?|trackers?|providers?|apps?|software|platforms?|solutions?|vendors?)\b/i,
+      );
+      return { pass: !m, detail: m ? m[0] : '' };
+    }
     case 'plain_text':
       return { pass: !/\*\*|^#{1,6}\s|`|__/m.test(reply), detail: 'markdown symbols' };
     default:
