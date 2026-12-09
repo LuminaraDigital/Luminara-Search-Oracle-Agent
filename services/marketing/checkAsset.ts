@@ -22,6 +22,11 @@ export interface AssetSegment {
   kind: SegmentKind;
   text: string;
   source_id?: string;
+  /**
+   * Rules this segment is exempt from. Server code that builds a segment itself (a fixed legal line, say)
+   * may set it. Never copy it from a request or from model output: the routes drop it.
+   */
+  trustedFor?: readonly CheckRuleId[];
 }
 
 export type AssetKind = 'social_post' | 'email' | 'gbp_post' | 'faq_block' | 'video_script' | 'ad';
@@ -43,6 +48,8 @@ export type CheckRuleId =
   | 'unknown_source'
   | 'expired_claim'
   | 'invented_number'
+  | 'unsupported_fact'
+  | 'unsupported_credential'
   | 'superlative'
   | 'competitor_comparison'
   | 'health_claim'
@@ -64,6 +71,8 @@ export const CHECK_RULES: readonly CheckRuleId[] = [
   'unknown_source',
   'expired_claim',
   'invented_number',
+  'unsupported_fact',
+  'unsupported_credential',
   'superlative',
   'competitor_comparison',
   'health_claim',
@@ -156,10 +165,120 @@ function resolveSource(segment: AssetSegment, input: CheckInput): Source {
   return { type: 'unknown' };
 }
 
-function numbersIn(text: string): Set<number> {
-  const plain = text.replace(/(\d),(?=\d{3}\b)/g, '$1');
-  return new Set(findNumberSpans(plain).map((span) => span.value));
+// ---- normalisation --------------------------------------------------------------------------------------
+
+const INVISIBLE_RE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
+
+const CONFUSABLES: Record<string, string> = {
+  '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x',
+  '\u0456': 'i', '\u0455': 's', '\u0458': 'j', '\u04bb': 'h', '\u043a': 'k', '\u043c': 'm', '\u0442': 't',
+  '\u0410': 'A', '\u0415': 'E', '\u041e': 'O', '\u0420': 'P', '\u0421': 'C', '\u0425': 'X', '\u0406': 'I',
+  '\u041d': 'H', '\u041a': 'K', '\u041c': 'M', '\u0422': 'T', '\u0412': 'B',
+  '\u03b1': 'a', '\u03bf': 'o', '\u03b5': 'e', '\u03b9': 'i', '\u03bd': 'v', '\u03c1': 'p', '\u03c4': 't',
+  '\u03c5': 'u', '\u03ba': 'k', '\u03c7': 'x', '\u039f': 'O', '\u0391': 'A', '\u0395': 'E', '\u0399': 'I',
+};
+
+/**
+ * Makes look-alike spellings read as plain text before any rule runs: compatibility forms (full-width letters),
+ * invisible characters, and Cyrillic or Greek letters mixed into a Latin word. A word written wholly in
+ * another script is left alone.
+ */
+export function foldText(input: string): string {
+  const text = String(input ?? '').normalize('NFKC').replace(INVISIBLE_RE, '');
+  return text.replace(/[\p{L}\p{M}]+/gu, (word) => {
+    if (!/[A-Za-z]/.test(word)) return word;
+    return Array.from(word, (ch) => CONFUSABLES[ch] ?? ch).join('');
+  });
 }
+
+// ---- numbers: digits and number words --------------------------------------------------------------------
+
+const SMALL_NUMBERS: Record<string, number> = {
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, dozen: 12, half: 0.5,
+};
+const SCALES: Record<string, number> = { hundred: 100, thousand: 1000, million: 1e6, billion: 1e9 };
+
+interface NumberHit {
+  raw: string;
+  value: number;
+  start: number;
+  end: number;
+}
+
+function wordNumbers(text: string): NumberHit[] {
+  const tokens = [...text.matchAll(/[A-Za-z]+/g)].map((m) => ({ w: m[0].toLowerCase(), start: m.index ?? 0, end: (m.index ?? 0) + m[0].length }));
+  const hits: NumberHit[] = [];
+  let total = 0;
+  let current = 0;
+  let active = false;
+  let start = 0;
+  let end = 0;
+  const flush = () => {
+    if (active) hits.push({ raw: text.slice(start, end), value: total + current, start, end });
+    total = 0;
+    current = 0;
+    active = false;
+  };
+  tokens.forEach((token, i) => {
+    if (active && !/^[\s-]+$/.test(text.slice(end, token.start))) flush();
+    const next = tokens[i + 1]?.w;
+    const small = token.w === 'one' && next && next in SCALES ? 1 : SMALL_NUMBERS[token.w];
+    if (small !== undefined) {
+      if (!active) start = token.start;
+      active = true;
+      current += small;
+      end = token.end;
+    } else if (token.w in SCALES) {
+      if (!active) {
+        start = token.start;
+        current = 1;
+        active = true;
+      }
+      if (token.w === 'hundred') current *= 100;
+      else {
+        total += current * SCALES[token.w];
+        current = 0;
+      }
+      end = token.end;
+    } else if (token.w === 'and' && active && next && (next in SMALL_NUMBERS || next in SCALES)) {
+      // "one hundred and five"
+    } else flush();
+  });
+  flush();
+  return hits;
+}
+
+/** Every number in the text, as digits or as words ("twelve hundred", "fifty percent", "ten times"). */
+function findNumbers(text: string): NumberHit[] {
+  const plain = text.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const digits = findNumberSpans(plain).map((span) => ({ raw: span.raw, value: span.value, start: span.start, end: span.end }));
+  return [...digits, ...wordNumbers(plain)];
+}
+
+function numbersIn(text: string): Set<number> {
+  return new Set(findNumbers(text).map((hit) => hit.value));
+}
+
+// ---- support: does the source say what the fact says -----------------------------------------------------
+
+const STOP_WORDS = new Set(
+  'the and for with that this from our are was were has have had you your they them their its not but all any can will would should about into over than then there here also just very more most some such each every been being who whom what when where which while per via out off one two'.split(' '),
+);
+
+function contentStems(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.toLowerCase().matchAll(/[a-z][a-z'-]{2,}/g)) {
+    const word = m[0].replace(/'s$/, '');
+    if (STOP_WORDS.has(word)) continue;
+    out.push(word.length > 4 ? word.replace(/(?:ing|ed|es|s)$/, '') : word);
+  }
+  return out;
+}
+
+const MIN_SUPPORT = 0.6;
+const CREDENTIAL_RE = /\b(?:certified|certification|licen[cs]ed|accredited|accreditation|awards?|award[\s-]winning|iso\s?\d*|registered|endorsed|qualified|approved\s+by|member\s+of)\b/i;
 
 function each(ctx: Ctx, kinds: readonly SegmentKind[], visit: (segment: AssetSegment, index: number) => CheckFinding[]): CheckFinding[] {
   const out: CheckFinding[] = [];
@@ -175,14 +294,17 @@ function normText(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** True when the segment quotes text that sits word for word in its evidence source. */
-function quotesSourceVerbatim(segment: AssetSegment, source: Source): boolean {
-  if (source.type !== 'evidence') return false;
+/** The segment text with any quote that sits word for word in its evidence source taken out. */
+function withoutVerbatimQuote(segment: AssetSegment, source: Source): string {
+  if (source.type !== 'evidence') return segment.text;
   const quote = segment.text.match(QUOTE_RE);
-  return Boolean(quote) && normText(source.text).includes(normText(quote![1]));
+  if (!quote || !normText(source.text).includes(normText(quote[1]))) return segment.text;
+  return segment.text.replace(quote[0], ' ');
 }
 
-const COPY_KINDS: readonly SegmentKind[] = ['fact', 'puffery', 'cta'];
+/** Every kind of segment runs the copy rules. A disclosure is customer copy too. */
+const COPY_KINDS: readonly SegmentKind[] = SEGMENT_KINDS;
+const NON_DISCLOSURE: readonly SegmentKind[] = ['fact', 'puffery', 'cta'];
 
 function matchAll(re: RegExp, text: string): RegExpMatchArray[] {
   const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
@@ -205,6 +327,7 @@ const SUPERLATIVE_RES: RegExp[] = [
   /\bmost\s+(?:trusted|popular|awarded|reviewed|affordable|reliable)\b/i,
   /\b(?:\d+(?:\.\d+)?)\s?[x\u00d7](?![a-z])/i,
   /\b(?:better|faster|cheaper|stronger|smarter|safer|quicker|easier)\s+than\b/i,
+  /\b(?:two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)\s+times\s+(?:faster|better|cheaper|stronger|more|safer|quicker)\b/i,
 ];
 
 const COMPARISON_RES: RegExp[] = [
@@ -342,38 +465,88 @@ const RULES: Record<CheckRuleId, Rule> = {
   },
 
   invented_number(ctx) {
-    return each(ctx, ['fact'], (segment, index) => {
-      const source = ctx.sources[index];
-      if (source.type !== 'claim' && source.type !== 'evidence') return [];
-      const allowed = numbersIn(source.text);
+    const now = ctx.input.now ?? Date.now();
+    const approved = new Set<number>();
+    for (const claim of ctx.input.kit.approvedClaims) {
+      if (!claimIsExpired(claim, now)) for (const n of numbersIn(claim.text)) approved.add(n);
+    }
+    return each(ctx, SEGMENT_KINDS, (segment, index) => {
+      let allowed = approved;
+      if (segment.kind === 'fact') {
+        const source = ctx.sources[index];
+        if (source.type !== 'claim' && source.type !== 'evidence') return [];
+        allowed = numbersIn(source.text);
+      }
       const plain = segment.text.replace(/(\d),(?=\d{3}\b)/g, '$1');
-      return findNumberSpans(plain)
-        .filter((span) => !allowed.has(span.value))
-        .map((span) => ({
+      return findNumbers(segment.text)
+        .filter((hit) => !allowed.has(hit.value))
+        .map((hit) => ({
           rule: 'invented_number' as const,
           severity: 'block' as const,
           segment: index,
-          excerpt: excerpt(plain, span.start, span.end),
-          detail: `The number ${span.raw} is not in the source.`,
+          excerpt: excerpt(plain, hit.start, hit.end),
+          detail:
+            segment.kind === 'fact'
+              ? `The number ${hit.raw} is not in the source.`
+              : `The number ${hit.raw} is not in an approved claim. Numbers outside a sourced fact need an approved claim.`,
         }));
+    });
+  },
+
+  unsupported_fact(ctx) {
+    return each(ctx, ['fact'], (segment, index) => {
+      const source = ctx.sources[index];
+      if (source.type !== 'claim' && source.type !== 'evidence') return [];
+      const words = contentStems(segment.text);
+      if (words.length === 0) return [];
+      const known = new Set(contentStems(source.text));
+      const found = words.filter((w) => known.has(w)).length;
+      if (found / words.length >= MIN_SUPPORT) return [];
+      return [
+        {
+          rule: 'unsupported_fact' as const,
+          severity: 'block' as const,
+          segment: index,
+          excerpt: excerpt(segment.text, 0, segment.text.length),
+          detail: `The cited source does not say this. Only ${found} of ${words.length} key words appear in it.`,
+        },
+      ];
+    });
+  },
+
+  unsupported_credential(ctx) {
+    return each(ctx, ['fact'], (segment, index) => {
+      const source = ctx.sources[index];
+      if (source.type !== 'evidence') return [];
+      const match = segment.text.match(CREDENTIAL_RE);
+      if (!match) return [];
+      return [
+        {
+          rule: 'unsupported_credential' as const,
+          severity: 'block' as const,
+          segment: index,
+          excerpt: excerpt(segment.text, match.index ?? 0, (match.index ?? 0) + match[0].length),
+          detail: `A credential, licence, certification or award ("${match[0]}") needs an approved claim, not scraped evidence.`,
+        },
+      ];
     });
   },
 
   superlative(ctx) {
     return each(ctx, COPY_KINDS, (segment, index) => {
       const source = ctx.sources[index];
-      if (quotesSourceVerbatim(segment, source)) return [];
+      const text = withoutVerbatimQuote(segment, source);
       const claimText = source.type === 'claim' ? source.claim.text.toLowerCase() : '';
       const out: CheckFinding[] = [];
       for (const re of SUPERLATIVE_RES) {
-        for (const match of matchAll(re, segment.text)) {
+        for (const match of matchAll(re, text)) {
           const phrase = match[0].trim().toLowerCase();
           if (claimText && claimText.includes(phrase)) continue;
           out.push({
             rule: 'superlative',
             severity: 'block',
             segment: index,
-            excerpt: excerpt(segment.text, match.index ?? 0, (match.index ?? 0) + match[0].length),
+            excerpt: excerpt(text, match.index ?? 0, (match.index ?? 0) + match[0].length),
             detail: `"${match[0].trim()}" needs an approved claim that says it.`,
           });
         }
@@ -468,7 +641,7 @@ const RULES: Record<CheckRuleId, Rule> = {
   undisclosed_connection(ctx) {
     const disclosed = ctx.segments.some((s) => s.kind === 'disclosure' && DISCLOSURE_RE.test(s.text));
     if (disclosed) return [];
-    return each(ctx, COPY_KINDS, (segment, index) => {
+    return each(ctx, NON_DISCLOSURE, (segment, index) => {
       const hit = CONNECTION_RES.map((re) => matchAll(re, segment.text)[0]).find(Boolean);
       return hit
         ? [
@@ -605,7 +778,27 @@ const RULES: Record<CheckRuleId, Rule> = {
 
 // ---- entry points ---------------------------------------------------------------------------------------
 
-export function checkAsset(input: CheckInput): CheckResult {
+/** Same input with every text field folded, so a look-alike spelling meets the same rules as plain text. */
+function foldInput(input: CheckInput): CheckInput {
+  const list = (items?: string[]) => items?.map((item) => foldText(item));
+  return {
+    ...input,
+    segments: Array.isArray(input.segments)
+      ? input.segments.map((s) => ({ ...s, text: typeof s?.text === 'string' ? foldText(s.text) : (s?.text as string) }))
+      : input.segments,
+    kit: {
+      approvedClaims: input.kit.approvedClaims.map((c) => ({ ...c, text: foldText(c.text) })),
+      bannedWords: list(input.kit.bannedWords) ?? [],
+      regulatedTopics: list(input.kit.regulatedTopics) ?? [],
+    },
+    bannedClaims: list(input.bannedClaims),
+    competitors: list(input.competitors),
+    evidence: input.evidence?.map((e) => ({ id: e.id, text: foldText(e.text) })),
+  };
+}
+
+export function checkAsset(rawInput: CheckInput): CheckResult {
+  const input = foldInput(rawInput);
   const segments = Array.isArray(input.segments) ? input.segments.slice(0, MAX_SEGMENTS) : [];
   const ctx: Ctx = {
     input,
@@ -626,7 +819,8 @@ export function checkAsset(input: CheckInput): CheckResult {
       detail: `An asset can hold ${MAX_SEGMENTS} segments at most.`,
     });
   }
-  return { status: statusOf(findings), findings };
+  const kept = findings.filter((f) => !(f.segment >= 0 && segments[f.segment]?.trustedFor?.includes(f.rule)));
+  return { status: statusOf(kept), findings: kept };
 }
 
 function statusOf(findings: CheckFinding[]): CheckStatus {
