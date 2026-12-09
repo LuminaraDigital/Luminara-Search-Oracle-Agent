@@ -217,6 +217,8 @@ export interface Env extends DataPlaneEnv {
    */
   TRUST_RECEIPTS_ENABLED?: string;
   DOMAIN_VERIFY_ENABLED?: string;
+  /** Brand kit and asset check routes (Track MK-1). Off unless "true". */
+  MK_ASSET_CHECK_ENABLED?: string;
   /** Secret. Ed25519 private JWK (JSON) that signs Trust Receipts and Signed Audit Receipts. Generate with `npm run keys:receipt`. */
   RECEIPT_SIGNING_KEY?: string;
   /** JSON array of retired Ed25519 public JWKs still published so old receipts verify. */
