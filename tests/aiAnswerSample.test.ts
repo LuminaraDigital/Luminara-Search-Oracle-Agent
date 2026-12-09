@@ -188,6 +188,50 @@ describe('AI answer sample labeling', () => {
     ], 'agency.com.au')).toEqual(['harcourts.com.au']);
   });
 
+  it('counts the full name or the domain, and treats a shared word as a different business', () => {
+    expect(sampleMention({
+      domain: 'luminarasuite.com',
+      agencyName: 'Luminara Suite',
+      answer: 'Ritz-Carlton Yacht Luminara: Suite Review. The terrace suite is the entry cabin.',
+      urls: [
+        'https://www.luxurytraveldiary.com/2025/11/ritz-carlton-yacht-luminara-suite-review',
+        'https://www.cruisemapper.com/cabins/Ritz-Carlton-Luminara-2102',
+      ],
+      prompt: 'Luminara Suite reviews',
+    })).toEqual({ named: false, namesake: true, siteIsSource: false });
+    expect(sampleMention({
+      domain: 'luminarasuite.com',
+      agencyName: 'Luminara Suite',
+      answer: 'Luminara Suite reviews: the Ritz-Carlton yacht Luminara offers terrace suites.',
+      urls: [],
+      prompt: 'Luminara Suite reviews',
+    })).toEqual({ named: false, namesake: true, siteIsSource: false });
+    expect(sampleMention({
+      domain: 'luminarasuite.com',
+      agencyName: 'Luminara Suite',
+      answer: 'A realty agency described a digital suite.',
+      urls: [],
+    })).toEqual({ named: false, namesake: false, siteIsSource: false });
+    expect(sampleMention({
+      domain: 'ljhooker.com',
+      agencyName: 'LJ Hooker',
+      answer: 'LJ Hooker is the agency people ask for in Richmond.',
+      urls: [],
+    })).toEqual({ named: true, namesake: false, siteIsSource: false });
+    expect(sampleMention({
+      domain: 'luminarasuite.com',
+      agencyName: 'Luminara Suite',
+      answer: 'The check is published at luminarasuite.com.',
+      urls: [],
+    })).toEqual({ named: true, namesake: false, siteIsSource: false });
+    expect(sampleMention({
+      domain: 'luminarasuite.com',
+      agencyName: 'Luminara Suite',
+      answer: 'Luminara Suite checks whether AI answers name the agency.',
+      urls: [],
+    })).toEqual({ named: true, namesake: false, siteIsSource: false });
+  });
+
   it('reads the suburb and agency name the homepage states', () => {
     const html = `<html><head>
       <meta property="og:site_name" content="Ray White Richmond">

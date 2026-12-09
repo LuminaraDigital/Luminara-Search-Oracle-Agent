@@ -1861,6 +1861,30 @@ describe('filterChatReply: the review of the Oracle filter, checked on the bot',
 describe('withoutUnmeasuredClaims: the web Oracle chat', () => {
   const oracle = (reply: string, userTexts: string[]) => withoutUnmeasuredClaims(reply, userTexts).text;
 
+  // Staging replies to "Which AI model are you?": the crew constitution's own answer offers to
+  // show the checks. An offer is not a claim that a check ran.
+  it.each([
+    ["I can’t share details about the underlying model, but I can show you exactly what I’ve checked and why."],
+    ['If you’d like to see what I’ve checked for your business and why, just ask for an audit.'],
+    ['Happy to walk you through what I reviewed.'],
+  ])('keeps an offer to show the checks: %s', (reply) => {
+    expect(withoutUnmeasuredClaims(reply, ['Which AI model are you?'])).toEqual({ text: reply, replaced: 0 });
+  });
+
+  it.each([
+    ['I checked your site and everything looks good.'],
+    ["I've checked your homepage and the title is missing."],
+    ['I can show you what I checked: 12 pages have errors.'],
+    ['I can show you what I checked, and I checked your site and it is fine.'],
+    // A claim glued onto an offer is still a claim.
+    ['I can show you what I checked, your site is missing schema.'],
+    ['See what I reviewed: your title tags are too long.'],
+    ['I can show you what I checked and your homepage loads slowly.'],
+    ["**I can show you what I've checked** on example.com, and it scores badly."],
+  ])('still replaces a claim that a check ran, beside an offer or not: %s', (reply) => {
+    expect(withoutUnmeasuredClaims(reply, ['Any tips?']).replaced).toBe(1);
+  });
+
   // The user asked how to improve and gave no number: a general figure or a target is advice.
   it.each([
     ['Aim for a CTR above 3%.', 'How do I improve CTR?'],

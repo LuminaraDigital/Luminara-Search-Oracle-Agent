@@ -114,6 +114,9 @@ describe('Play-safe Worker routes', () => {
     for (const html of [terms, privacy, contact, deletion]) assertPlaySafe(html);
     const websiteTerms = await body('/terms');
     expect(websiteTerms).toContain('href="/pricing"');
+    expect(websiteTerms).toContain('href="/free-tools"');
+    expect(websiteTerms).toContain('href="/learn"');
+    expect(websiteTerms).toContain('Sign in');
     expect(websiteTerms).toContain('Stripe');
   });
 });

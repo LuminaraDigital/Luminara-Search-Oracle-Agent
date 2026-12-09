@@ -12,7 +12,7 @@ import { resolveTelegramStart } from './services/telegram/startParam';
 import { parseReferralStartParam } from './services/referrals/rules';
 import { holdPendingReferral } from './services/referrals/pendingReferral';
 import { claimStoredReferral } from './services/referrals/referralClient';
-import { resolveHostedScoutRail } from './services/audit/hostedScoutRail';
+import { isGuestAuditLoginDetail, resolveHostedScoutRail } from './services/audit/hostedScoutRail';
 import { resolveContinuumIdeaId, continuumEventForViewChange } from './services/ideaScout/continuum';
 import { ChatComposer, ChatTranscript } from './components/chat/DeferredChat';
 import Waveform from './components/Waveform';
@@ -59,9 +59,11 @@ import {
   resumePendingCardCheckout,
 } from './components/paywall/pendingCardCheckout';
 import { labsVisible } from './services/ui/labsAccess';
+import { useOrbitShell } from './services/orbit/useOrbitShell';
 
 // Lazy-loaded secondary pages & views to keep the landing page and app shell ultra-lean.
 // lazyWithReload recovers from post-deploy hashed chunk misses with one full page reload.
+const OrbitShell = lazyWithReload(() => import('./components/orbit/OrbitShell').then(m => ({ default: m.OrbitShell })));
 const LegalPage = lazyWithReload(() => import('./components/LegalPage').then(m => ({ default: m.LegalPage })));
 const DeleteAccountPage = lazyWithReload(() => import('./components/DeleteAccountPage').then(m => ({ default: m.DeleteAccountPage })));
 const HelpPage = lazyWithReload(() => import('./components/help/HelpPage').then(m => ({ default: m.HelpPage })));
@@ -246,6 +248,11 @@ const App: React.FC = () => {
     }
   });
   const [loginWallMode, setLoginWallMode] = useState<'signin' | 'signup' | null>(null);
+  const [guestAuditWall, setGuestAuditWall] = useState(false);
+  const openLoginWallMode = (mode: 'signin' | 'signup' | null, guestAudit = false) => {
+    setGuestAuditWall(mode !== null && guestAudit);
+    setLoginWallMode(mode);
+  };
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -449,10 +456,11 @@ const App: React.FC = () => {
     const target = agentConnectTarget(window.location.search);
     if (!target || appAuth.loading) return;
     if (appAuth.authenticated) void resumeAgentConnect(target);
-    else setLoginWallMode('signin');
+    else openLoginWallMode('signin');
   }, [appAuth.loading, appAuth.authenticated]);
 
-  const mcpApprovalDialog = useMcpApproval(appAuth, () => setLoginWallMode('signin'));
+  const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
+  const orbit = useOrbitShell(appAuth, inTelegram);
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
   setAccountSignedIn(appAuth.loading ? null : appAuth.authenticated);
@@ -468,6 +476,7 @@ const App: React.FC = () => {
   // Dismiss login wall modal immediately when authenticated.
   useEffect(() => {
     if (!appAuth.authenticated || appAuth.loading || !loginWallMode) return;
+    setGuestAuditWall(false);
     setLoginWallMode(null);
     if (readPendingCardCheckout() || cardCheckoutInFlight()) {
       void resumePendingCardCheckout().then((result) => {
@@ -508,11 +517,13 @@ const App: React.FC = () => {
   useEffect(() => {
     const openSettings = () => setIsKeyModalOpen(true);
     const openLogin = (event: Event) => {
-      setLoginWallMode(applyLoginDetail(event instanceof CustomEvent ? event.detail : undefined));
+      const detail = event instanceof CustomEvent ? event.detail : undefined;
+      openLoginWallMode(applyLoginDetail(detail), isGuestAuditLoginDetail(detail));
     };
     const checkHash = () => {
       const h = window.location.hash.toUpperCase();
       if (h.includes('SETTINGS') || h.includes('KEYS')) openSettings();
+      if (h === '#SIGNIN') openLoginWallMode('signin');
     };
     const onSignOut = () => {
       setIsKeyModalOpen(false);
@@ -554,7 +565,7 @@ const App: React.FC = () => {
       // A plain Sign in from a marketing page must not replay an older Probe domain.
       setAuditHandoff(null);
     }
-    setLoginWallMode(mode);
+    openLoginWallMode(mode);
   };
 
   const loginWallModal = loginWallMode ? (
@@ -562,10 +573,11 @@ const App: React.FC = () => {
       auth={appAuth}
       initialMode={loginWallMode}
       forCardCheckout={readPendingCardCheckout() !== null}
+      forGuestAudit={guestAuditWall}
       isModal
       onClose={() => {
         clearPendingCardCheckout();
-        setLoginWallMode(null);
+        openLoginWallMode(null);
       }}
     />
   ) : null;
@@ -1322,12 +1334,57 @@ const App: React.FC = () => {
     );
   }
 
+  // Orbit app shell (Track TM1): web accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
+  if (orbit.pending) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <ViewLoader label="workspace" />
+      </>
+    );
+  }
+  if (orbit.active) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <Suspense fallback={<ViewLoader label="Loading Orbit" />}>
+        <OrbitShell
+          dna={dna}
+          accountLabel={appAuth.label}
+          onOpenClassic={(target) => {
+            orbit.openClassic();
+            setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
+          }}
+          onLeaveOrbit={() => {
+            orbit.leave();
+            setView(AppView.DASHBOARD);
+          }}
+          onSignOut={() => void logoutToLanding()}
+        />
+      </Suspense>
+      </>
+    );
+  }
+
   // Main App Shell (Oracle Agent, Instant Audit, Command Suite, Harness)
   return (
     <>
     {introOverlay}
     {loginWallModal}
     {mcpApprovalDialog}
+    {orbit.eligible && (
+      <button
+        type="button"
+        onClick={orbit.backToOrbit}
+        className="fixed z-[60] right-4 bottom-4 min-h-11 px-4 rounded-full bg-gold text-black font-semibold shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        Back to Orbit
+      </button>
+    )}
     <div
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
       style={{

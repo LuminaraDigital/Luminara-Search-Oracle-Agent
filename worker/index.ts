@@ -33,6 +33,7 @@
  */
 
 import type { Env } from './env';
+import { orbitShellHealth } from './orbitShell';
 import type { HostedIdentity } from './userTypes';
 import { validateInitData, createTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, verifyFirebaseIdToken } from './firebaseAuth';
@@ -459,7 +460,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         // The public Stars catalogue. The account panel in the Mini App builds its plan buttons
         // from this; without it the panel has nothing to list.
         plans: publicPlanCatalogue(),
-        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
         // Oracle chat runs its tool loop for every signed-in plan (worker/oracleAgent).
         oracleAgent: isOracleServerEnabled(env) && isOracleAgentEnabled(env),
         trust: { receiptsEnabled: isTrustReceiptsEnabled(env), domainVerifyEnabled: isDomainVerifyEnabled(env) },
@@ -500,7 +501,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       tonPricing: TON_PRICING,
       jettonPricing: JETTON_PRICING,
       jettonCheckout: JETTON_CHECKOUT_LIVE,
-      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
       chainNetwork,
       xdcRpcOk,
       proofAnchorEnabled: String(env.PROOF_ANCHOR_ENABLED || '').toLowerCase() === 'true',

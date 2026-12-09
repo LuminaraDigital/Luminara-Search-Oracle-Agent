@@ -57,5 +57,8 @@ describe('platform surfaces', () => {
     const desktop = readFileSync('public/desktop/index.html', 'utf8');
     expect(desktop).toContain(PLAY_STORE_URL);
     expect(desktop).toContain(TELEGRAM_MINI_APP_PUBLIC_URL);
+    expect(desktop).toContain('href="/free-tools"');
+    expect(desktop).toContain('href="/learn"');
+    expect(desktop).toContain('href="/#signin"');
   });
 });

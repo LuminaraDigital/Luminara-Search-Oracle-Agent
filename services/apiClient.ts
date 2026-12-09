@@ -47,6 +47,8 @@ export interface ServerHealth {
   lumens?: boolean;
   /** Oracle chat runs its tool loop for every signed-in plan. Absent or false: Agency-only server chat. */
   oracleAgent?: boolean;
+  /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. */
+  orbit?: { enabled: boolean; since: string | null };
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };

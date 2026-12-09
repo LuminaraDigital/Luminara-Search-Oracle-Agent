@@ -13,7 +13,7 @@
 
 import { CREW_CONSTITUTION } from './constitution';
 import { renderPlaybookBlock, type AccountCorrection } from './playbook';
-import { renderSkillsBlock, selectCrewSkills } from './skills';
+import { MAX_SKILLS_PER_PROMPT, renderSkillsBlock, selectCrewSkills } from './skills';
 import { SURFACE_PROMPTS, type CrewSurface } from './surfaces';
 import { TEAMMATE_PROMPTS, type CrewTeammate } from './teammates';
 
@@ -27,6 +27,8 @@ export type CrewPromptInput = {
   corrections?: readonly AccountCorrection[];
   /** Extra blocks in order, for example business profile, memory, owner rules. */
   extraBlocks?: ReadonlyArray<string | null | undefined>;
+  /** When true, Social skills may be selected. Hosted chat sets this from CREW_SOCIAL_ENABLED. */
+  socialEnabled?: boolean;
 };
 
 /** The stable prefix for a teammate and surface (no message-dependent parts). */
@@ -37,7 +39,9 @@ export function buildCrewStablePrefix(teammate: CrewTeammate, surface: CrewSurfa
 
 export function buildCrewSystemPrompt(input: CrewPromptInput): string {
   const blocks: string[] = [buildCrewStablePrefix(input.teammate, input.surface, input.roleOverride)];
-  const skills = renderSkillsBlock(selectCrewSkills(input.teammate, input.message ?? ''));
+  const skills = renderSkillsBlock(
+    selectCrewSkills(input.teammate, input.message ?? '', MAX_SKILLS_PER_PROMPT, input.socialEnabled === true),
+  );
   if (skills) blocks.push(skills);
   const playbook = renderPlaybookBlock(input.teammate, input.corrections ?? []);
   if (playbook) blocks.push(playbook);

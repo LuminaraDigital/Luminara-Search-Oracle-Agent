@@ -265,13 +265,13 @@ const InfrastructurePage: React.FC<InfrastructurePageProps> = ({
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-12">
+        <div className="mt-12 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Deliverable Card 1 (7 cols): Fix Pack + Schema Preview */}
           <article
             data-reveal
-            className="lx-glass flex flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-7"
+            className="lx-glass flex min-w-0 flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-7"
           >
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="lx-eyebrow">Deliverable 01 · Fix Pack</span>
                 <span className="inline-flex items-center gap-2 text-xs text-[var(--color-ink-2)]">
@@ -309,7 +309,7 @@ const InfrastructurePage: React.FC<InfrastructurePageProps> = ({
                 tabIndex={0}
                 role="region"
                 aria-label="Sample RealEstateAgent JSON-LD schema snippet"
-                className="mt-5 overflow-x-auto rounded-xl border p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] lx-hairline"
+                className="mt-5 max-w-full overflow-x-auto rounded-xl border p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] lx-hairline"
               >
                 <code>{SAMPLE_SCHEMA_SNIPPET}</code>
               </pre>
@@ -326,9 +326,9 @@ const InfrastructurePage: React.FC<InfrastructurePageProps> = ({
           {/* Deliverable Card 2 (5 cols): Enquiry Desk Qualification Brief */}
           <article
             data-reveal
-            className="lx-glass flex flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-5"
+            className="lx-glass flex min-w-0 flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-5"
           >
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="lx-eyebrow">Deliverable 02 · Enquiry Desk</span>
                 <span className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] text-[var(--gold-light)] lx-hairline">
@@ -435,7 +435,7 @@ const InfrastructurePage: React.FC<InfrastructurePageProps> = ({
           tabIndex={0}
           role="region"
           aria-label="Capability comparison by access tier"
-          className="mt-10 overflow-x-auto rounded-[20px] border lx-glass lx-hairline"
+          className="mt-10 min-w-0 max-w-full overflow-x-auto rounded-[20px] border lx-glass lx-hairline"
           data-reveal
         >
           <table className="w-full min-w-[640px] border-collapse text-left text-sm">
