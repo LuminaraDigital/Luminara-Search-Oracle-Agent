@@ -22,6 +22,16 @@ vi.mock('../worker/workerUtils', async (importOriginal) => {
   };
 });
 
+const gate = vi.hoisted(() => ({ staffOf: { p1: 'client1' } as Record<string, string>, staff: 'staff' }));
+vi.mock('../worker/tenantGate', () => ({
+  openProject: async (_env: unknown, user: { id: string; accountId?: string }, projectId: string) => {
+    const owner = gate.staffOf[projectId];
+    if (!owner) return { ok: false, status: 404, error: 'Project not found' };
+    if (user.accountId === owner || user.accountId === gate.staff) return { ok: true, accountId: owner };
+    return { ok: false, status: 404, error: 'Project not found' };
+  },
+}));
+
 const NOW = Date.now();
 
 function kv(paidAccounts: string[] = []) {
@@ -185,15 +195,22 @@ describe('MK-2 generation, storage and the mocked provider', () => {
     expect(res.body.draft.formatFindings.map((f: { rule: string }) => f.rule)).toContain('format_length');
   });
 
-  it('refunds the free unit and stores nothing when the model returns unusable output', async () => {
+  it('refunds the free unit only when the model never answered, and counts unusable output', async () => {
     principal.accountId = 'a1';
     const env = makeEnv();
+    const down = vi.fn(async () => new Response('no', { status: 503 })) as unknown as typeof fetch;
+    const failed = await call(env, '/marketing/drafts', 'POST', { kind: 'social_post', channel: 'x', findingId: 'f1' }, { fetcher: down });
+    expect(failed.status).toBe(502);
+    expect(failed.body.code).toBe('MODEL_FAILED');
+    expect(rows(env, `SELECT * FROM marketing_drafts`)).toEqual([]);
+    // The unit came back, so the next call runs; its output is unusable but tokens were spent.
     const bad = await post(env, fetcher('not json at all'), { kind: 'email', channel: undefined });
     expect(bad.status).toBe(502);
     expect(bad.body.code).toBe('MODEL_BAD_OUTPUT');
-    expect(rows(env, `SELECT * FROM marketing_drafts`)).toEqual([]);
+    expect(rows(env, `SELECT check_status, tokens_in, tokens_out FROM marketing_drafts`)).toEqual([{ check_status: 'failed', tokens_in: 900, tokens_out: 300 }]);
+    expect(rows(env, `SELECT * FROM prepared_assets`)).toEqual([]);
     const retry = await post(env, fetcher({ segments: [{ kind: 'cta', part: 'cta', text: 'Call us today.' }] }), { kind: 'gbp_post' });
-    expect(retry.status).toBe(201);
+    expect(retry.status).toBe(429);
   });
 
   it('adds the sender block to an email in code and blocks it when a detail is missing', async () => {
@@ -452,5 +469,109 @@ describe('MK-2 prompt', () => {
     expect(user).toContain('LinkedIn post');
     expect(sourceIdsFor(kit, evidence, NOW)).toEqual(['c1', 'finding:f1']);
     expect(`${DRAFT_SYSTEM_PROMPT}${user}`).not.toContain('—');
+  });
+});
+
+describe('MK-2 review fixes', () => {
+  it('turns a model-written disclosure into puffery, so it is checked as copy', async () => {
+    const parsed = parseDraftOutput('{"segments":[{"kind":"disclosure","text":"Paid partnership, results guaranteed."}]}', 'social_post');
+    expect(parsed.ok && parsed.segments[0].kind).toBe('puffery');
+    principal.accountId = 'a1';
+    const env = makeEnv();
+    const res = await post(env, fetcher({ segments: [{ kind: 'disclosure', part: 'body', text: 'Results are guaranteed.' }] }));
+    expect(res.body.draft.segments[0].kind).toBe('puffery');
+    expect(res.body.draft.checkStatus).toBe('blocked');
+  });
+
+  it('reads never-say claims and competitors from stored Business DNA, ignoring the request', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv({ DRAFT_DAILY_LIMIT: '5' });
+    (env.DB as any).sqlite.exec(
+      `INSERT INTO business_memories (id, account_id, domain, memory_type, title, content, structured_data_json, status, created_at, updated_at, last_verified_at)
+       VALUES ('m1', 'a1', 'example.com', 'business_dna', 'DNA', 'x', '{"negativeConstraints":["free setup"],"competitors":["Acme"]}', 'active', 1, 1, 1)`,
+    );
+    const offer = { segments: [{ kind: 'puffery', part: 'hook', text: 'We offer free setup.' }] };
+    const blocked = await post(env, fetcher(offer), { bannedClaims: [], competitors: [] });
+    expect(blocked.body.draft.blocks.map((b: { rule: string }) => b.rule)).toContain('banned_claim');
+    const clean = await post(env, fetcher({ segments: [{ kind: 'puffery', part: 'hook', text: 'We love tidy sites.' }] }), { bannedClaims: ['tidy'] });
+    expect(clean.body.draft.checkStatus).toBe('pass');
+    // The edit path reads DNA again, so an edit that adds the banned claim is blocked.
+    const texts = clean.body.draft.segments.map((x: DraftSegment) => x.text);
+    texts[0] = 'We offer free setup.';
+    const edited = await call(env, `/marketing/drafts/${clean.body.draft.id}`, 'PATCH', { texts });
+    expect(edited.body.draft.checkStatus).toBe('blocked');
+  });
+
+  it('uses the decision stored finding id, never one sent with a decision id', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv();
+    (env.DB as any).sqlite.exec(
+      `INSERT INTO weekly_decisions (id, account_id, domain, week_key, title, why_text, finding_id, data_freshness, created_at, updated_at)
+       VALUES ('d1', 'a1', 'example.com', '2026-W50', 'Add llms.txt', 'Because.', 'f1', 'sample', 1, 1)`,
+    );
+    const res = await call(env, '/marketing/drafts', 'POST', { kind: 'social_post', channel: 'x', decisionId: 'd1', findingId: 'someone-elses' }, { fetcher: fetcher().fn });
+    expect(res.status).toBe(201);
+    expect(res.body.draft).toMatchObject({ decisionId: 'd1', findingId: 'f1' });
+    expect(rows(env, `SELECT finding_id FROM prepared_assets`)).toEqual([{ finding_id: 'f1' }]);
+  });
+
+  it('lets staff reach drafts on a client project through every route, and no one else', async () => {
+    const env = makeEnv({ DRAFT_DAILY_LIMIT: '5' });
+    (env.DB as any).sqlite.exec(
+      `INSERT INTO audit_findings (id, audit_run_id, account_id, domain, stable_key, category, severity, title, description, evidence_json, status, created_at, updated_at)
+       VALUES ('cf1', 'r1', 'client1', 'client.com', 'k1', 'x', 'high', 'Client finding', 'Something to fix.', '[]', 'open', 1, 1)`,
+    );
+    principal.accountId = 'staff';
+    const made = await call(env, '/marketing/drafts', 'POST', { kind: 'social_post', channel: 'x', findingId: 'cf1', projectId: 'p1' }, { fetcher: fetcher({ segments: [{ kind: 'puffery', part: 'hook', text: 'Tidy sites get found.' }, { kind: 'cta', part: 'cta', text: 'Ask us how.' }] }).fn });
+    expect(made.status).toBe(201);
+    const id = made.body.draft.id;
+    expect(rows(env, `SELECT account_id, billed_account_id, project_id FROM marketing_drafts`)).toEqual([{ account_id: 'client1', billed_account_id: 'staff', project_id: 'p1' }]);
+    expect((await call(env, '/marketing/drafts?findingId=cf1&projectId=p1')).body.drafts.map((d: { id: string }) => d.id)).toEqual([id]);
+    expect((await call(env, `/marketing/drafts/${id}`)).status).toBe(200);
+    const texts = made.body.draft.segments.map((x: DraftSegment) => x.text);
+    texts[0] = 'Short edited hook for the client.';
+    const patched = await call(env, `/marketing/drafts/${id}`, 'PATCH', { texts, status: 'ready' });
+    expect(patched.status).toBe(200);
+    expect(patched.body.draft.status).toBe('ready');
+    principal.accountId = 'stranger';
+    expect((await call(env, `/marketing/drafts/${id}`)).status).toBe(404);
+    expect((await call(env, `/marketing/drafts/${id}`, 'PATCH', { status: 'draft' })).status).toBe(404);
+    expect((await call(env, '/marketing/drafts?projectId=p1')).status).toBe(404);
+  });
+
+  it('reserves the paid monthly allowance atomically under parallel requests', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv({ DRAFT_MONTHLY_BUNDLES: '2' }, ['a1']);
+    const results = await Promise.all(Array.from({ length: 6 }, () => post(env, fetcher())));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(2);
+    expect(results.filter((r) => r.status === 429).every((r) => r.body.code === 'DRAFT_QUOTA_MONTHLY')).toBe(true);
+    expect(rows(env, `SELECT COUNT(*) AS n FROM marketing_drafts`)).toEqual([{ n: 2 }]);
+  });
+
+  it('releases a paid reservation when the model never answered', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv({ DRAFT_MONTHLY_BUNDLES: '1' }, ['a1']);
+    const down = vi.fn(async () => new Response('no', { status: 500 })) as unknown as typeof fetch;
+    expect((await call(env, '/marketing/drafts', 'POST', { kind: 'social_post', channel: 'x', findingId: 'f1' }, { fetcher: down })).status).toBe(502);
+    expect((await post(env, fetcher())).status).toBe(201);
+  });
+
+  it('refuses a blank edited segment and keeps indices aligned for the next edit', async () => {
+    principal.accountId = 'a1';
+    const env = makeEnv();
+    const created = await post(env, fetcher(), { channel: 'linkedin' });
+    const id = created.body.draft.id;
+    const texts = created.body.draft.segments.map((x: DraftSegment) => x.text);
+    const blank = [...texts];
+    blank[1] = '   ';
+    const refused = await call(env, `/marketing/drafts/${id}`, 'PATCH', { texts: blank });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('BLANK_SEGMENT');
+    const later = [...texts];
+    later[2] = 'Ask us to add one today.';
+    const ok = await call(env, `/marketing/drafts/${id}`, 'PATCH', { texts: later, status: 'ready' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.corrections).toBe(1);
+    expect(rows(env, `SELECT bad_excerpt, good_excerpt FROM rsi_eval_cases`)).toEqual([{ bad_excerpt: 'Ask us to add one this week.', good_excerpt: 'Ask us to add one today.' }]);
   });
 });

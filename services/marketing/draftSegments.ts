@@ -55,7 +55,9 @@ export function parseDraftOutput(raw: string, kind: AssetKind): ParsedDraft {
     const rawPart = typeof r.part === 'string' ? r.part.trim().toLowerCase() : '';
     const sourceId = typeof r.source_id === 'string' ? r.source_id.trim().slice(0, 120) : '';
     segments.push({
-      kind: (typeof r.kind === 'string' ? r.kind.trim().toLowerCase() : '') as AssetSegment['kind'],
+      // A model never writes a disclosure: only code does (the email footer). A model-written one is plain puffery,
+      // so it is checked as copy and cannot pass as a legal note.
+      kind: ((k) => (k === 'disclosure' ? 'puffery' : k))(typeof r.kind === 'string' ? r.kind.trim().toLowerCase() : '') as AssetSegment['kind'],
       text: body,
       ...(sourceId ? { source_id: sourceId } : {}),
       // A part the kind does not use falls back to body (or answer for a FAQ), so it still lands in the text.

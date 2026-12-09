@@ -125,7 +125,8 @@ async function loadAnchor(env: Env, accountId: string, findingId: string, decisi
     // A decision card that still shows sample rows carries no measurement, so its rows are not evidence.
     const evidenceJson = row.data_freshness === 'sample' ? null : row.evidence_json;
     return {
-      findingId: findingId || row.finding_id || null,
+      // Only the decision's own stored finding id: a client-supplied one is never trusted.
+      findingId: row.finding_id || null,
       decisionId: row.id,
       domain: row.domain,
       title: row.title,
@@ -162,6 +163,30 @@ async function loadKit(env: Env, accountId: string, projectId: string): Promise<
     /* fall through */
   }
   return EMPTY_BRAND_KIT;
+}
+
+/**
+ * Competitors and never-say claims come from stored Business DNA (the active business_dna memory for the
+ * domain), never from the request. Missing table or row means none.
+ */
+export async function loadBrandData(env: Env, accountId: string, domain: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
+  const empty = { competitors: [] as string[], bannedClaims: [] as string[] };
+  const host = domain.trim().toLowerCase().replace(/^www\./, '');
+  if (!host) return empty;
+  try {
+    const row = await env.DB!.prepare(
+      `SELECT structured_data_json FROM business_memories
+       WHERE account_id = ? AND memory_type = 'business_dna' AND status = 'active' AND domain IN (?, ?)
+       ORDER BY updated_at DESC LIMIT 1`,
+    )
+      .bind(accountId, host, `www.${host}`)
+      .first<{ structured_data_json: string }>();
+    if (!row) return empty;
+    const data = parseJson<Record<string, unknown>>(row.structured_data_json, {});
+    return { competitors: cleanList(data.competitors, 50, 100), bannedClaims: cleanList(data.negativeConstraints, 100, 200) };
+  } catch {
+    return empty;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -342,11 +367,12 @@ function parseJson<T>(raw: string, fallback: T): T {
 interface StoredCheck {
   findings: CheckFinding[];
   format: FormatFinding[];
-  context: DraftContext;
+  /** Only the email sender details are kept. Competitors and never-say claims are read fresh from Business DNA. */
+  context: { email?: EmailFields };
 }
 
 function view(row: DraftRow) {
-  const check = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: { competitors: [], bannedClaims: [] } });
+  const check = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: {} });
   return {
     id: row.asset_id,
     kind: row.kind,
@@ -406,13 +432,34 @@ export async function handleMarketingDraftsRoute(
   return json({ ok: false, error: 'Method not allowed' }, 405);
 }
 
+/**
+ * The account a draft's data lives under. A client workspace project resolves through openProject (staff and the
+ * client's own viewer), exactly as create does; no project means the signed-in account.
+ */
+async function resolveAccount(env: Env, user: HostedIdentity, projectId: string, write: boolean): Promise<{ ok: true; accountId: string } | { ok: false; status: number; error: string }> {
+  if (!projectId) return { ok: true, accountId: billingId(user) };
+  const opened = await openProject(env, user, projectId, write);
+  return opened.ok ? { ok: true, accountId: opened.accountId } : { ok: false, status: opened.status, error: opened.error };
+}
+
+/** Load one draft the caller may reach: found by id, then authorised through its own project. */
+async function reachableDraft(env: Env, user: HostedIdentity, id: string, write: boolean): Promise<{ ok: true; row: DraftRow } | { ok: false; status: number; error: string }> {
+  const row = await env.DB!.prepare(`${SELECT_DRAFT} WHERE d.asset_id = ?`).bind(id).first<DraftRow>();
+  if (!row) return { ok: false, status: 404, error: 'Not found' };
+  const access = await resolveAccount(env, user, row.project_id, write);
+  if (!access.ok || access.accountId !== row.account_id) return { ok: false, status: access.ok ? 404 : access.status === 403 ? 403 : 404, error: access.ok ? 'Not found' : access.error };
+  return { ok: true, row };
+}
+
 async function listDrafts(request: Request, env: Env, user: HostedIdentity): Promise<Response> {
   const url = new URL(request.url);
   const findingId = (url.searchParams.get('findingId') || '').trim();
   const decisionId = (url.searchParams.get('decisionId') || '').trim();
-  const accountId = billingId(user);
-  const filters: string[] = ['d.account_id = ?'];
-  const binds: unknown[] = [accountId];
+  const projectId = (url.searchParams.get('projectId') || '').trim();
+  const access = await resolveAccount(env, user, projectId, false);
+  if (!access.ok) return json({ ok: false, error: access.error }, access.status);
+  const filters: string[] = ['d.account_id = ?', 'd.project_id = ?'];
+  const binds: unknown[] = [access.accountId, projectId];
   if (findingId) {
     filters.push('d.finding_id = ?');
     binds.push(findingId);
@@ -428,9 +475,9 @@ async function listDrafts(request: Request, env: Env, user: HostedIdentity): Pro
 }
 
 async function getDraft(env: Env, user: HostedIdentity, id: string): Promise<Response> {
-  const row = await env.DB!.prepare(`${SELECT_DRAFT} WHERE d.asset_id = ? AND d.account_id = ?`).bind(id, billingId(user)).first<DraftRow>();
-  if (!row) return json({ ok: false, error: 'Not found' }, 404);
-  return json({ ok: true, draft: view(row) });
+  const found = await reachableDraft(env, user, id, false);
+  if (!found.ok) return json({ ok: false, error: found.error }, found.status);
+  return json({ ok: true, draft: view(found.row) });
 }
 
 async function createDraft(request: Request, env: Env, user: HostedIdentity, now: number, deps: DraftDeps): Promise<Response> {
@@ -459,12 +506,9 @@ async function createDraft(request: Request, env: Env, user: HostedIdentity, now
 
   const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
   const billedAccountId = billingId(user);
-  let accountId = billedAccountId;
-  if (projectId) {
-    const opened = await openProject(env, user, projectId, true);
-    if (!opened.ok) return json({ ok: false, error: opened.error }, opened.status);
-    accountId = opened.accountId;
-  }
+  const access = await resolveAccount(env, user, projectId, true);
+  if (!access.ok) return json({ ok: false, error: access.error }, access.status);
+  const accountId = access.accountId;
 
   const anchor = await loadAnchor(env, accountId, findingId, decisionId);
   if (!anchor) return json({ ok: false, error: 'That finding or decision was not found.', code: 'ANCHOR_NOT_FOUND' }, 404);
@@ -473,22 +517,45 @@ async function createDraft(request: Request, env: Env, user: HostedIdentity, now
     return json({ ok: false, error: 'Your spending limit is reached. Raise it or wait for the next month.', code: 'BUDGET_EXHAUSTED' }, 402);
   }
 
-  // Meter before the model runs. A model that returns nothing usable refunds the free unit.
+  // Meter before the model runs. Only a call that never reached the model gives the free unit back.
   let quota: QuotaStatus | null = null;
   if (!byok) {
     quota = await checkHostedQuota(env, user, { bucket: 'draft' });
     if (!quota.ok) return json({ ok: false, error: quota.error || 'Draft limit reached.', code: 'DRAFT_QUOTA', limit: quota.limit, resetSec: quota.resetSec }, 429);
-    if (quota.paid) {
-      const month = await paidMonthlyAllowance(env, billedAccountId, now);
-      if (!month.ok) return json({ ok: false, error: month.error, code: 'DRAFT_QUOTA_MONTHLY' }, 429);
-    }
+  }
+
+  // Reserve the draft row before the model call. For a paid account the monthly caps are part of the same
+  // INSERT ... SELECT, so parallel requests cannot all pass a check-then-insert. The row also carries the tokens
+  // when the model answers with unusable text, so that call still counts.
+  const id = crypto.randomUUID();
+  const paid = quota?.paid === true;
+  const reserved = await env.DB!.prepare(
+    `INSERT INTO marketing_drafts
+      (asset_id, account_id, billed_account_id, project_id, kind, channel, finding_id, decision_id, segments_json, original_segments_json,
+       check_status, check_json, model, prompt_version, tokens_in, tokens_out, byok, created_at, updated_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 'pending', '{}', '', ?, 0, 0, ?, ?, ?
+     WHERE ? = 0 OR (
+       (SELECT COUNT(*) FROM marketing_drafts WHERE billed_account_id = ? AND byok = 0 AND created_at >= ?) < ?
+       AND (SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM marketing_drafts WHERE billed_account_id = ? AND byok = 0 AND created_at >= ?) < ?
+     )`,
+  )
+    .bind(
+      id, accountId, billedAccountId, projectId, kind, channel, anchor.findingId, anchor.decisionId, DRAFT_PROMPT_VERSION, byok ? 1 : 0, now, now,
+      paid ? 1 : 0, billedAccountId, monthStartUtc(now), positiveInt(env.DRAFT_MONTHLY_BUNDLES, 30),
+      billedAccountId, monthStartUtc(now), positiveInt(env.DRAFT_MONTHLY_TOKENS, 400_000),
+    )
+    .run();
+  if (paid && (reserved.meta?.changes ?? 0) === 0) {
+    const month = await paidMonthlyAllowance(env, billedAccountId, now);
+    return json({ ok: false, error: month.ok ? 'You have used this month\'s draft allowance.' : month.error, code: 'DRAFT_QUOTA_MONTHLY' }, 429);
   }
 
   const kit = await loadKit(env, accountId, projectId);
+  const brand = await loadBrandData(env, accountId, anchor.domain);
   const context: DraftContext = {
     email: kind === 'email' ? cleanEmail(body.email) : undefined,
-    competitors: cleanList(body.competitors, 50, 100),
-    bannedClaims: cleanList(body.bannedClaims, 100, 200),
+    competitors: brand.competitors,
+    bannedClaims: brand.bannedClaims,
   };
 
   const model = await callDraftModel(
@@ -498,19 +565,23 @@ async function createDraft(request: Request, env: Env, user: HostedIdentity, now
     deps.fetcher ?? fetch,
   );
   if (!model.ok) {
+    // Transport failure: no tokens were spent, so the reservation and the free unit both go back.
+    await env.DB!.prepare(`DELETE FROM marketing_drafts WHERE asset_id = ?`).bind(id).run();
     await refundMeteredQuota(env, quota).catch(() => undefined);
     return json({ ok: false, error: model.error, code: 'MODEL_FAILED' }, 502);
   }
-  const parsed = parseDraftOutput(model.text, kind);
   await recordUsage(env, billedAccountId, projectId, byok, model, now);
+  const parsed = parseDraftOutput(model.text, kind);
   if (!parsed.ok) {
-    await refundMeteredQuota(env, quota).catch(() => undefined);
+    // Tokens were spent, so this call counts toward the quota and the monthly tokens; nothing is refunded.
+    await env.DB!.prepare(`UPDATE marketing_drafts SET check_status = 'failed', model = ?, tokens_in = ?, tokens_out = ? WHERE asset_id = ?`)
+      .bind(model.model, model.tokensIn, model.tokensOut, id)
+      .run();
     return json({ ok: false, error: parsed.reason, code: 'MODEL_BAD_OUTPUT' }, 502);
   }
 
   const segments = kind === 'email' ? [...parsed.segments, ...emailFooterSegments(context.email)] : parsed.segments;
   const evaluation = evaluateDraft({ kind, channel, segments, kit, evidence: anchor.evidence, context, now });
-  const id = crypto.randomUUID();
   const title = `${FORMAT_RULES[channel].label}: ${anchor.title}`.slice(0, 300);
   const stored = JSON.stringify(segments);
   await env.DB!.batch([
@@ -519,14 +590,11 @@ async function createDraft(request: Request, env: Env, user: HostedIdentity, now
        VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
     ).bind(id, accountId, anchor.findingId, anchor.decisionId, kind, title, evaluation.body, now, now),
     env.DB!.prepare(
-      `INSERT INTO marketing_drafts
-        (asset_id, account_id, billed_account_id, project_id, kind, channel, finding_id, decision_id, segments_json, original_segments_json,
-         check_status, check_json, model, prompt_version, tokens_in, tokens_out, byok, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `UPDATE marketing_drafts SET segments_json = ?, original_segments_json = ?, check_status = ?, check_json = ?, model = ?, tokens_in = ?, tokens_out = ?
+       WHERE asset_id = ?`,
     ).bind(
-      id, accountId, billedAccountId, projectId, kind, channel, anchor.findingId, anchor.decisionId, stored, stored,
-      evaluation.status, JSON.stringify({ findings: evaluation.findings, format: evaluation.format, context }),
-      model.model, DRAFT_PROMPT_VERSION, model.tokensIn, model.tokensOut, byok ? 1 : 0, now, now,
+      stored, stored, evaluation.status, JSON.stringify({ findings: evaluation.findings, format: evaluation.format, context: { email: context.email } }),
+      model.model, model.tokensIn, model.tokensOut, id,
     ),
   ]);
   const row = await env.DB!.prepare(`${SELECT_DRAFT} WHERE d.asset_id = ?`).bind(id).first<DraftRow>();
@@ -563,9 +631,10 @@ async function patchDraft(request: Request, env: Env, user: HostedIdentity, id: 
   const read = await readBody(request, MAX_SMALL_BODY_BYTES);
   if (!read.ok) return json({ ok: false, error: read.error }, read.status);
   const body = (read.value && typeof read.value === 'object' ? read.value : {}) as Record<string, unknown>;
-  const accountId = billingId(user);
-  const row = await env.DB!.prepare(`${SELECT_DRAFT} WHERE d.asset_id = ? AND d.account_id = ?`).bind(id, accountId).first<DraftRow>();
-  if (!row) return json({ ok: false, error: 'Not found' }, 404);
+  const found = await reachableDraft(env, user, id, true);
+  if (!found.ok) return json({ ok: false, error: found.error }, found.status);
+  const row = found.row;
+  const accountId = row.account_id;
 
   const nextStatus = body.status;
   if (nextStatus !== undefined && nextStatus !== 'draft' && nextStatus !== 'ready' && nextStatus !== 'exported') {
@@ -579,17 +648,21 @@ async function patchDraft(request: Request, env: Env, user: HostedIdentity, id: 
     if (!Array.isArray(texts) || texts.length !== segments.length || texts.some((t) => typeof t !== 'string')) {
       return json({ ok: false, error: `texts must be a list of ${segments.length} strings, one per segment.` }, 400);
     }
+    const cleaned = texts.map((t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 1500));
+    // Segments keep their place, so edits compare against the right original. A blank one is refused, not dropped.
+    if (cleaned.some((t) => t.length === 0)) return json({ ok: false, error: 'A segment cannot be blank. Edit it or leave it as written.', code: 'BLANK_SEGMENT' }, 400);
     // Only the words change. Kind, part and source stay as generated, so an edit cannot add a fact source.
-    segments = segments.map((s, i) => ({ ...s, text: String(texts[i]).replace(/\s+/g, ' ').trim().slice(0, 1500) })).filter((s) => s.text.length > 0);
-    if (segments.length === 0) return json({ ok: false, error: 'A draft cannot be empty.' }, 400);
+    segments = segments.map((s, i) => ({ ...s, text: cleaned[i] }));
   }
 
   const kind = row.kind as DraftKind;
   const channel = row.channel as DraftChannel;
-  const stored = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: { competitors: [], bannedClaims: [] } });
+  const stored = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: {} });
   const anchor = await loadAnchor(env, accountId, row.finding_id ?? '', row.decision_id ?? '');
   const kit = await loadKit(env, accountId, row.project_id);
-  const evaluation = evaluateDraft({ kind, channel, segments, kit, evidence: anchor?.evidence ?? [], context: stored.context, now });
+  const brand = await loadBrandData(env, accountId, anchor?.domain ?? '');
+  const context: DraftContext = { email: stored.context?.email, competitors: brand.competitors, bannedClaims: brand.bannedClaims };
+  const evaluation = evaluateDraft({ kind, channel, segments, kit, evidence: anchor?.evidence ?? [], context, now });
 
   if ((nextStatus === 'ready' || nextStatus === 'exported') && evaluation.status === 'blocked') {
     await saveDraft(env, id, accountId, row, segments, evaluation, row.status, null, now);
@@ -627,7 +700,7 @@ async function saveDraft(
   correctedHash: string | null,
   now: number,
 ): Promise<void> {
-  const stored = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: { competitors: [], bannedClaims: [] } });
+  const stored = parseJson<StoredCheck>(row.check_json, { findings: [], format: [], context: {} });
   await env.DB!.batch([
     env.DB!.prepare(`UPDATE prepared_assets SET body_md = ?, status = ?, updated_at = ? WHERE id = ? AND account_id = ?`)
       .bind(evaluation.body, status, now, id, accountId),
@@ -636,7 +709,7 @@ async function saveDraft(
        WHERE asset_id = ? AND account_id = ?`,
     ).bind(
       JSON.stringify(segments), evaluation.status,
-      JSON.stringify({ findings: evaluation.findings, format: evaluation.format, context: stored.context }),
+      JSON.stringify({ findings: evaluation.findings, format: evaluation.format, context: { email: stored.context?.email } }),
       correctedHash, now, id, accountId,
     ),
   ]);
