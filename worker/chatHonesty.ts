@@ -1266,7 +1266,7 @@ export function filterChatReply(reply: string, context: ChatFilterContext): Chat
         continue;
       }
 
-      if (body !== '' && statesMeasurement(body, userNumbers, userAskedForMetric)) {
+      if (body !== '' && statesMeasurement(stripOfferToShowChecks(body), userNumbers, userAskedForMetric)) {
         // The ledger rule decides: a claim proposed as measured with no source is not_measured.
         const status = coerceClaimStatus('measured', NO_SOURCES);
         ledger.append({ text: body, status, sources: NO_SOURCES });
@@ -1341,13 +1341,27 @@ const ABOUT_SOMEONE_RE = new RegExp(
 );
 
 // An offer to show checks, not a claim that one ran: "I can show you exactly what I've checked
-// and why", "see what I've checked for your business and why, just ask". The crew constitution
-// tells teammates to say the first. Only a pure offer is set aside: after it may come "and why",
-// "for your business" or an invitation ("just ask"), then the end of the sentence. Anything else
-// after it ("…what I checked, your site is missing schema") keeps the whole sentence a claim.
-// Never in a sentence with a figure: a number still needs evidence.
+// and why", "see what I've checked for your business and why, just ask", or
+// "I can show you what I checked for acme.com and why." The crew constitution tells teammates
+// to say the first. Only a pure offer is set aside: after it may come "and why",
+// "for your business", "for <domain>", an invitation ("just ask") or "or run an Instant Audit",
+// then the end of the sentence. Anything else after it ("...what I checked, your site is missing
+// schema") or a site-observation/defect claim before it ("Your homepage is missing schema..., let
+// me show you what I checked") keeps the whole sentence a claim. Never in a sentence with a figure.
 const OFFER_TO_SHOW_CHECKS_RE =
-  /\b(?:show|see|share|walk\s+(?:you\s+)?through|explain|tell\s+you)\b[^.;:!?]{0,30}?\b(?:exactly\s+)?(?:what|everything|anything)\s+I(?:['’]ve|\s+have)?\s+(?:just\s+)?(?:checked|scanned|crawled|audited|analy[sz]ed|reviewed|inspected|examined|tested|measured|looked\s+(?:at|into))\b(?=(?:\s+(?:and\s+why|for\s+(?:your|this)\s+[\w'’-]+))*(?:\s*[.!?*_)]*\s*$|,?\s+(?:just\s+)?(?:ask|let\s+me\s+know|tell\s+me|say\s+the\s+word)\b[^.;:!?]*[.!?]*\s*$))/gi;
+  /\b(?:show|see|share|walk\s+(?:you\s+)?through|explain|tell\s+you)\b[^.;:!?]{0,30}?\b(?:exactly\s+)?(?:what|everything|anything)\s+I(?:['’]ve|\s+have)?\s+(?:just\s+)?(?:checked|scanned|crawled|audited|analy[sz]ed|reviewed|inspected|examined|tested|measured|looked\s+(?:at|into))\b(?=(?:\s+(?:and\s+why|for\s+(?:(?:your|this)\s+[\w'’-]+|(?:[a-z0-9-]+\.)+[a-z]{2,})))*(?:\s*[.!?*_)]*\s*$|,?\s+(?:just\s+)?(?:ask|let\s+me\s+know|tell\s+me|say\s+the\s+word)\b[^.;:!?]*[.!?]*\s*$|,?\s+or\s+(?:run|start|try)\s+(?:an?\s+)?(?:Instant\s+Audit|site\s+check|audit)\b[^.;:!?]*[.!?]*\s*$))/i;
+
+const OFFER_PREFIX_CLAIM_RE =
+  /\b(?:your|the|this)\s+(?:site|website|domain|homepage|home\s+page|pages?|brand)\b[^.;!?]*\b(?:is|are|was|were|has|have|had|lacks?|loads?|runs?|looks?|appears?|scores?|ranks?|missing|broken|slow(?:ly)?|failing|fails?|errors?|issues?|problems?)\b|\b(?:missing\s+(?:schema|meta|title|description|robots|llms)|loads?\s+slowly|too\s+long|too\s+slow|scores?\s+badly|not\s+indexed|has\s+errors)\b/i;
+
+function stripOfferToShowChecks(body: string): string {
+  if (/\d/.test(body)) return body;
+  const match = OFFER_TO_SHOW_CHECKS_RE.exec(body);
+  if (!match) return body;
+  const prefix = body.slice(0, match.index);
+  if (OFFER_PREFIX_CLAIM_RE.test(prefix) || LOOKED_RES.some((re) => re.test(prefix))) return body;
+  return `${prefix}I can show you${body.slice(match.index + match[0].length)}`;
+}
 
 /**
  * The site-number step of filterChatReply alone, for the web Oracle chat, which may link and talk
@@ -1380,7 +1394,7 @@ export function withoutUnmeasuredClaims(
       const lead = LIST_MARKER_RE.exec(piece)?.[0] ?? '';
       const body = piece.slice(lead.length).trimEnd();
       const trail = piece.slice(lead.length + body.length);
-      const claim = /\d/.test(body) ? body : body.replace(OFFER_TO_SHOW_CHECKS_RE, 'I can show you');
+      const claim = stripOfferToShowChecks(body);
       const claimsSomething =
         userAskedForMetric || ABOUT_SOMEONE_RE.test(claim) || LOOKED_RES.some((re) => re.test(claim));
       if (segment.data || body === '' || !claimsSomething || !statesMeasurement(withoutUserNumbers(claim, userNumbers), none, userAskedForMetric, true)) {

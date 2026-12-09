@@ -1,9 +1,8 @@
 /**
  * Everything the hosted Oracle's system prompt is built from, gathered for one chat turn:
  * the published role (if it passes the brand gate), this owner's recent corrections for the
- * site in scope, recalled memory and owner rules. All four reads run together. The three
- * account reads degrade to nothing on error, so a failed read never blocks a reply; the role
- * read handles its own store errors (see `loadAgentSkill`).
+ * site in scope, recalled memory and owner rules. All four reads run together and degrade
+ * safely on error, so a failed store read never blocks a reply.
  */
 import type { Env } from './env';
 import { loadAgentSkill } from './agentSkills';
@@ -42,6 +41,7 @@ async function recentCorrections(env: Env, accountId: string, projectId: string 
   const { resolveProjectScope } = await import('./scopedMemory');
   const { listRecentCorrections } = await import('./rsiCorrections');
   const scope = await resolveProjectScope(env, accountId, { projectId });
+  if (typeof projectId === 'string' && projectId.trim() && !scope.domain) return [];
   return listRecentCorrections(env, accountId, { domain: scope.domain, limit: PLAYBOOK_MAX_CORRECTIONS });
 }
 
@@ -68,7 +68,7 @@ export async function resolveOraclePromptContext(
   input: { message: string; projectId: string | null; surface: unknown },
 ): Promise<OraclePromptContext> {
   const [role, corrections, memory, rules] = await Promise.all([
-    publishedRole(env),
+    orFallback(publishedRole(env), { role: null, version: 0, rejected: false }, 'oracle_role_load_failed'),
     orFallback(recentCorrections(env, accountId, input.projectId), [], 'crew_playbook_corrections_failed'),
     orFallback(recalledMemory(env, accountId, input.message, input.projectId), { block: '', facts: [] }, 'memory_recall_failed'),
     orFallback(ownerRules(env, accountId, input.projectId), '', 'owner_rules_failed'),

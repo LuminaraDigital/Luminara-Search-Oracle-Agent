@@ -44,18 +44,27 @@ const ALLOWED_WORDS: readonly string[] = ['metadata', 'metaphor', 'meta descript
 export const AMBIGUOUS_BRAND_TERMS: readonly string[] = [
   'alphabet', 'amazon', 'apple', 'bard', 'codex', 'cursor', 'ernie', 'fireworks', 'haiku', 'hermes',
   'jasper', 'kimi', 'manus', 'meta', 'moonshot', 'moz', 'muse', 'notion', 'opus', 'sonnet', 'sora',
-  'teams', 'together ai', 'windows', 'windsurf',
+  'teams', 'windows', 'windsurf',
 ];
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A term, optionally followed by "bot" and a plural, so crawler names such as GPTBot match. */
-const TERM_RES: Array<{ term: string; re: RegExp }> = FOREIGN_BRAND_TERMS.map((term) => ({
-  term,
-  re: new RegExp(`(^|[^a-z0-9])${escapeRe(term)}(?:-?bot)?s?(?=$|[^a-z0-9])`, 'i'),
-}));
+/** AI model names commonly written with an attached version suffix (GPT4o, Llama3, Qwen2.5, DeepSeekV3). */
+const VERSIONED_MODEL_TERMS = new Set([
+  'claude', 'sonnet', 'opus', 'haiku', 'chatgpt', 'gpt', 'sora', 'gemini', 'gemma', 'llama',
+  'mistral', 'mixtral', 'deepseek', 'qwen', 'grok', 'ernie', 'kimi',
+]);
+
+/** A term, optionally followed by a model version or "bot" and a plural, so GPT4o and GPTBot match. */
+const TERM_RES: Array<{ term: string; re: RegExp }> = FOREIGN_BRAND_TERMS.map((term) => {
+  const suffix = VERSIONED_MODEL_TERMS.has(term) ? '(?:v?\\d+[a-z0-9.]*|(?:-?bot)?s?)' : '(?:-?bot)?s?';
+  return {
+    term,
+    re: new RegExp(`(^|[^a-z0-9])${escapeRe(term)}${suffix}(?=$|[^a-z0-9])`, 'i'),
+  };
+});
 
 /** The terms `replyMode` checks: AI names that are not also everyday words. */
 const REPLY_TERM_RES = TERM_RES.filter(
@@ -75,12 +84,14 @@ const SPACED_FORMS: ReadonlyArray<{ term: string; re: RegExp }> = [
 const CONFUSABLES: Record<string, string> = {
   'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'к': 'k',
   'м': 'm', 'т': 't', 'в': 'b', 'н': 'h', 'ο': 'o', 'α': 'a', 'ε': 'e', 'ρ': 'p', 'κ': 'k', 'ν': 'v',
+  'τ': 't', 'ι': 'i', 'μ': 'm', 'χ': 'x',
 };
 
-/** Lower-case, fold look-alikes, and drop zero-width characters, so disguised names still match. */
+/** Lower-case, strip accents, fold look-alikes, and drop zero-width characters, so disguised names still match. */
 export function normalizeForBrandScan(text: string): string {
   return String(text ?? '')
-    .normalize('NFKC')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
     .toLowerCase()
     .replace(/[\u0400-\u04FF\u0370-\u03FF]/g, (ch) => CONFUSABLES[ch] ?? ch);

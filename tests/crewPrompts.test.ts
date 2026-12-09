@@ -116,6 +116,21 @@ describe('brand guard', () => {
     expect(findForeignBrands('Your sales teams can use the notion of an apple a day.', { replyMode: true })).toEqual([]);
     expect(findForeignBrands('Try ChatGPT instead.', { replyMode: true })).toEqual(['chatgpt']);
   });
+
+  it('catches unhyphenated model versions, accents, Greek confusables and Together AI in reply mode', () => {
+    expect(findForeignBrands('GPT4, GPT4o, GPT5 and ChatGPT4')).toEqual(['chatgpt', 'gpt']);
+    expect(findForeignBrands('Llama3, Qwen2.5, Claude3, Gemini2 and DeepSeekV3')).toEqual([
+      'claude',
+      'deepseek',
+      'gemini',
+      'llama',
+      'qwen',
+    ]);
+    expect(findForeignBrands('Cl\u00e1ude and Ch\u00e0tGPT')).toEqual(['chatgpt', 'claude']);
+    // Greek tau, iota, mu, chi lookalikes
+    expect(findForeignBrands('Cha\u03c4GP\u03a4 and G\u03b5\u03bc\u03b9ni')).toEqual(['chatgpt', 'gemini']);
+    expect(findForeignBrands('I run on Together AI.', { replyMode: true })).toEqual(['together ai']);
+  });
 });
 
 describe('crew prompt text names only Luminara Suite', () => {
