@@ -127,6 +127,9 @@ export type CostEventInput = {
   credentialKind?: string | null;
   /** api_keys.id when credentialKind is 'api_key'. Never a secret. */
   credentialId?: string | null;
+  /** Real token counts from the provider, when it returned usage (migration 0065). Omit when it did not. */
+  tokensIn?: number | null;
+  tokensOut?: number | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -301,8 +304,15 @@ export async function recordCostEvent(
   const now = params.now ?? Date.now();
   const billed = Math.max(0, Math.floor(Number(params.billedCents)) || 0);
   const id = crypto.randomUUID();
+  // Token columns exist from migration 0065. Callers that report none keep the original insert.
+  const withTokens = typeof params.tokensIn === 'number' || typeof params.tokensOut === 'number';
   await env.DB.prepare(
-    `INSERT INTO cost_events
+    withTokens
+      ? `INSERT INTO cost_events
+       (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+        credential_kind, credential_id, created_at, tokens_in, tokens_out)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      : `INSERT INTO cost_events
        (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
         credential_kind, credential_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -320,6 +330,9 @@ export async function recordCostEvent(
       params.credentialKind ?? null,
       params.credentialId ?? null,
       now,
+      ...(withTokens
+        ? [Math.max(0, Math.floor(Number(params.tokensIn)) || 0), Math.max(0, Math.floor(Number(params.tokensOut)) || 0)]
+        : []),
     )
     .run();
   return { id };

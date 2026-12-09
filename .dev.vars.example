@@ -62,6 +62,15 @@ PROOF_XDC_ENABLED=false
 # Trust Network (docs/plans/trust-network-additive-plan.md). Unset = on in local dev only.
 # TRUST_RECEIPTS_ENABLED=true
 # DOMAIN_VERIFY_ENABLED=true
+# Brand kit and asset check (Track MK-1). Unset or false = routes answer 404.
+# MK_ASSET_CHECK_ENABLED=false
+# MK_BRAND_INTERVIEW_ENABLED=false
+# Model-written marketing drafts (Track MK-2). Unset or false = routes answer 404.
+# MK_DRAFTS_ENABLED=false
+# Free drafts per UTC day (default 1) and paid drafts / model tokens per UTC month (defaults 30 / 400000). Never unlimited.
+# DRAFT_DAILY_LIMIT=1
+# DRAFT_MONTHLY_BUNDLES=30
+# DRAFT_MONTHLY_TOKENS=400000
 # Secret: Ed25519 private JWK from `npm run keys:receipt` (wrangler secret put RECEIPT_SIGNING_KEY).
 # RECEIPT_SIGNING_KEY=
 # Secret: HMAC-SHA256 key for Signed Audit Receipt account hashes.
