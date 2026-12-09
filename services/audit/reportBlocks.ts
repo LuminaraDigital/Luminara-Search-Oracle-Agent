@@ -788,6 +788,42 @@ export function fixProgress(findings: ReadonlyArray<{ id?: string; status: strin
   return { done, total, label: total === 0 ? 'No fixes on this audit' : `${done} of ${total} fixes done` };
 }
 
+export type ReportFixRow = { task: string; issue: string; priority: string };
+
+function blankCell(cell: string | undefined): boolean {
+  const text = (cell || '').trim();
+  return !text || /^not measured\.?$/i.test(text) || /^[-–—]+$/.test(text);
+}
+
+/**
+ * Rows of the report's own fix list table. A shared report carries only its markdown, so this
+ * is the fix list a reader can see when no structured finding or crawler row came with it.
+ */
+export function reportFixListRows(doc: Pick<AuditReportDoc, 'sections'>): ReportFixRow[] {
+  const section = doc.sections.find((item) => /fix list/i.test(item.title));
+  const table = section?.blocks.find((block) => block.kind === 'table');
+  if (!table || table.kind !== 'table') return [];
+  const column = (test: RegExp, fallback: number) => {
+    const index = table.headers.findIndex((header) => test.test(header));
+    return index >= 0 ? index : fallback;
+  };
+  const task = column(/task|fix/i, 0);
+  const issue = column(/issue|why|problem/i, 1);
+  const priority = column(/priority|severity/i, 2);
+  return table.rows
+    .filter((row) => !blankCell(row[task]))
+    .map((row) => ({
+      task: row[task].trim(),
+      issue: blankCell(row[issue]) ? '' : row[issue].trim(),
+      priority: blankCell(row[priority]) ? '' : row[priority].trim(),
+    }));
+}
+
+/** The tally for a fix list read from the report text. It has no done state, so it only counts. */
+export function reportFixListLabel(count: number): string {
+  return `${count} ${count === 1 ? 'fix' : 'fixes'} listed in this report`;
+}
+
 /** Titles of checks the evidence review could not support. Null when every finding stays a fix. */
 export function unmeasuredNote(findings: ReadonlyArray<{ id?: string; title?: string }>): string | null {
   const titles = findings
