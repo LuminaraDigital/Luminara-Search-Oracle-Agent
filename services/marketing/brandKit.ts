@@ -120,6 +120,21 @@ function validSource(source: string): boolean {
 
 const ESSENCE_TEXT_CHARS = 400;
 
+/** One line of plain text: control characters dropped, any run of whitespace or line breaks made one space. */
+export function singleLine(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Splits typed text into one entry per line, for lists the owner types in a textarea. */
+export function splitLines(text: string): string[] {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+
+function cleanList(value: unknown): unknown {
+  return Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? singleLine(v) : v)) : value;
+}
+
 /** Turns untrusted JSON into a BrandEssence, or says what is wrong in plain words. */
 export function parseBrandEssence(input: unknown): { ok: true; essence: BrandEssence } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Send the answers as an object.' };
@@ -127,7 +142,7 @@ export function parseBrandEssence(input: unknown): { ok: true; essence: BrandEss
   const text = (value: unknown, label: string): { ok: true; text: string } | { ok: false; error: string } => {
     if (value === undefined || value === null) return { ok: true, text: '' };
     if (typeof value !== 'string') return { ok: false, error: `${label} must be text.` };
-    const trimmed = value.trim();
+    const trimmed = singleLine(value);
     if (trimmed.length > ESSENCE_TEXT_CHARS) return { ok: false, error: `${label} must be ${ESSENCE_TEXT_CHARS} characters or fewer.` };
     return { ok: true, text: trimmed };
   };
@@ -137,7 +152,7 @@ export function parseBrandEssence(input: unknown): { ok: true; essence: BrandEss
   if (!vision.ok) return vision;
   const purpose = text(raw.purpose, 'Purpose');
   if (!purpose.ok) return purpose;
-  const values = stringList(raw.values, MAX_ESSENCE_VALUES, 'Values', 80);
+  const values = stringList(cleanList(raw.values), MAX_ESSENCE_VALUES, 'Values', 80);
   if (!values.ok) return { ok: false, error: `Pick up to ${MAX_ESSENCE_VALUES} values, 80 characters each.` };
   let tone: number | null = null;
   if (raw.tone !== undefined && raw.tone !== null) {
@@ -162,7 +177,7 @@ export function parseBrandKit(input: unknown): { ok: true; kit: BrandKit } | { o
   if (!topics.ok) return topics;
   const jurisdictions = stringList(raw.jurisdictions, LIMITS.jurisdictions, 'Jurisdictions', 60);
   if (!jurisdictions.ok) return jurisdictions;
-  const hooks = stringList(raw.emotionalHooks, MAX_EMOTIONAL_HOOKS, 'Emotional hooks', 80);
+  const hooks = stringList(cleanList(raw.emotionalHooks), MAX_EMOTIONAL_HOOKS, 'Emotional hooks', 80);
   if (!hooks.ok) return { ok: false, error: `Pick up to ${MAX_EMOTIONAL_HOOKS} emotional hooks.` };
 
   let archetype: BrandArchetype | null = null;

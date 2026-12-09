@@ -588,3 +588,25 @@ describe('MK-2 review fixes', () => {
     expect(num.body.draft.blocks.map((b: { rule: string }) => b.rule)).toContain('invented_number');
   });
 });
+
+describe('MK-1b essence in drafts', () => {
+  const kitJson = JSON.stringify({ essence: { mission: 'Help local families buy a first home.', vision: '', values: ['Honesty'], purpose: '', tone: 4 } });
+  const seed = (env: Env) =>
+    (env.DB as any).sqlite.prepare(`INSERT INTO brand_kits (account_id, project_id, kit_json, updated_at) VALUES ('a1', '', ?, 1)`).run(kitJson);
+
+  it('puts the essence in the prompt only while MK_BRAND_INTERVIEW_ENABLED is true', async () => {
+    principal.accountId = 'a1';
+    const on = makeEnv({ MK_BRAND_INTERVIEW_ENABLED: 'true' });
+    seed(on);
+    const withFlag = fetcher();
+    await post(on, withFlag);
+    expect(JSON.stringify(withFlag.calls[0].body)).toContain('Help local families buy a first home.');
+    for (const flag of ['false', undefined]) {
+      const off = makeEnv({ MK_BRAND_INTERVIEW_ENABLED: flag });
+      seed(off);
+      const without = fetcher();
+      await post(off, without);
+      expect(JSON.stringify(without.calls[0].body)).not.toContain('Help local families');
+    }
+  });
+});

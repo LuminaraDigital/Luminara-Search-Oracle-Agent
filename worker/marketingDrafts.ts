@@ -159,7 +159,8 @@ async function loadKit(env: Env, accountId: string, projectId: string): Promise<
   if (!row) return EMPTY_BRAND_KIT;
   try {
     const parsed = parseBrandKit(JSON.parse(row.kit_json));
-    if (parsed.ok) return parsed.kit;
+    // The essence reaches a draft only while the interview flag is on.
+    if (parsed.ok) return flagEnabled(env.MK_BRAND_INTERVIEW_ENABLED) ? parsed.kit : { ...parsed.kit, essence: undefined };
   } catch {
     /* fall through */
   }

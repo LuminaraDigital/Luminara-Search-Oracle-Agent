@@ -6,7 +6,7 @@
  * user message as data. Anything that came from a site or a search is fenced with wrapUntrustedContent.
  */
 import { UNTRUSTED_CONTENT_RULE, wrapUntrustedContent } from '../../utils/untrustedContent';
-import { claimIsExpired, type BrandKit } from './brandKit';
+import { claimIsExpired, singleLine, type BrandKit } from './brandKit';
 import type { AssetKind, EvidenceItem } from './checkAsset';
 import { FORMAT_RULES, type DraftChannel } from './platformFormats';
 import { partsFor } from './draftSegments';
@@ -79,14 +79,15 @@ export function buildDraftUserMessage(input: DraftPromptInput): string {
   const { kit } = input;
   const voice: string[] = [];
   if (kit.archetype) voice.push(`Brand archetype: ${kit.archetype}. Let it colour the word choice, not the facts.`);
-  if (kit.emotionalHooks.length > 0) voice.push(`Emotional hooks to lean on: ${kit.emotionalHooks.join(', ')}.`);
+  if (kit.emotionalHooks.length > 0) voice.push(`Emotional hooks to lean on:${wrapUntrustedContent('voice_hooks', singleLine(kit.emotionalHooks.join(', ')), { nonce: true, maxChars: 200 })}`);
   for (const rule of kit.voiceRules) voice.push(`Voice rule: ${rule}`);
   const essence = kit.essence;
   if (essence) {
-    // Voice only: these lines shape wording and are never a source a fact may cite.
+    // Voice only: these lines shape wording and are never a source a fact may cite. The owner's free text,
+    // which can come from a scraped site, is fenced as data.
     if (essence.tone) voice.push(`Tone: ${TONE_WORDS[essence.tone - 1]} (${essence.tone} on a scale from 1 formal to 5 playful).`);
-    if (essence.values.length > 0) voice.push(`Values to show in the word choice, never as claims: ${essence.values.join(', ')}.`);
-    if (essence.mission) voice.push(`Mission, for the spirit of the writing only: ${essence.mission.slice(0, 200)}`);
+    if (essence.values.length > 0) voice.push(`Values to show in the word choice, never as claims:${wrapUntrustedContent('voice_values', singleLine(essence.values.join(', ')), { nonce: true, maxChars: 500 })}`);
+    if (essence.mission) voice.push(`Mission, for the spirit of the writing only:${wrapUntrustedContent('voice_mission', singleLine(essence.mission), { nonce: true, maxChars: 200 })}`);
   }
   if (voice.length > 0) voice.unshift('Voice guidance only. None of this is a fact or a source.');
   if (voice.length === 0) voice.push('No voice rules saved. Write plainly and warmly.');

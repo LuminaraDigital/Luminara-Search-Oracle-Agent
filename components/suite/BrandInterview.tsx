@@ -6,11 +6,13 @@ import {
   MAX_ESSENCE_VALUES,
   TONE_MAX,
   TONE_MIN,
+  splitLines,
   type BrandArchetype,
   type BrandKit,
 } from '../../services/marketing/brandKit';
 import { fetchBrandInterview, saveBrandInterview, type BrandInterviewState } from '../../services/marketing/brandKitClient';
 
+const LINE_BREAK = String.fromCharCode(10);
 const FIELD = 'w-full bg-black/60 border border-white/20 rounded-xl p-3 text-xs text-white';
 const BUTTON = 'px-4 py-2 rounded-xl border border-white/15 text-xs text-gray-300 hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-40';
 
@@ -29,7 +31,8 @@ const QUESTIONS: Record<Exclude<Step, 'review'>, { title: string; help: string }
 interface Answers {
   mission: string;
   vision: string;
-  values: string[];
+  /** Raw typed text, split into values only on Next and Save so Enter and spaces survive typing. */
+  valuesText: string;
   purpose: string;
   tone: number | null;
   archetype: BrandArchetype | null;
@@ -68,11 +71,11 @@ export const BrandInterview: React.FC<{ onSaved: (kit: BrandKit) => void }> = ({
     setAnswers({
       mission: essence.mission || suggested,
       vision: essence.vision,
-      values: essence.values,
+      valuesText: essence.values.join(LINE_BREAK),
       purpose: essence.purpose,
       tone: essence.tone,
       archetype: state.archetype,
-      hooks: state.emotionalHooks,
+      hooks: Array.from({ length: MAX_EMOTIONAL_HOOKS }, (_, i) => state.emotionalHooks[i] ?? ''),
     });
     setFromSite(new Set(suggested ? ['mission'] : []));
     setSkipped(new Set());
@@ -120,11 +123,11 @@ export const BrandInterview: React.FC<{ onSaved: (kit: BrandKit) => void }> = ({
     const result = await saveBrandInterview({
       mission: unconfirmed ? '' : answers.mission,
       vision: answers.vision,
-      values: answers.values.slice(0, MAX_ESSENCE_VALUES),
+      values: splitLines(answers.valuesText).slice(0, MAX_ESSENCE_VALUES),
       purpose: answers.purpose,
       tone: answers.tone,
       archetype: answers.archetype,
-      emotionalHooks: answers.hooks.slice(0, MAX_EMOTIONAL_HOOKS),
+      emotionalHooks: answers.hooks.map((h) => h.trim()).filter(Boolean).slice(0, MAX_EMOTIONAL_HOOKS),
     });
     setSaving(false);
     if (!result.ok) { setError(result.error); return; }
@@ -141,11 +144,11 @@ export const BrandInterview: React.FC<{ onSaved: (kit: BrandKit) => void }> = ({
   const review: Array<[string, string]> = [
     ['Mission', answers.mission],
     ['Vision', answers.vision],
-    ['Values', answers.values.join(', ')],
+    ['Values', splitLines(answers.valuesText).slice(0, MAX_ESSENCE_VALUES).join(', ')],
     ['Purpose', answers.purpose],
     ['Tone', answers.tone ? `${answers.tone} of ${TONE_MAX} (${answers.tone <= 2 ? 'formal' : answers.tone >= 4 ? 'playful' : 'in between'})` : ''],
     ['Personality', answers.archetype ? cap(answers.archetype) : ''],
-    ['Feelings', answers.hooks.join(', ')],
+    ['Feelings', answers.hooks.map((h) => h.trim()).filter(Boolean).join(', ')],
   ];
 
   return (
@@ -164,7 +167,7 @@ export const BrandInterview: React.FC<{ onSaved: (kit: BrandKit) => void }> = ({
           {step === 'vision' && text('vision', 3)}
           {step === 'purpose' && text('purpose', 3)}
           {step === 'values' && (
-            <textarea aria-label="Values" rows={5} value={answers.values.join('\n')} placeholder="Honesty" onChange={(e) => set({ values: e.target.value.split('\n').map((v) => v.trim()).filter(Boolean).slice(0, MAX_ESSENCE_VALUES) })} className={FIELD} />
+            <textarea aria-label="Values" rows={5} value={answers.valuesText} placeholder="Honesty" onChange={(e) => set({ valuesText: e.target.value })} className={FIELD} />
           )}
           {step === 'tone' && (
             <div>
@@ -182,7 +185,7 @@ export const BrandInterview: React.FC<{ onSaved: (kit: BrandKit) => void }> = ({
             <div className="flex gap-2">
               {Array.from({ length: MAX_EMOTIONAL_HOOKS }, (_, i) => (
                 <input key={i} type="text" aria-label={`Feeling ${i + 1}`} maxLength={80} value={answers.hooks[i] ?? ''} placeholder={i === 0 ? 'belonging' : 'relief'}
-                  onChange={(e) => { const next = Array.from({ length: MAX_EMOTIONAL_HOOKS }, (_, n) => answers.hooks[n] ?? ''); next[i] = e.target.value; set({ hooks: next.filter(Boolean) }); }} className={FIELD} />
+                  onChange={(e) => set({ hooks: answers.hooks.map((h, n) => (n === i ? e.target.value : h)) })} className={FIELD} />
               ))}
             </div>
           )}

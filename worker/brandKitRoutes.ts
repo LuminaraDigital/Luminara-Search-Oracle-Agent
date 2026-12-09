@@ -37,29 +37,41 @@ export function isBrandKitPath(path: string): boolean {
   return path === '/brand-kit' || path === '/brand-kit/check' || path === '/brand-kit/interview';
 }
 
-async function loadKit(env: Env, accountId: string, projectId: string): Promise<{ kit: BrandKit; updatedAt: number | null }> {
+async function loadKit(env: Env, accountId: string, projectId: string): Promise<{ kit: BrandKit; updatedAt: number | null; corrupt: boolean }> {
   const row = await env.DB!.prepare(`SELECT kit_json, updated_at FROM brand_kits WHERE account_id = ? AND project_id = ?`)
     .bind(accountId, projectId)
     .first<{ kit_json: string; updated_at: number }>();
-  if (!row) return { kit: EMPTY_BRAND_KIT, updatedAt: null };
+  if (!row) return { kit: EMPTY_BRAND_KIT, updatedAt: null, corrupt: false };
   try {
     const parsed = parseBrandKit(JSON.parse(row.kit_json));
-    if (parsed.ok) return { kit: parsed.kit, updatedAt: row.updated_at };
+    if (parsed.ok) return { kit: parsed.kit, updatedAt: row.updated_at, corrupt: false };
   } catch {
-    /* fall through to the empty kit */
+    /* stored kit is unreadable */
   }
-  return { kit: EMPTY_BRAND_KIT, updatedAt: row.updated_at };
+  // Never fall back to an empty kit: the next save would overwrite what is stored.
+  return { kit: EMPTY_BRAND_KIT, updatedAt: row.updated_at, corrupt: true };
 }
 
-async function saveKit(env: Env, accountId: string, projectId: string, userId: string, kit: BrandKit): Promise<number> {
-  const now = Date.now();
-  await env.DB!.prepare(
-    `INSERT INTO brand_kits (account_id, project_id, kit_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(account_id, project_id) DO UPDATE SET kit_json = excluded.kit_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-  )
-    .bind(accountId, projectId, JSON.stringify(kit), userId, now)
-    .run();
-  return now;
+const CORRUPT_KIT = { ok: false, error: 'The saved brand kit could not be read. Contact support before saving again.', code: 'BRAND_KIT_UNREADABLE' };
+const KIT_CHANGED = { ok: false, error: 'Your brand kit changed somewhere else. Reload the page and try again.', code: 'BRAND_KIT_CHANGED' };
+
+/** Saves only if the row is still the one that was read (compare-and-swap on updated_at). Null means it moved. */
+async function saveKit(env: Env, accountId: string, projectId: string, userId: string, kit: BrandKit, expected: number | null): Promise<number | null> {
+  const now = Math.max(Date.now(), (expected ?? 0) + 1);
+  const json = JSON.stringify(kit);
+  const result =
+    expected === null
+      ? await env.DB!.prepare(
+          `INSERT INTO brand_kits (account_id, project_id, kit_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account_id, project_id) DO NOTHING`,
+        )
+          .bind(accountId, projectId, json, userId, now)
+          .run()
+      : await env.DB!.prepare(
+          `UPDATE brand_kits SET kit_json = ?, updated_by = ?, updated_at = ? WHERE account_id = ? AND project_id = ? AND updated_at = ?`,
+        )
+          .bind(json, userId, now, accountId, projectId, expected)
+          .run();
+  return (result.meta?.changes ?? 0) === 1 ? now : null;
 }
 
 /** Competitors and the never-say list from the account's saved Business DNA, never from the request. */
@@ -134,12 +146,14 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
   }
 
   if (path === '/brand-kit' && request.method === 'GET') {
-    const { kit, updatedAt } = await loadKit(env, accountId, projectId);
+    const { kit, updatedAt, corrupt } = await loadKit(env, accountId, projectId);
+    if (corrupt) return json(CORRUPT_KIT, 409);
     return json({ ok: true, kit, updatedAt });
   }
 
   if (path === '/brand-kit/interview' && request.method === 'GET') {
-    const { kit, updatedAt } = await loadKit(env, accountId, projectId);
+    const { kit, updatedAt, corrupt } = await loadKit(env, accountId, projectId);
+    if (corrupt) return json(CORRUPT_KIT, 409);
     const dna = await savedDna(env, accountId);
     // Only answers the site already holds are offered, and only as a suggestion the owner confirms.
     return json({ ok: true, essence: kit.essence ?? EMPTY_ESSENCE, archetype: kit.archetype, emotionalHooks: kit.emotionalHooks, prefill: dna.mission ? { mission: dna.mission } : {}, updatedAt });
@@ -148,7 +162,8 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
   if (path === '/brand-kit/interview' && request.method === 'PUT') {
     const essence = parseBrandEssence(body);
     if (!essence.ok) return json({ ok: false, error: essence.error }, 400);
-    const { kit: current } = await loadKit(env, accountId, projectId);
+    const { kit: current, updatedAt: expected, corrupt } = await loadKit(env, accountId, projectId);
+    if (corrupt) return json(CORRUPT_KIT, 409);
     const parsed = parseBrandKit({
       ...current,
       essence: essence.essence,
@@ -156,17 +171,20 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
       ...('emotionalHooks' in body ? { emotionalHooks: body.emotionalHooks } : {}),
     });
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
-    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit);
+    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit, expected);
+    if (now === null) return json(KIT_CHANGED, 409);
     return json({ ok: true, kit: parsed.kit, updatedAt: now });
   }
 
   if (path === '/brand-kit' && request.method === 'PUT') {
     const { projectId: _ignored, essence: _essence, ...rest } = body;
     // The interview owns the essence: a plain kit save keeps what is stored.
-    const { kit: current } = await loadKit(env, accountId, projectId);
+    const { kit: current, updatedAt: expected, corrupt } = await loadKit(env, accountId, projectId);
+    if (corrupt) return json(CORRUPT_KIT, 409);
     const parsed = parseBrandKit({ ...rest, ...(current.essence ? { essence: current.essence } : {}) });
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
-    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit);
+    const now = await saveKit(env, accountId, projectId, user.id, parsed.kit, expected);
+    if (now === null) return json(KIT_CHANGED, 409);
     return json({ ok: true, kit: parsed.kit, updatedAt: now });
   }
 
@@ -175,7 +193,8 @@ export async function handleBrandKitRoute(request: Request, env: Env, path: stri
     if (!ASSET_KINDS.includes(kind)) return json({ ok: false, error: `kind must be one of ${ASSET_KINDS.join(', ')}.` }, 400);
     const segments = readSegments(body.segments);
     if (!segments) return json({ ok: false, error: `segments must be a list of up to 60 items, each with a kind of ${SEGMENT_KINDS.join(', ')}.` }, 400);
-    const { kit } = await loadKit(env, accountId, projectId);
+    const { kit, corrupt } = await loadKit(env, accountId, projectId);
+    if (corrupt) return json(CORRUPT_KIT, 409);
     const dna = await savedDna(env, accountId);
     const result = checkAsset({
       kind,
