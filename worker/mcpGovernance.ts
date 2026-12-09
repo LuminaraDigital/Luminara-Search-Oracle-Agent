@@ -115,6 +115,8 @@ const APPROVAL_CONSEQUENCES: Record<string, string> = {
   decide_booking_signoff: 'The proposed appointment named below will be approved or declined.',
   prepare_cms_mcp_call: "A change to your website's CMS will be prepared from the details below.",
   crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
+  social_publish: 'The approved post will be sent to Buffer, or copied for you to open on X if Buffer is not connected. Nothing is sent as a reply or a direct message.',
+  social_voice: 'This voice profile will be saved for Luminara Social and used on later drafts.',
 };
 
 export function approvalConsequence(toolName: string): string {

@@ -64,7 +64,7 @@ The constitution is always first. A published `oracle-chat` row replaces only th
 
 Luminara Social drafts posts for the owner. It does not publish, schedule, reply or send. Hosted chat uses that role only when `CREW_SOCIAL_ENABLED` is on and the message selects a Social skill. The flag is `"false"` in the top-level, staging and production wrangler vars, and it is in `PREPROD_GATED_FLAGS`. Prompt text still names only Luminara Suite, plus X and Threads, which the brand list does not ban. LinkedIn and Instagram stay out of prompt text. If the owner names one of those networks, skill selection can still see the name and load the draft method.
 
-The voice profile is shown for approval and is not stored. The approval card is a rule in the prompt. A later posting tool can store the profile and press the card. A later scheduled job can reuse the weekly post review for a Monday report and the post ideas method for a daily brief. Social is not an MCP tool.
+The voice profile is saved only after the owner approves that exact text (`CREW_SOCIAL_PUBLISH_ENABLED`, default off). An approved post is sent through Buffer when a per-account token is stored, or handed back to open on X when it is not. Replies and direct messages are refused. A later scheduled job can reuse the weekly post review for a Monday report and the post ideas method for a daily brief. Social is not an MCP tool.
 
 ## Not in this slice
 

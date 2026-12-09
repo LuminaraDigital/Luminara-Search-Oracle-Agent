@@ -49,6 +49,10 @@ COMMUNITY_FEED_ENABLED=false
 LUMENS_ENABLED=false
 # "true" lets hosted chat use the Luminara Social prompt. Off: chat stays the Oracle.
 CREW_SOCIAL_ENABLED=false
+# "true" lets an approved post go to Buffer. Off: the publish routes answer 404.
+CREW_SOCIAL_PUBLISH_ENABLED=false
+# Encrypts the Buffer token. wrangler secret put SOCIAL_TOKEN_KEY
+# SOCIAL_TOKEN_KEY=
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet
