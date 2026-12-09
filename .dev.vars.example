@@ -51,6 +51,8 @@ LUMENS_ENABLED=false
 CREW_SOCIAL_ENABLED=false
 # "true" lets an approved post go to Buffer. Off: the publish routes answer 404.
 CREW_SOCIAL_PUBLISH_ENABLED=false
+# "true" writes the opt-in local brief. Off: the sweep does nothing.
+CREW_SOCIAL_BRIEF_ENABLED=false
 # Encrypts the Buffer token. wrangler secret put SOCIAL_TOKEN_KEY
 # SOCIAL_TOKEN_KEY=
 TON_API_KEY=

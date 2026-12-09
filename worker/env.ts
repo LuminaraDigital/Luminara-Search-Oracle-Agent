@@ -297,6 +297,11 @@ export interface Env extends DataPlaneEnv {
    * Absent and anything other than an on value refuse the route. Replies and direct messages stay refused.
    */
   CREW_SOCIAL_PUBLISH_ENABLED?: string;
+  /**
+   * "true" writes an opt-in idea brief at local 08:00 and a Monday review in that hour.
+   * Absent and anything other than an on value skip the sweep.
+   */
+  CREW_SOCIAL_BRIEF_ENABLED?: string;
   /** Encrypts the per-account Buffer token. `wrangler secret put SOCIAL_TOKEN_KEY`. Not a wrangler var. */
   SOCIAL_TOKEN_KEY?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */

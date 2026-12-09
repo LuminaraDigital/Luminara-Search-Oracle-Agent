@@ -163,6 +163,7 @@ import { handleWeeklyReportRoute, sendWeeklyVisibilityEmails } from './weeklyVis
 import { handleFixDraftRoute } from './fixDraftRoute';
 import { handleGscRoute } from './gscOAuth';
 import { handleSocialPublishRoute } from './socialPublish';
+import { handleSocialBriefRoute, runSocialBriefTick } from './socialBrief';
 import { handleDreamingRoute } from './dreamingService';
 import { handleRsiRoute } from './rsiRoutes';
 import { handleEnquiryDeskRoute } from './enquiryDeskService';
@@ -428,6 +429,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (gscConnect) return withCors(gscConnect);
   const socialPublish = await handleSocialPublishRoute(request, env, path);
   if (socialPublish) return withCors(socialPublish);
+  const socialBrief = await handleSocialBriefRoute(request, env, path);
+  if (socialBrief) return withCors(socialBrief);
 
   const oidc = handleGcpOidcRoute(request, env, path);
   if (oidc) return withCors(oidc);
@@ -2899,6 +2902,14 @@ const handler = {
         runOutcomeFollowUpTick(env, { now: scheduledAt })
           .then(() => undefined)
           .catch((err) => console.error('[outcome-followup] sweep failed', err)),
+      );
+    }
+    if (jobs.includes('social_brief')) {
+      const scheduledAt = controller.scheduledTime;
+      ctx.waitUntil(
+        runSocialBriefTick(env, scheduledAt)
+          .then(() => undefined)
+          .catch((err) => console.error('[social-brief] sweep failed', err)),
       );
     }
     if (jobs.includes('mcp_oauth_refresh_prune')) {
