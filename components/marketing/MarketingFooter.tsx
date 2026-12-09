@@ -72,7 +72,7 @@ export const MarketingFooter: React.FC<MarketingFooterProps> = ({
         >
           Luminara Digital
         </a>
-        {` · ${OPERATOR_LINE}`}
+        {` · ${OPERATOR_LINE} · Founded 2025`}
       </p>
     </div>
   </footer>

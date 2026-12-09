@@ -466,11 +466,14 @@ const PricingPage: React.FC<PricingPageProps> = ({
           </p>
         </div>
 
+        <p className="mt-6 text-sm text-[var(--color-ink-2)] lg:hidden">
+          Swipe sideways to see Starter, Growth, and Agency.
+        </p>
         <div
           tabIndex={0}
           role="region"
           aria-label="Full capability comparison across Free, Starter, Growth, and Agency"
-          className="mt-10 overflow-x-auto rounded-[20px] border lx-glass lx-hairline"
+          className="mt-3 min-w-0 max-w-full overflow-x-auto rounded-[20px] border lx-glass lx-hairline lg:mt-10"
           data-reveal
         >
           <table className="w-full min-w-[720px] border-collapse text-left text-sm">
