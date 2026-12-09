@@ -89,6 +89,8 @@ interface InstantAuditViewProps {
   onActivity?: (event: AgentActivityEvent) => void;
   /** Once per run, when it ends: the report, or why there is none. */
   onSettled?: (outcome: InstantAuditOutcome) => void;
+  /** The first-run tour points at this view's own form; a caller that hides the view turns it off. */
+  showTour?: boolean;
 }
 
 /** How a run ended, for a caller that shows its own result (Orbit's receipt). */
@@ -110,6 +112,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   autoStart = false,
   onActivity,
   onSettled,
+  showTour = true,
 }) => {
   const [url, setUrl] = useState(
     () => initialUrl || draftPersistenceService.getDraft(DRAFT_KEYS.AUDIT_URL) || readLastBoardDomain(),
@@ -616,7 +619,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   return (
     <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-6 sm:py-8 animate-in fade-in duration-700 min-w-0">
       <PastReports onOpen={openSavedAudit} />
-      <FirstRunTour signedInWeb={!isGuest} running={loading} />
+      {showTour && <FirstRunTour signedInWeb={!isGuest} running={loading} />}
       <div className="text-center mb-6 sm:mb-8">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gold/10 border border-gold/30 mb-4">
           <ICONS.Radar className="w-4 h-4 text-gold-light" />

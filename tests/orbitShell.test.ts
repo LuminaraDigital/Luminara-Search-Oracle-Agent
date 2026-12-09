@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { orbitShellHealth } from '../worker/orbitShell';
 import { choiceFromSearch, orbitEligible, orbitPending, readOrbitChoice } from '../services/orbit/orbitFlag';
@@ -170,5 +171,18 @@ describe('orbit components render only what happened', () => {
     expect(full).toContain('Pages read');
     expect(full).toContain('>12</dd>');
     expect(full).toContain('Share the receipt');
+  });
+});
+
+describe('Orbit hides the classic first-run tour', () => {
+  // The tour anchors on the classic audit form, which Orbit mounts hidden: shown there, it
+  // pointed at nothing over Orbit's Home (staging, 2026-12-10).
+  it('mounts the audit view with the tour off, and the view honours it', () => {
+    const shell = readFileSync('components/orbit/OrbitShell.tsx', 'utf8');
+    const mount = shell.slice(shell.indexOf('<InstantAuditView'), shell.indexOf('/>', shell.indexOf('<InstantAuditView')));
+    expect(mount).toContain('showTour={false}');
+    const view = readFileSync('components/audit/InstantAuditView.tsx', 'utf8');
+    expect(view).toContain('{showTour && <FirstRunTour');
+    expect(view).not.toMatch(/^s*<FirstRunTour /m);
   });
 });
