@@ -30,7 +30,7 @@ export function partsFor(kind: AssetKind): readonly string[] {
 
 export type ParsedDraft = { ok: true; segments: DraftSegment[] } | { ok: false; reason: string };
 
-/** The model's JSON, or a plain reason it could not be used. Kinds the model invents are kept so the check names them. */
+/** The model's JSON, or a plain reason it could not be used. Kinds the model invents become puffery. */
 export function parseDraftOutput(raw: string, kind: AssetKind): ParsedDraft {
   let text = String(raw ?? '').trim();
   text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -54,14 +54,19 @@ export function parseDraftOutput(raw: string, kind: AssetKind): ParsedDraft {
     if (!body) continue;
     const rawPart = typeof r.part === 'string' ? r.part.trim().toLowerCase() : '';
     const sourceId = typeof r.source_id === 'string' ? r.source_id.trim().slice(0, 120) : '';
+    const part = allowed.includes(rawPart) && rawPart !== 'footer' ? rawPart : kind === 'faq_block' ? 'answer' : 'body';
+    const rawKind = typeof r.kind === 'string' ? r.kind.trim().toLowerCase() : '';
+    // Only fact, puffery and cta are kinds a model may use. Anything else (a disclosure, which only code writes, or
+    // a part name such as "shot" used as a kind) is checked as puffery, so it still gets every copy rule.
+    // A question states no claim: it is always puffery and keeps no source.
+    const isQuestion = part === 'question';
+    const kindOut = isQuestion || !['fact', 'puffery', 'cta'].includes(rawKind) ? 'puffery' : rawKind;
     segments.push({
-      // A model never writes a disclosure: only code does (the email footer). A model-written one is plain puffery,
-      // so it is checked as copy and cannot pass as a legal note.
-      kind: ((k) => (k === 'disclosure' ? 'puffery' : k))(typeof r.kind === 'string' ? r.kind.trim().toLowerCase() : '') as AssetSegment['kind'],
+      kind: kindOut as AssetSegment['kind'],
       text: body,
-      ...(sourceId ? { source_id: sourceId } : {}),
+      ...(sourceId && !isQuestion && kindOut === 'fact' ? { source_id: sourceId } : {}),
       // A part the kind does not use falls back to body (or answer for a FAQ), so it still lands in the text.
-      part: allowed.includes(rawPart) && rawPart !== 'footer' ? rawPart : kind === 'faq_block' ? 'answer' : 'body',
+      part,
     });
   }
   if (segments.length === 0) return { ok: false, reason: 'The model returned no usable text.' };

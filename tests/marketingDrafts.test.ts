@@ -1,8 +1,9 @@
 /** MK-2 drafts: coherence refusal, assembly, blocked storage, format rules, metering, edit corrections, flag, mocked provider. */
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
-import { handleMarketingDraftsRoute } from '../worker/marketingDrafts';
+import { evaluateDraft, handleMarketingDraftsRoute } from '../worker/marketingDrafts';
 import { collectExportPayload, eraseAccountRows } from '../worker/privacyService';
+import { EMPTY_BRAND_KIT } from '../services/marketing/brandKit';
 import { assembleDraft, parseDraftOutput, editedSegments, type DraftSegment } from '../services/marketing/draftSegments';
 import { FORMAT_RULES, SOCIAL_CHANNELS, VIDEO_CHANNELS, channelFor, checkFormat, countHashtags } from '../services/marketing/platformFormats';
 import { DRAFT_SYSTEM_PROMPT, buildDraftUserMessage, sourceIdsFor } from '../services/marketing/draftPrompt';
@@ -380,7 +381,7 @@ describe('MK-2 pure parts', () => {
     );
   });
 
-  it('parses fenced JSON, keeps invented kinds so the check names them, and drops empty text', () => {
+  it('parses fenced JSON, turns invented kinds into puffery, and drops empty text', () => {
     const parsed = parseDraftOutput(
       '```json\n{"segments":[{"kind":"Fact","text":"  A  b ","source_id":"x"},{"kind":"claim","text":"hi"},{"kind":"cta","text":""}],"hashtags":["#a b","c"]}\n```',
       'social_post',
@@ -389,7 +390,7 @@ describe('MK-2 pure parts', () => {
     if (parsed.ok) {
       expect(parsed.segments.map((s) => [s.kind, s.text, s.part])).toEqual([
         ['fact', 'A b', 'body'],
-        ['claim', 'hi', 'body'],
+        ['puffery', 'hi', 'body'],
         ['puffery', '#ab #c', 'hashtags'],
       ]);
     }
@@ -586,5 +587,54 @@ describe('MK-2 review fixes', () => {
     expect(edited.body.draft.checkStatus).toBe('blocked');
     const num = await post(makeEnv(), fetcher({ segments: [{ kind: 'puffery', part: 'hook', text: 'Over 200 happy clients.' }] }));
     expect(num.body.draft.blocks.map((b: { rule: string }) => b.rule)).toContain('invented_number');
+  });
+
+  describe('live model outputs (12-draft check, 2 false blocks)', () => {
+    const kit = {
+      ...EMPTY_BRAND_KIT,
+      approvedClaims: [
+        { id: 'claim_hours', text: 'Open seven days from 7am', source: 'https://example.com/hours' },
+        { id: 'claim_family', text: 'Family owned for 18 years', source: 'https://example.com/about' },
+      ],
+    };
+    const evaluate = (kind: 'faq_block' | 'video_script' | 'social_post', channel: 'faq' | 'tiktok' | 'x', raw: unknown) => {
+      const parsed = parseDraftOutput(JSON.stringify({ segments: raw }), kind);
+      if (!parsed.ok) throw new Error(parsed.reason);
+      return evaluateDraft({ kind, channel, segments: parsed.segments, kit, evidence: [], context: { competitors: [], bannedClaims: [] } });
+    };
+
+    it('does not block the real FAQ output that labelled its questions as facts', () => {
+      const result = evaluate('faq_block', 'faq', [
+        { kind: 'fact', source_id: 'claim_hours', part: 'question', text: 'What are your opening hours?' },
+        { kind: 'fact', source_id: 'claim_hours', part: 'answer', text: 'We are open seven days from 7am.' },
+        { kind: 'fact', source_id: 'claim_family', part: 'question', text: 'How long has the family owned this place?' },
+        { kind: 'fact', source_id: 'claim_family', part: 'answer', text: 'We have been family owned for 18 years.' },
+      ]);
+      expect(result.findings.filter((f) => f.severity === 'block')).toEqual([]);
+      expect(result.status).not.toBe('blocked');
+    });
+
+    it('does not block the real video output that used shot as a kind', () => {
+      const result = evaluate('video_script', 'tiktok', [
+        { kind: 'fact', source_id: 'claim_hours', part: 'hook', text: 'Open seven days from 7am.' },
+        { kind: 'puffery', part: 'scene', text: 'Come on in for a warm cup and a friendly chat.' },
+        { kind: 'shot', part: 'shot', text: 'A close shot of steam rising from a fresh cup of coffee on the counter.' },
+        { kind: 'puffery', part: 'on_screen', text: 'Your neighbourhood spot for a fresh start.' },
+        { kind: 'cta', part: 'cta', text: 'Stop by the shop today.' },
+      ]);
+      expect(result.findings.filter((f) => f.severity === 'block')).toEqual([]);
+      expect(result.status).not.toBe('blocked');
+    });
+
+    it('still blocks a boastful question and a boastful shot', () => {
+      const q = evaluate('faq_block', 'faq', [
+        { kind: 'fact', source_id: 'claim_hours', part: 'question', text: 'Why are we the best cafe in Sydney?' },
+        { kind: 'puffery', part: 'answer', text: 'Come and see.' },
+      ]);
+      expect(q.status).toBe('blocked');
+      expect(q.findings.map((f) => f.rule)).toContain('superlative');
+      const shot = evaluate('video_script', 'tiktok', [{ kind: 'shot', part: 'shot', text: 'Ranked number one cafe' }]);
+      expect(shot.status).toBe('blocked');
+    });
   });
 });

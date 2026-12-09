@@ -11,7 +11,7 @@ import type { AssetKind, EvidenceItem } from './checkAsset';
 import { FORMAT_RULES, type DraftChannel } from './platformFormats';
 import { partsFor } from './draftSegments';
 
-export const DRAFT_PROMPT_VERSION = 'mk2-drafts-v1';
+export const DRAFT_PROMPT_VERSION = 'mk2-drafts-v2';
 
 export const DRAFT_SYSTEM_PROMPT = `You write one marketing draft for a small business owner. The owner reads it, edits it and decides whether it goes out. You never publish anything.
 
@@ -21,6 +21,7 @@ Return only a JSON object, with no other text, in this shape:
 What each kind means:
 - fact: a statement a reader could check. It must carry a source_id copied exactly from SOURCES, and it may repeat only what that source says. Restate it close to the source's own words and keep to what the source says, with nothing added. Copy every number, date and name exactly as the source gives it. If no source supports a statement, do not write it as a fact.
 - puffery: warm, general voice with nothing to check. No superlatives, no rankings, no "best", "only", "number one", "guaranteed", no comparison with another business.
+- Questions (the question part of a FAQ), shot parts and on_screen parts are puffery. They carry no source_id. Only statements of fact use the fact kind.
 - cta: one clear next step for the reader. It carries no source.
 - disclosure: a plain note about a material connection, if the task says one applies. Otherwise leave it out.
 
