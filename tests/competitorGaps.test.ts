@@ -217,6 +217,26 @@ describe('MK-2b competitor gaps', () => {
     expect(count).toEqual({ n: 1, d: 'harbour.example' });
   });
 
+  it('writes no sample rows while the flag is off, N rows when on, and nothing new on a cached reuse', async () => {
+    const three = sample('harbour.example', T0, [
+      { q: 'q1', cited: ['a.example'] },
+      { q: 'q2', cited: ['b.example'] },
+      { q: 'q3', cited: [] },
+    ]);
+    const count = async (env: Env) =>
+      (await env.DB!.prepare(`SELECT COUNT(*) AS n FROM ai_answer_samples`).first<{ n: number }>())!.n;
+    for (const flag of [null, 'false']) {
+      const off = makeEnv(flag);
+      await recordAiAnswerSamples(off, 'acct', 'harbour.example', three);
+      expect(await count(off)).toBe(0);
+    }
+    const on = makeEnv();
+    await recordAiAnswerSamples(on, 'acct', 'harbour.example', three);
+    expect(await count(on)).toBe(3);
+    await recordAiAnswerSamples(on, 'acct', 'harbour.example', three);
+    expect(await count(on)).toBe(3);
+  });
+
   it('rejects a client-viewer with 403 and another account with 404', async () => {
     const env = makeEnv();
     const { accountId, project } = await seedOwner(env);
