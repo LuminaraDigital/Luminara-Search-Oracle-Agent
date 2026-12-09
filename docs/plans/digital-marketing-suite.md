@@ -1,6 +1,7 @@
 # Track MK: Luminara as a digital marketing app
 
 **Status:** v0.5, 2026-12-09. Review loop closed: CEO gate **GO** in round 3 (section 13). Owner answered D1, D4, D5 (build now), D7 (section 12); D6 in progress. Build started 2026-12-09.
+**Build, 2026-12-09:** MK-P #482, MK-1 #481, MK-3 #480, MK-2 #483, MK-4 #484, MK-1b brand interview #493, MK-2b competitor gaps #494. Each one had an independent review, and the fixes are in. All flags default off. Local verify recipe and feature map: `docs/verify/marketing-suite.md`.
 **Builds on:** Weekly Decision Loop (`docs/plans/weekly-decision-loop-10x-ship.md`, authoritative spine), Track TM (Orbit teammate redesign, draft PR #474, plan on branch `docs/teammate-redesign-plan`, not on staging), spec 0034 crew prompts and PR #477 (crew FEATURES list, merged to staging), Allora CL0-CL2 (spec 0033, draft PR #424).
 **Inherits:** section 2 of `docs/plans/zoro-concepts-implementation-plan.md` (gates, flags, release, rollback, migration rules, privacy rule 2.6, double-check protocol). Not restated here.
 **Reference studied:** `indranilbanerjee/digital-marketing-pro` (DMP) v3.47.0, shallow clone of commit `6842faa` (2026-12-03 +0530).
