@@ -57,6 +57,11 @@ const TERM_RES: Array<{ term: string; re: RegExp }> = FOREIGN_BRAND_TERMS.map((t
   re: new RegExp(`(^|[^a-z0-9])${escapeRe(term)}(?:-?bot)?s?(?=$|[^a-z0-9])`, 'i'),
 }));
 
+/** The terms `replyMode` checks: AI names that are not also everyday words. */
+const REPLY_TERM_RES = TERM_RES.filter(
+  ({ term }) => AI_BRAND_TERMS.includes(term) && !AMBIGUOUS_BRAND_TERMS.includes(term),
+);
+
 /** Spaced or hyphenated spellings of joined names ("Open AI", "Chat-GPT"). */
 const SPACED_FORMS: ReadonlyArray<{ term: string; re: RegExp }> = [
   { term: 'openai', re: /(^|[^a-z0-9])open[\s_-]+ai(?=$|[^a-z0-9])/i },
@@ -91,8 +96,7 @@ export function findForeignBrands(text: string, opts: { replyMode?: boolean } = 
   let hay = ` ${normalizeForBrandScan(text)} `;
   for (const ok of ALLOWED_WORDS) hay = hay.split(ok).join(' ');
   const hits = new Set<string>();
-  for (const { term, re } of TERM_RES) {
-    if (opts.replyMode && (AMBIGUOUS_BRAND_TERMS.includes(term) || !AI_BRAND_TERMS.includes(term))) continue;
+  for (const { term, re } of opts.replyMode ? REPLY_TERM_RES : TERM_RES) {
     if (re.test(hay)) hits.add(term);
   }
   for (const { term, re } of SPACED_FORMS) if (re.test(hay)) hits.add(term);

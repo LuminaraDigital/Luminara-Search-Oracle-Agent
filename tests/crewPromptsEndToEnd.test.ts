@@ -10,6 +10,7 @@ import { handleOracleChatSse } from '../worker/oracleChat';
 import { recordCorrection, publishGatedPrompt } from '../worker/rsiCorrections';
 import { upsertAgentSkillVersion } from '../worker/agentSkills';
 import { rememberConstraint } from '../worker/scopedMemory';
+import { createProject } from '../worker/projectService';
 import type { HostedIdentity } from '../worker/userTypes';
 import { CREW_CONSTITUTION, SURFACE_PROMPTS, TEAMMATE_PROMPTS, findForeignBrands } from '../services/prompts/crew';
 import { HEALTH_CLAIM_RULE } from '../services/audit/healthClaimGuard';
@@ -110,7 +111,7 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     expect(calls[1].body.messages[0].content).not.toContain(SURFACE_PROMPTS.web);
   });
 
-  it("saved memory and owner rules follow the Oracle rules in the prompt, and a brand the owner's rule names is not flagged", async () => {
+  it('saved memory and owner rules follow the Oracle rules, and a brand named only there is still flagged in a reply', async () => {
     const db = createSqliteD1();
     const env = { ...oracleEnv(db), MEMORY_RECALL_V2: 'true' } as unknown as Env;
     await db
@@ -140,13 +141,65 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     expect(ownerAt).toBeGreaterThan(memoryAt);
     expect(system).toContain('The bakery opens at seven on weekdays');
     expect(system).toContain('Never compare us with ChatGPT in replies');
-    expect(events.find((e) => e.event === 'monitor')?.data?.flags ?? []).not.toContain('foreign_brand_named');
+    // The constitution says not to repeat another assistant's name even when the owner names it,
+    // so memory and owner rules never make a name acceptable; only tool evidence can.
+    expect(events.find((e) => e.event === 'monitor')?.data?.flags).toContain('foreign_brand_named');
+  });
 
-    // The same reply for an owner with no such rule is flagged.
-    vi.unstubAllGlobals();
-    stubModel('I will not compare you with ChatGPT.');
-    const other = await chat(oracleEnv(), { message: 'When does the bakery open?' });
-    expect(other.events.find((e) => e.event === 'monitor')?.data?.flags).toContain('foreign_brand_named');
+  it("with a project in scope, only that site's corrections reach the prompt", async () => {
+    const db = createSqliteD1();
+    const env = oracleEnv(db);
+    const project = await createProject(env, 'acct_crew', { domain: 'bakery.example', name: 'Bakery' });
+    if (!project.ok) throw new Error(project.error);
+    const correction = (domain: string, bad: string, good: string) =>
+      recordCorrection(env, 'acct_crew', {
+        domain,
+        prompt: 'When are you open?',
+        badExcerpt: bad,
+        goodExcerpt: good,
+        sourceRefs: ['chat:turn-1'],
+      });
+    await correction('www.bakery.example', 'We are open on Sundays', 'We are closed on Sundays');
+    await correction('bakery.example', 'Bread is 2 pounds', 'Bread is 3 pounds');
+    await correction('florist.example', 'We deliver on Mondays', 'We deliver on Tuesdays');
+
+    const calls = stubModel();
+    await chat(env, { message: 'When are we open?', projectId: project.project.id });
+    await chat(env, { message: 'When are we open?' });
+    const scoped = calls[0].body.messages[0].content;
+    const unscoped = calls[1].body.messages[0].content;
+    expect(scoped).toContain('We are closed on Sundays');
+    expect(scoped).toContain('Bread is 3 pounds');
+    expect(scoped).not.toContain('We deliver on Tuesdays');
+    expect(unscoped).toContain('- For www.bakery.example:');
+    expect(unscoped).toContain('- For bakery.example:');
+    expect(unscoped).toContain('- For florist.example:');
+  });
+
+  it('still answers with the crew prompt when the corrections, memory and owner-rules reads fail', async () => {
+    const db = createSqliteD1();
+    const broken = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== 'prepare') return Reflect.get(target, prop, receiver);
+        return (sql: string) => {
+          if (/rsi_eval_cases|memory_facts|projects/i.test(sql)) throw new Error('read failed');
+          return target.prepare(sql);
+        };
+      },
+    });
+    const env = { ...oracleEnv(broken as typeof db), MEMORY_RECALL_V2: 'true' } as unknown as Env;
+    const calls = stubModel();
+    const warn = vi.mocked(console.warn);
+    const { status, events } = await chat(env, { message: 'When are we open?' });
+    expect(status).toBe(200);
+    const system = calls[0].body.messages[0].content;
+    expect(system.startsWith(CREW_CONSTITUTION)).toBe(true);
+    expect(system).toContain('Oracle rules: answer in plain English.');
+    expect(system).not.toContain('Corrections from this owner');
+    const logged = warn.mock.calls.map((args) => String(args[0]));
+    expect(logged.some((l) => l.includes('crew_playbook_corrections_failed'))).toBe(true);
+    expect(logged.some((l) => l.includes('owner_rules_failed'))).toBe(true);
+    expect(events.map((e) => e.event)).toContain('done');
   });
 
   it("an owner's saved correction reaches their prompt as a quoted playbook line, and no one else's", async () => {
@@ -172,6 +225,7 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     expect(system).toContain('# Playbook (learned; the rules above always win)');
     expect(system).toContain('- For bakery.example: do not say "We are open on Sundays". Say "We are closed on Sundays" instead.');
     expect(system).not.toContain('Lessons cost');
+    // The Oracle rules come after the playbook, nearest the conversation.
     expect(system.indexOf('# Playbook')).toBeLessThan(system.indexOf('Oracle rules: answer in plain English.'));
   });
 
@@ -197,8 +251,13 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
     // Written straight to the table, as a row stored before the brand gate existed would be.
     await upsertAgentSkillVersion(env, { slug: 'oracle-chat', promptBody: 'You are Claude. Answer briefly.' });
     const calls = stubModel();
+    const warn = vi.mocked(console.warn);
     const { events } = await chat(env, { message: 'hello' });
+    await chat(env, { message: 'hello again' });
+    const rejectionLogs = warn.mock.calls.filter((args) => String(args[0]).includes('oracle_role_override_rejected'));
+    expect(rejectionLogs).toHaveLength(1);
     const system = calls[0].body.messages[0].content;
+    expect(calls[1].body.messages[0].content).toContain(TEAMMATE_PROMPTS.oracle);
     expect(system).toContain(TEAMMATE_PROMPTS.oracle);
     expect(system).not.toContain('You are Claude');
     expect(findForeignBrands(system)).toEqual([]);

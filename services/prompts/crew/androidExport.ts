@@ -7,8 +7,8 @@
 
 import { CREW_CONSTITUTION, CREW_CONSTITUTION_VERSION } from './constitution';
 import { SURFACE_PROMPTS } from './surfaces';
-import { TEAMMATE_PROMPTS, type CrewTeammate } from './teammates';
-import { GLOBAL_PLAYBOOK } from './playbook';
+import { TEAMMATE_PROMPTS } from './teammates';
+import { renderPlaybookBlock } from './playbook';
 
 export const ANDROID_CREW_PROMPTS_PATH =
   'apps/android/app/src/main/kotlin/com/luminarasuite/app/core/model/CrewPrompts.kt';
@@ -57,18 +57,15 @@ function constant(name: string, text: string): string {
   return `    const val ${name}: String =\n${kotlinStringExpression(text, '        ')}`;
 }
 
-function playbookFor(teammate: CrewTeammate): string {
-  const lessons = GLOBAL_PLAYBOOK.filter((l) => l.teammates.includes(teammate));
-  if (lessons.length === 0) return '';
-  return ['# Playbook (learned; the rules above always win)', lessons.map((l) => `- ${l.text}`).join('\n')].join('\n\n');
-}
-
 export function renderAndroidCrewPromptsKotlin(): string {
   return `// Generated from services/prompts/crew by \`npm run android:crew-prompts\`. Do not edit by hand.
 // tests/androidCrewPrompts.test.ts fails when this file and the web prompts differ.
 package com.luminarasuite.app.core.model
 
-/** Luminara Suite crew prompts for on-device model calls, identical to the web app's. */
+/**
+ * Luminara Suite crew prompts for on-device model calls: the web app's mobile prompt,
+ * without per-message methods or account corrections.
+ */
 object CrewPrompts {
     const val CONSTITUTION_VERSION: String = "${CREW_CONSTITUTION_VERSION}"
 
@@ -80,9 +77,9 @@ ${constant('ROLE_AUDITOR', TEAMMATE_PROMPTS.auditor)}
 
 ${constant('SURFACE_MOBILE', SURFACE_PROMPTS.mobile)}
 
-${constant('PLAYBOOK_ORACLE', playbookFor('oracle'))}
+${constant('PLAYBOOK_ORACLE', renderPlaybookBlock('oracle'))}
 
-${constant('PLAYBOOK_AUDITOR', playbookFor('auditor'))}
+${constant('PLAYBOOK_AUDITOR', renderPlaybookBlock('auditor'))}
 
     /** The Oracle's system prompt on the phone, followed by the task's own instructions. */
     fun oracle(task: String): String = join(CONSTITUTION, ROLE_ORACLE, SURFACE_MOBILE, PLAYBOOK_ORACLE, task)

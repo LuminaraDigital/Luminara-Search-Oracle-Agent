@@ -10,7 +10,7 @@ import { planCapsFor } from './telegramBot';
 import { getActiveSubscription } from './quotaMiddleware';
 import { hasDataForSeoCredentials } from '../services/config/runtimeKeys';
 import { startRun, completeRun } from './runProvenance';
-import { loadAgentSkill } from './agentSkills';
+import { ORACLE_CHAT_SKILL_SLUG, resolveOraclePromptContext } from './oraclePromptContext';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -19,18 +19,14 @@ import {
 } from './budgets';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import {
-  buildOracleRulesBlock,
-  buildOracleSystemPrompt,
   extractKeywordSeed,
   fenceToolResult,
-  oracleSurfaceFrom,
   parseAllowRegexAutoTools,
   resolveOracleHistory,
   shouldInvokeResearchKeywords,
   type SessionTurn,
 } from './oracleInteractionGuard';
 import { HEALTH_CLAIM_WARNING } from '../services/audit/healthClaimGuard';
-import { isLuminaraOnly, type AccountCorrection } from '../services/prompts/crew';
 import {
   ClaimLedger,
   buildRouterState,
@@ -64,9 +60,6 @@ import {
   refundAgentTurn,
   type AgentAdmission,
 } from './oracleAgent/admission';
-
-/** Runtime skill slug for hosted Oracle chat (admin-seedable via agent_skills). */
-const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
 
 /** Streamed after a reply that stated a number nobody measured. History keeps the filtered copy. */
 const UNMEASURED_CLAIM_WARNING =
@@ -761,57 +754,14 @@ export async function handleOracleChatSse(
       });
       // Tool-loop mode sees less history, so earlier answers do not crowd out the new question.
       const historySource = agentCtx ? agentHistory(fullHistory) : fullHistory;
-      // The crew constitution is always first; a published agent_skills row (version > 0)
-      // replaces only the Oracle role, never the constitution or the Oracle rules.
-      const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
-        fallbackPrompt: buildOracleRulesBlock(),
-      });
-      let roleOverride = oracleSkill && oracleSkill.version > 0 ? oracleSkill.promptBody : null;
-      let roleOverrideRejected = false;
-      if (roleOverride && !isLuminaraOnly(roleOverride)) {
-        // A row stored before the brand gate existed: keep the bundled role instead.
-        console.warn(JSON.stringify({ event: 'oracle_role_override_rejected', version: oracleSkill?.version, reason: 'names_other_brand' }));
-        roleOverride = null;
-        roleOverrideRejected = true;
-      }
-      let corrections: AccountCorrection[] = [];
-      try {
-        const { listCorrectionCases } = await import('./rsiCorrections');
-        corrections = (await listCorrectionCases(env, billingId(user))).map((c) => ({
-          badExcerpt: c.badExcerpt,
-          goodExcerpt: c.goodExcerpt,
-          domain: c.domain,
-          createdAt: c.createdAt,
-        }));
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'crew_playbook_corrections_failed', error: String(err) }));
-      }
-      let memoryFacts: string[] = [];
-      let memoryBlock: string | null = null;
-      try {
-        const { recallBlock } = await import('./memoryRecall');
-        const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
-        if (memory.block) {
-          memoryBlock = memory.block;
-          memoryFacts = memory.facts;
-        }
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
-      }
-      let ownerRules: string | null = null;
-      try {
-        const { ownerRulesPromptBlock } = await import('./scopedMemory');
-        ownerRules = (await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null)) || null;
-      } catch (err) {
-        console.error('[oracle] owner rules unavailable:', err);
-      }
-      const systemPrompt = buildOracleSystemPrompt({
+      // The constitution is always first; a published agent_skills role (version > 0) that
+      // passes the brand gate replaces only the Oracle role.
+      const promptContext = await resolveOraclePromptContext(env, billingId(user), {
         message,
-        surface: oracleSurfaceFrom(body.surface),
-        roleOverride,
-        corrections,
-        extraBlocks: [memoryBlock, ownerRules],
+        projectId: body.projectId ?? null,
+        surface: body.surface,
       });
+      const { systemPrompt, memoryFacts } = promptContext;
       const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
         ...historySource,
@@ -865,11 +815,9 @@ export async function handleOracleChatSse(
       const checked = checkOracleReply(fullText, {
         userTexts,
         evidenceTexts: agentResult ? agentResult.measuredTexts : measuredToolText ? [measuredToolText] : [],
-        // Tool evidence and saved records: an AI product named there may be repeated (staging #475).
-        // In tool-loop mode the tools' own results count as that evidence.
-        brandContext: [toolNote, memoryBlock, ownerRules, ...(agentResult ? agentResult.toolTexts : [])]
-          .filter(Boolean)
-          .join(' '),
+        // Only tool evidence can make another AI product's name acceptable (staging #476); in tool-loop
+        // mode the tools' own results are that evidence.
+        brandContext: [toolNote, ...(agentResult ? agentResult.toolTexts : [])].filter(Boolean).join(' '),
       });
       const { monitor, validation, validationSummary } = checked;
       fullText = checked.text;
@@ -960,8 +908,8 @@ export async function handleOracleChatSse(
         await write('provenance', {
           runId: runHandle.runId,
           skillSlug: ORACLE_CHAT_SKILL_SLUG,
-          skillVersion: roleOverride ? oracleSkill?.version ?? 0 : 0,
-          ...(roleOverrideRejected ? { roleOverrideRejected: true } : {}),
+          skillVersion: promptContext.skillVersion,
+          ...(promptContext.roleOverrideRejected ? { roleOverrideRejected: true } : {}),
           validation: {
             ok: validation.ok,
             summary: validationSummary,
