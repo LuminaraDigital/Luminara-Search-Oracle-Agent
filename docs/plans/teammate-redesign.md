@@ -1,7 +1,7 @@
 # Luminara teammates: one redesign for web, desktop, Android and the Telegram Mini App (Track TM)
 
 **Date:** 2026-12-08
-**Status:** draft v0.4 for owner review: D3 answered, design direction approved, two review rounds (v0.2 and v0.3) applied. Review record in section 12.
+**Status:** v0.5: all owner decisions D1 to D9 answered (2026-12-10), design direction approved, two review rounds (v0.2 and v0.3) applied. TM0a is done; TM1 may start. Review record in section 12.
 **Prototype:** https://claude.ai/artifact/RMs9a6LaNmeeJcsC7iJwyu (private to the owner; example data only)
 **Relation to other plans:** additive. Track SW (`founder-swarm-business-brain-additive-plan.md`) still owns the agents, run engine and roster. Track AE (`luminara-agents-everywhere.md`) still owns how hosts connect. This plan owns how every Luminara surface looks and behaves, and the shared card format both of those need. It supersedes the shell in PR #398 (Night Foundry ledger) by building on it, not beside it (section 9).
 
@@ -202,15 +202,15 @@ Track AE stays the owner of connectors. This plan adds three things it needs:
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | Is the landing page in scope? | No. Keep it; the app moves to Orbit |
+| D1 | Is the landing page in scope? | **Answered 2026-12-10:** no. Keep it; the app moves to Orbit |
 | D2 | Does Orbit replace PR #398 (ledger shell)? | **Answered 2026-12-08:** yes. #398 is now a draft and TM1 builds on its shell |
 | D3 | Brand colours, or a completely new look? | **Answered 2026-12-08:** keep the brand colours and premium style; make the apps modern, fun, less serious and agentic (section 5) |
-| D4 | Can people set publish, spend, send or delete to "Allow"? | Not in v1 |
-| D5 | Submit a Luminara app to ChatGPT's directory as the host after Grok? | Yes (dots ship to paying users now); a submission under OpenAI's terms |
-| D6 | Voice in the composer in TM1? | No, TM2 or later |
-| D7 | Paid plans charge for work included, not seats? | Yes in principle; numbers in the pricing track |
-| D8 | If the 19 Dec growth checkpoint is behind, does TM1 pause? | Yes; the owner decides on 19 Dec |
-| D9 | Desktop: stay a web wrapper with tray and notifications, or become an always-on native shell? | Wrapper with tray in TM4; revisit after TM4 ships |
+| D4 | Can people set publish, spend, send or delete to "Allow"? | **Answered 2026-12-10:** not in v1 |
+| D5 | Submit a Luminara app to ChatGPT's directory as the host after Grok? | **Answered 2026-12-10:** yes, after Grok. The submission itself still needs the owner's yes before it is sent |
+| D6 | Voice in the composer in TM1? | **Answered 2026-12-10:** no, TM2 or later |
+| D7 | Paid plans charge for work included, not seats? | **Answered 2026-12-10:** yes in principle; numbers in the pricing track |
+| D8 | If the 19 Dec growth checkpoint is behind, does TM1 pause? | **Answered 2026-12-10:** yes; the owner decides on 19 Dec |
+| D9 | Desktop: stay a web wrapper with tray and notifications, or become an always-on native shell? | **Answered 2026-12-10:** wrapper with tray in TM4; revisit after TM4 ships |
 
 ## 11. Risks
 
@@ -229,3 +229,4 @@ Track AE stays the owner of connectors. This plan adds three things it needs:
 - v0.3 (2026-12-08): owner answered D3 (keep colours, make it modern, fun, less serious, agentic) and approved the rebuilt prototype. Section 5 rewritten around the crew characters, mission control, the approval deck and the command bar.
 - Round 2, CEO, design, accessibility and policy review of v0.3: GO WITH FIXES, 11 fixes, all applied: TM1 cut to static characters, Home card, Work panel and receipt, with the rest in a new TM1.5 after the gate (9); 4.2 and 4.4 brought in line with section 5, with bubbles and stream fed only by stored Progress fields (4); empty tiles and comet only on real events (5); never-mix rule covers desktop, bot cards and notification avatars (3.4); motion caps, Calm mode, one animated character on phones, state as text, contrast and a tap alternative to hold-to-talk (5); swipe never approves, and publish, spend, send and delete need a labelled tap plus undo or confirm (5); characters included in the trade dress gate with non-circular eyes and no use of "dot" (3.5); `design.md` amendments listed (5); idle personality by timing and the receipt seal (5).
 - Verdict after round 1: go for the owner's decisions (TM0a). A second review round runs on v0.2 after the owner answers D1 to D9.
+- v0.5 (2026-12-10): the owner answered D1 and D4 to D9, each as recommended (D2 and D3 were answered on 2026-12-08). No section changes: every answer matches what the plan already assumed. TM0a is done.
