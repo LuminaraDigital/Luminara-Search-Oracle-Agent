@@ -34,6 +34,7 @@ import {
 } from './wordpressPublish';
 import { billingId, sha256Hex } from './workerUtils';
 import { flagEnabled } from './preprodFlags';
+import { approvalModeFor } from './agencyPolicy';
 
 export const PUBLISH_TARGET_WORDPRESS = 'wordpress';
 /** A schedule must be at least this far ahead when it is requested. */
@@ -237,6 +238,27 @@ export async function decidePublish(
     const ok = await decidePublishRequest(env, row.id, input.accountId, input.user.id, 'denied');
     return ok ? { ok: true, status: 'denied' } : fail(409, 'UPDATE_FAILED', 'Could not update the request');
   }
+  // MK-4: a client with a sign-off rule is approved through /agency/approvals, never by staff alone here.
+  if ((await approvalModeFor(env, input.accountId, row.project_id)) !== 'staff') {
+    return fail(409, 'USE_AGENCY_APPROVAL', 'This client has a sign-off rule. Approve it from the agency approvals list.');
+  }
+  const fresh = await verifyFreshForApproval(env, deps, input.accountId, row, input.seenBodyHash);
+  if (!fresh.ok) return fresh;
+  const ok = await decidePublishRequest(env, row.id, input.accountId, input.user.id, 'approved');
+  return ok ? { ok: true, status: 'approved' } : fail(409, 'UPDATE_FAILED', 'Could not update the request');
+}
+
+/**
+ * Checks a pending request can still be approved: flag on, not expired, and the asset as it is now (and
+ * the text the approver's screen showed) still hashes to what the request was made for.
+ */
+export async function verifyFreshForApproval(
+  env: Env,
+  deps: PublishDeps,
+  accountId: string,
+  row: { project_id: string | null; args_json: string; expires_at: number },
+  seenBodyHash: string | undefined,
+): Promise<{ ok: true; stored: PublishApprovalArgs } | PublishFailure> {
   if (!publishEnabled(env)) return fail(403, 'PUBLISH_DISABLED', 'Publishing is not enabled.');
   if (row.expires_at <= Date.now()) return fail(409, 'EXPIRED', 'This request has expired. Start again.');
   let stored: PublishApprovalArgs;
@@ -245,14 +267,13 @@ export async function decidePublish(
   } catch {
     return fail(409, 'BAD_REQUEST_ROW', 'This request cannot be approved.');
   }
-  const ready = await readyAsset(env, deps, input.accountId, row.project_id ?? '', stored.assetId, stored.connectionId, 'approval');
+  const ready = await readyAsset(env, deps, accountId, row.project_id ?? '', stored.assetId, stored.connectionId, 'approval');
   if (!ready.ok) return ready;
   const [currentHash, storedHash] = await Promise.all([hashToolArgs({ ...ready.args }), hashToolArgs({ ...stored })]);
-  if (!currentHash || currentHash !== storedHash || input.seenBodyHash !== stored.bodyHash) {
+  if (!currentHash || currentHash !== storedHash || seenBodyHash !== stored.bodyHash) {
     return fail(409, 'ASSET_CHANGED', 'The asset changed after this request was made, or the text on screen is out of date. Start again.');
   }
-  const ok = await decidePublishRequest(env, row.id, input.accountId, input.user.id, 'approved');
-  return ok ? { ok: true, status: 'approved' } : fail(409, 'UPDATE_FAILED', 'Could not update the request');
+  return { ok: true, stored };
 }
 
 export type PublicationRow = {
@@ -273,7 +294,7 @@ const PUBLICATION_COLUMNS =
 
 async function insertPublication(
   env: Env,
-  p: { accountId: string; projectId: string; args: PublishApprovalArgs; approvalId: string; effectKey: string | null; status: string; detail?: string },
+  p: { accountId: string; projectId: string; args: PublishApprovalArgs; approvalId: string; effectKey: string | null; status: string; detail?: string; approvedBy?: string | null },
 ): Promise<string> {
   const id = crypto.randomUUID();
   const now = Date.now();
@@ -300,7 +321,26 @@ async function insertPublication(
       now,
     )
     .run();
+  await recordApprovers(env, id, p.accountId, p.approvalId, p.approvedBy ?? null);
   return id;
+}
+
+/**
+ * Writes who approved onto the publication row (MK-4). Best effort on purpose: an unmigrated database
+ * must not stop an approved publish, and the approval record itself already names the decider.
+ */
+async function recordApprovers(env: Env, publicationId: string, accountId: string, approvalId: string, approvedBy: string | null): Promise<void> {
+  try {
+    const steps = await env.DB!.prepare(`SELECT step, decided_by FROM publish_approval_steps WHERE request_id = ? AND account_id = ? AND decision = 'approved'`)
+      .bind(approvalId, accountId)
+      .all<{ step: string; decided_by: string }>();
+    const by = (step: string) => steps.results?.find((s) => s.step === step)?.decided_by ?? null;
+    await env.DB!.prepare(`UPDATE asset_publications SET approved_by = ?, staff_approved_by = ?, client_approved_by = ? WHERE id = ?`)
+      .bind(approvedBy, by('staff'), by('client'), publicationId)
+      .run();
+  } catch {
+    // Column or table missing before the MK-4 migration is applied.
+  }
 }
 
 async function readPublication(env: Env, accountId: string, id: string): Promise<PublicationRow | null> {
@@ -381,7 +421,7 @@ export async function executePublish(
     }
     if (effect.unknown) {
       const id = await insertPublication(env, {
-        accountId: input.accountId, projectId, args: ready.args, approvalId, effectKey: effect.effectKey,
+        accountId: input.accountId, projectId, args: ready.args, approvalId, approvedBy: row.decided_by, effectKey: effect.effectKey,
         status: 'unknown', detail: 'An earlier attempt may have reached WordPress. Check the site before trying again.',
       });
       return { ok: false, status: 409, code: 'UNKNOWN_NEEDS_READBACK', error: `An earlier attempt may have reached WordPress. Check the site (publication ${id}) before trying again.` };
@@ -390,7 +430,7 @@ export async function executePublish(
   }
 
   const publicationId = await insertPublication(env, {
-    accountId: input.accountId, projectId, args: ready.args, approvalId, effectKey: effect.effectKey, status: 'pending',
+    accountId: input.accountId, projectId, args: ready.args, approvalId, approvedBy: row.decided_by, effectKey: effect.effectKey, status: 'pending',
   });
   const outcome = await createWordPressPost(
     connection.creds,

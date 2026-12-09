@@ -171,6 +171,8 @@
     "LAUNCHPAD_ENABLED": "false",
     // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
     "MK_PUBLISH_ENABLED": "false",
+    // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+    "MK_AGENCY_ENABLED": "false",
     "LAUNCHPAD_MAINNET_ENABLED": "false",
     "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
     "OTP_SMS_ENABLED": "false",
@@ -325,6 +327,8 @@
         "LAUNCHPAD_ENABLED": "false",
         // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
         "MK_PUBLISH_ENABLED": "false",
+        // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+        "MK_AGENCY_ENABLED": "false",
         "LAUNCHPAD_MAINNET_ENABLED": "false",
         "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
         "OTP_SMS_ENABLED": "false",
@@ -450,6 +454,8 @@
         "LAUNCHPAD_ENABLED": "false",
         // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
         "MK_PUBLISH_ENABLED": "false",
+        // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+        "MK_AGENCY_ENABLED": "false",
         "LAUNCHPAD_MAINNET_ENABLED": "false",
         "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
         "OTP_SMS_ENABLED": "false",

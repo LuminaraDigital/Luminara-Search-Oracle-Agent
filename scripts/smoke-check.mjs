@@ -42,6 +42,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0059_agentic_memory_and_vault.sql',
   'migrations/0060_crm_middle_layer_links.sql',
   'migrations/0064_mk_publish.sql',
+  'migrations/0066_mk_agency_approvals.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -86,6 +87,8 @@ const REQUIRED_D1_TABLES = [
   'enquiry_crm_promotions',
   'connector_connections',
   'asset_publications',
+  'client_approval_policies',
+  'publish_approval_steps',
 ];
 
 // 1. Verify build bundle integrity
