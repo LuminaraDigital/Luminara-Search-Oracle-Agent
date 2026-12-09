@@ -63,13 +63,8 @@ async function saveKit(env: Env, accountId: string, projectId: string, userId: s
 }
 
 /** Competitors and the never-say list from the account's saved Business DNA, never from the request. */
-<<<<<<< HEAD
-async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[]; mission: string }> {
+export async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[]; mission: string }> {
   const empty = { competitors: [], bannedClaims: [], mission: '' };
-=======
-export async function savedDna(env: Env, accountId: string): Promise<{ competitors: string[]; bannedClaims: string[] }> {
-  const empty = { competitors: [], bannedClaims: [] };
->>>>>>> origin/feat/mk-2-marketing-drafts
   try {
     const record = await getWorkspace(env, accountId);
     const raw = record?.payload.storage?.luminara_business_dna;

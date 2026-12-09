@@ -2,8 +2,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import { handleBrandKitRoute } from '../worker/brandKitRoutes';
+import { buildDraftUserMessage } from '../services/marketing/draftPrompt';
 import { parseBrandEssence } from '../services/marketing/brandKit';
 import { createSqliteD1 } from './helpers/sqliteD1';
+import { createProject } from '../worker/projectService';
 
 const principal = vi.hoisted(() => ({ accountId: null as string | null }));
 vi.mock('../worker/workerUtils', async (importOriginal) => {
@@ -16,17 +18,6 @@ vi.mock('../worker/workerUtils', async (importOriginal) => {
         : { user: null, error: 'Sign in required' },
   };
 });
-// Projects: p_owned belongs to a1, p_client is a1's client project that the viewer account a9 can read but not write.
-vi.mock('../worker/tenantGate', () => ({
-  openProject: async (_env: unknown, user: { accountId: string }, projectId: string, write: boolean) => {
-    if (projectId === 'p_owned' && user.accountId === 'a1') return { ok: true, accountId: 'a1', project: {} };
-    if (projectId === 'p_client' && user.accountId === 'a9') {
-      return write ? { ok: false, status: 403, error: 'This client login is read-only.' } : { ok: true, accountId: 'a1', project: {} };
-    }
-    return { ok: false, status: 404, error: 'Project not found' };
-  },
-}));
-
 function makeEnv(interview = 'true', kit = 'true'): Env {
   return { DB: createSqliteD1(), MK_ASSET_CHECK_ENABLED: kit, MK_BRAND_INTERVIEW_ENABLED: interview } as unknown as Env;
 }
@@ -39,6 +30,18 @@ async function call(env: Env, path: string, method = 'GET', body?: unknown): Pro
   });
   const response = await handleBrandKitRoute(request, env, path.split('?')[0]);
   return { status: response!.status, body: await response!.json() };
+}
+
+/** Account a1 owns a client project. Account a9 is an active client viewer for that client only. */
+async function seedClientProject(env: Env): Promise<string> {
+  const made = await createProject(env, 'a1', { domain: 'ada.example', name: 'Ada', clientId: 'ada' });
+  if (!made.ok) throw new Error(made.error);
+  const sqlite = (env.DB as any).sqlite;
+  sqlite.prepare(`INSERT INTO client_workspaces (id, account_id, name, created_at, updated_at) VALUES ('w1', 'a1', 'Harbour', 1, 1)`).run();
+  sqlite
+    .prepare(`INSERT INTO client_workspace_members (workspace_id, email, user_id, role, client_id, status, invited_at) VALUES ('w1', 'viewer@example.com', 'u_a9', 'client_viewer', 'ada', 'active', 1)`)
+    .run();
+  return made.project.id;
 }
 
 function seedDna(env: Env, accountId: string, dna: object) {
@@ -108,14 +111,17 @@ describe('brand essence interview', () => {
 
   it('refuses a client viewer write with 403, lets them read, and gives another account 404', async () => {
     const env = makeEnv();
+    const projectId = await seedClientProject(env);
     principal.accountId = 'a1';
-    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId: 'p_owned' })).status).toBe(200);
+    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId })).status).toBe(200);
     principal.accountId = 'a9';
-    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId: 'p_client' })).status).toBe(403);
-    expect((await call(env, '/brand-kit/interview?projectId=p_client')).status).toBe(200);
+    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId })).status).toBe(403);
+    const read = await call(env, `/brand-kit/interview?projectId=${projectId}`);
+    expect(read.status).toBe(200);
+    expect(read.body.essence.mission).toBe(ANSWERS.mission);
     principal.accountId = 'a2';
-    expect((await call(env, '/brand-kit/interview?projectId=p_owned')).status).toBe(404);
-    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId: 'p_owned' })).status).toBe(404);
+    expect((await call(env, `/brand-kit/interview?projectId=${projectId}`)).status).toBe(404);
+    expect((await call(env, '/brand-kit/interview', 'PUT', { ...ANSWERS, projectId })).status).toBe(404);
   });
 
   it('keeps each account to its own answers', async () => {
@@ -142,5 +148,26 @@ describe('brand essence interview', () => {
         expect(res.body.status).not.toBe('pass');
       }
     }
+  });
+
+  it('puts the saved essence in the draft prompt as voice, and omits it when none is saved', () => {
+    const base = { voiceRules: [], bannedWords: [], approvedClaims: [], archetype: 'caregiver' as const, emotionalHooks: ['relief'] };
+    const input = { kind: 'social_post' as const, channel: 'linkedin' as const, goal: 'Add llms.txt', evidence: [] };
+    const withEssence = buildDraftUserMessage({
+      ...input,
+      kit: { ...base, essence: { mission: 'Help local families buy a first home.', vision: '', values: ['Honesty', 'Care'], purpose: '', tone: 4 } },
+    });
+    const voice = withEssence.slice(withEssence.indexOf('VOICE'), withEssence.indexOf('AVOID'));
+    expect(voice).toContain('Voice guidance only. None of this is a fact or a source.');
+    expect(voice).toContain('fairly playful');
+    expect(voice).toContain('Honesty, Care');
+    expect(voice).toContain('Help local families buy a first home.');
+    expect(voice).toContain('caregiver');
+    expect(voice).toContain('relief');
+    // The essence is not in the SOURCES section, so a fact cannot cite it.
+    expect(withEssence.slice(withEssence.indexOf('SOURCES'))).not.toContain('Honesty');
+    const without = buildDraftUserMessage({ ...input, kit: { ...base, essence: undefined } });
+    expect(without).not.toContain('Tone:');
+    expect(without).not.toContain('Mission, for the spirit');
   });
 });

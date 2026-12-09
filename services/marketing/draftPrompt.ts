@@ -11,6 +11,8 @@ import type { AssetKind, EvidenceItem } from './checkAsset';
 import { FORMAT_RULES, type DraftChannel } from './platformFormats';
 import { partsFor } from './draftSegments';
 
+const TONE_WORDS = ['very formal', 'fairly formal', 'balanced', 'fairly playful', 'very playful'] as const;
+
 export const DRAFT_PROMPT_VERSION = 'mk2-drafts-v1';
 
 export const DRAFT_SYSTEM_PROMPT = `You write one marketing draft for a small business owner. The owner reads it, edits it and decides whether it goes out. You never publish anything.
@@ -29,6 +31,7 @@ Hard rules:
 - Do not claim awards, certifications, licences, years in business or customer counts unless an approved claim says so.
 - Use only the sources listed. Never invent figures, prices, results, awards, reviews, quotes, customer stories, dates or competitor names.
 - No health, safety, legal or financial promises. No testimonials unless a source holds the exact words.
+- The VOICE section is style guidance, never a source. Do not cite it as a source_id and do not turn its mission, values or purpose into a fact.
 - Leave out the words and claims on the owner's avoid lists.
 - Match the voice notes. Write plainly, in short sentences, in the owner's voice.
 - Respect every limit in FORMAT. Shorter is better than over the limit.
@@ -42,7 +45,7 @@ export interface DraftPromptInput {
   channel: DraftChannel;
   /** What the draft is for: the finding or decision title and description. Fenced as data. */
   goal: string;
-  kit: Pick<BrandKit, 'voiceRules' | 'bannedWords' | 'approvedClaims' | 'archetype' | 'emotionalHooks'>;
+  kit: Pick<BrandKit, 'voiceRules' | 'bannedWords' | 'approvedClaims' | 'archetype' | 'emotionalHooks' | 'essence'>;
   /** Business DNA never-say list. */
   bannedClaims?: string[];
   evidence: EvidenceItem[];
@@ -78,6 +81,14 @@ export function buildDraftUserMessage(input: DraftPromptInput): string {
   if (kit.archetype) voice.push(`Brand archetype: ${kit.archetype}. Let it colour the word choice, not the facts.`);
   if (kit.emotionalHooks.length > 0) voice.push(`Emotional hooks to lean on: ${kit.emotionalHooks.join(', ')}.`);
   for (const rule of kit.voiceRules) voice.push(`Voice rule: ${rule}`);
+  const essence = kit.essence;
+  if (essence) {
+    // Voice only: these lines shape wording and are never a source a fact may cite.
+    if (essence.tone) voice.push(`Tone: ${TONE_WORDS[essence.tone - 1]} (${essence.tone} on a scale from 1 formal to 5 playful).`);
+    if (essence.values.length > 0) voice.push(`Values to show in the word choice, never as claims: ${essence.values.join(', ')}.`);
+    if (essence.mission) voice.push(`Mission, for the spirit of the writing only: ${essence.mission.slice(0, 200)}`);
+  }
+  if (voice.length > 0) voice.unshift('Voice guidance only. None of this is a fact or a source.');
   if (voice.length === 0) voice.push('No voice rules saved. Write plainly and warmly.');
 
   const avoid = [...kit.bannedWords.map((w) => `word: ${w}`), ...(input.bannedClaims ?? []).map((c) => `claim: ${c}`)];
