@@ -27,7 +27,11 @@ import { checkOrRecordExternalEffect, finalizeExternalEffect, markExternalEffect
 import { getConnectionWithSecret } from './connectorVault';
 import {
   createWordPressPost,
+  checkWordPressSite,
   decodeWpSecret,
+  MAX_CONTENT,
+  MAX_TITLE,
+  markdownToHtml,
   revertWordPressPostToDraft,
   type WpCredentials,
   type WpDeps,
@@ -191,6 +195,9 @@ export async function requestPublish(
   if (!env.DB) return fail(503, 'NO_DATABASE', 'Database unavailable');
   const ready = await readyAsset(env, deps, input.accountId, input.projectId, input.assetId, input.connectionId, 'approval');
   if (!ready.ok) return ready;
+  if (ready.asset.title.length > MAX_TITLE || markdownToHtml(ready.asset.body_md).length > MAX_CONTENT) {
+    return fail(422, 'ASSET_TOO_LONG', `The title must be at most ${MAX_TITLE} characters and the body short enough to send whole. Shorten it so nothing is cut off.`);
+  }
   const now = input.now ?? Date.now();
   if (ready.args.scheduledFor !== null && ready.args.scheduledFor < now + MIN_SCHEDULE_LEAD_MS) {
     return fail(409, 'SCHEDULE_TOO_SOON', 'Pick a time at least five minutes from now, or clear the schedule to send a draft.');
@@ -338,6 +345,10 @@ export async function executePublish(
   } catch {
     return fail(409, 'BAD_REQUEST_ROW', 'This request cannot be published.');
   }
+  // Only an approved, unexpired request can run. The spend itself happens later, once everything else is ready.
+  if (row.status !== 'approved' || row.expires_at <= (input.now ?? Date.now())) {
+    return fail(409, 'APPROVAL_REQUIRED', 'No valid approval for this exact text. It may be edited, expired, already used or not approved yet.');
+  }
   const projectId = row.project_id ?? '';
   const ready = await readyAsset(env, deps, input.accountId, projectId, stored.assetId, stored.connectionId, 'publish');
   if (!ready.ok) return ready;
@@ -345,13 +356,11 @@ export async function executePublish(
   if (ready.args.scheduledFor !== null && ready.args.scheduledFor <= now) {
     return fail(409, 'SCHEDULE_PASSED', 'The scheduled time has passed. Start again with a new time.');
   }
-  // The approval is rebuilt from the asset as it is now, so an edit since approval finds nothing to spend.
-  const approvalId = await consumePublishApproval(env, input.accountId, projectId, ready.args, row.id);
-  if (!approvalId) {
-    return fail(409, 'APPROVAL_REQUIRED', 'No valid approval for this exact text. It may be edited, expired, already used or not approved yet.');
-  }
   const connection = await credentialsFor(env, input.accountId, ready.args.connectionId, projectId);
   if (!connection) return fail(404, 'CONNECTION_NOT_FOUND', 'Connection not found');
+  // The public-address check runs on every call to the site, not only when the connection was saved.
+  const site = await checkWordPressSite(connection.externalId, deps.wp);
+  if (!site.ok) return fail(502, 'DESTINATION_REJECTED', site.error);
 
   const effect = await checkOrRecordExternalEffect<{ remoteId: string; remoteUrl: string }>(env, {
     accountId: input.accountId,
@@ -380,6 +389,9 @@ export async function executePublish(
       if (existing) return { ok: true, duplicate: true, publication: existing };
     }
     if (effect.unknown) {
+      const spent = await consumePublishApproval(env, input.accountId, projectId, ready.args, row.id);
+      if (!spent) return fail(409, 'APPROVAL_REQUIRED', 'No valid approval for this exact text.');
+      const approvalId = spent;
       const id = await insertPublication(env, {
         accountId: input.accountId, projectId, args: ready.args, approvalId, effectKey: effect.effectKey,
         status: 'unknown', detail: 'An earlier attempt may have reached WordPress. Check the site before trying again.',
@@ -389,6 +401,14 @@ export async function executePublish(
     return fail(409, 'IN_PROGRESS', 'This publish is already running.');
   }
 
+  // The approval is rebuilt from the asset as it is now, so an edit since approval finds nothing to spend.
+  // It is spent only after the connection and the effect ledger have both accepted the run. If it cannot
+  // be spent, the effect row just opened is released so a valid approval can still run.
+  const approvalId = await consumePublishApproval(env, input.accountId, projectId, ready.args, row.id);
+  if (!approvalId) {
+    await markExternalEffect(env, effect.effectKey, input.accountId, 'failed', { reason: 'no_approval' }, Date.now(), 'pending');
+    return fail(409, 'APPROVAL_REQUIRED', 'No valid approval for this exact text. It may be edited, expired, already used or not approved yet.');
+  }
   const publicationId = await insertPublication(env, {
     accountId: input.accountId, projectId, args: ready.args, approvalId, effectKey: effect.effectKey, status: 'pending',
   });
@@ -430,17 +450,21 @@ export async function cancelPublication(
 ): Promise<{ ok: true; status: 'cancelled' } | PublishFailure> {
   if (!env.DB) return fail(503, 'NO_DATABASE', 'Database unavailable');
   const pub = await env.DB.prepare(
-    `SELECT id, project_id, connection_id, remote_id, status FROM asset_publications WHERE id = ? AND account_id = ?`,
+    `SELECT id, project_id, connection_id, remote_id, status, effect_key FROM asset_publications WHERE id = ? AND account_id = ?`,
   )
     .bind(input.publicationId, input.accountId)
-    .first<{ id: string; project_id: string; connection_id: string; remote_id: string | null; status: string }>();
+    .first<{ id: string; project_id: string; connection_id: string; remote_id: string | null; status: string; effect_key: string | null }>();
   if (!pub) return fail(404, 'NOT_FOUND', 'Publication not found');
   if (pub.status !== 'handed_off' || !pub.remote_id) return fail(409, 'NOT_CANCELLABLE', 'Only an item handed to WordPress can be cancelled.');
   const connection = await credentialsFor(env, input.accountId, pub.connection_id, pub.project_id);
   if (!connection) return fail(409, 'CONNECTION_GONE', 'The connection is gone. Move the post back to draft in WordPress.');
+  const site = await checkWordPressSite(connection.externalId, deps.wp);
+  if (!site.ok) return fail(502, 'DESTINATION_REJECTED', site.error);
   const reverted = await revertWordPressPostToDraft(connection.creds, pub.remote_id, deps.wp);
   if (!reverted.ok) return fail(502, 'CANCEL_FAILED', 'WordPress did not confirm the change. Move the post back to draft in WordPress.');
   await setPublication(env, pub.id, { status: 'cancelled', detail: 'moved_to_draft' });
+  // Retire the ledger row so the same unchanged item and slot can be approved and sent again.
+  if (pub.effect_key) await markExternalEffect(env, pub.effect_key, input.accountId, 'cancelled', { publicationId: pub.id }, Date.now(), 'completed');
   return { ok: true, status: 'cancelled' };
 }
 
