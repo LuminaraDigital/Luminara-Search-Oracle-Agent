@@ -14,7 +14,8 @@ export async function listMemoryFacts(env: Env, user: HostedIdentity): Promise<R
   const accountId = billingId(user);
   const res = await env.DB.prepare(
     `SELECT id, account_id, text, source, created_at FROM memory_facts
-     WHERE account_id = ? ORDER BY created_at DESC LIMIT 100`,
+     WHERE account_id = ? AND (status IS NULL OR status <> 'deleted')
+     ORDER BY created_at DESC LIMIT 100`,
   )
     .bind(accountId)
     .all<{ id: string; account_id: string; text: string; source: string; created_at: number }>();

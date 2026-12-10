@@ -328,17 +328,8 @@ describe('Review rules', () => {
     expect(await searchMemoryVectors(env, 'acc_growth', 'pricing tiers', 5)).toEqual([]);
   });
 
-  it('refuses rules from an OAuth connector', async () => {
-    const env = makeEnv();
-    const tool = SELF_DRIVING_MCP_TOOLS.find((t) => t.name === 'compile_review_to_skill')!;
-    const result = await tool.handler({ reason: 'Injected through a connector.' }, {
-      env,
-      user: growthUser,
-      accountId: 'acc_growth',
-      credential: { kind: 'oauth', id: null, scopes: ['mcp:free'] },
-    } as Parameters<typeof tool.handler>[1]);
-    expect(result.isError).toBe(true);
-    expect(await listActiveConstraints(env, 'acc_growth', { projectId: null, domain: null })).toEqual([]);
+  it('offers no MCP tool that saves review rules', () => {
+    expect(SELF_DRIVING_MCP_TOOLS.map((t) => t.name)).not.toContain('compile_review_to_skill');
   });
 
   it('takes a deleted rule out of every place agents read it', async () => {
@@ -588,7 +579,6 @@ describe('Habitat token scope on /mcp', () => {
     expect(refused).toEqual(
       [
         'browse_observe',
-        'compile_review_to_skill',
         'create_project',
         'memory_forget',
         'memory_vault_verify_leaf',

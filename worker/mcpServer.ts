@@ -539,7 +539,7 @@ export function listMcpToolCatalogue(opts: { includeCrmBridge?: boolean } = {}):
 }
 
 /** Tools whose handlers refuse an OAuth connection, so a connector never sees them. */
-const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token', 'compile_review_to_skill']);
+const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token']);
 const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.name));
 
 /** A tool this connection could call and get a real answer from. Directory reviewers run every listed tool. */
