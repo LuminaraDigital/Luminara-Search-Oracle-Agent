@@ -10,12 +10,21 @@ import { appendMemoryHistory, memoryContentKey } from './memoryRag';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import {
+  TRUST_RANK,
+  isOwnerRuleTier,
+  toTrustTier,
+  trustLabelsEnabled,
+  trustWritesEnabled,
+  type TrustStamp,
+  type TrustTier,
+} from './memoryTrust';
 
 const CONSTRAINT_READ_LIMIT = 25;
 const OWNER_RULES_MAX_CHARS = 4000;
 
 export type MemoryScope = { projectId: string | null; domain: string | null };
-export type ScopedRule = { id: string; text: string };
+export type ScopedRule = { id: string; text: string; trustTier: TrustTier; origin: string };
 
 export function normalizeMemoryDomain(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
@@ -44,31 +53,59 @@ export async function resolveProjectScope(
   return { projectId: match.id, domain: normalizeMemoryDomain(match.domain) };
 }
 
-/** Stores one constraint fact. The same text in the same scope is kept once. */
+/**
+ * Stores one constraint fact. The same text in the same scope is kept once. With
+ * MEMORY_TRUST_WRITES on, an existing row with that text that is not already the owner's rule
+ * becomes the owner's rule, so text saved earlier by anyone else cannot block it.
+ */
 export async function rememberConstraint(
   env: Env,
-  input: MemoryScope & { accountId: string; text: string; source: string },
+  input: MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp },
 ): Promise<{ ok: true; factId: string; deduplicated: boolean } | { ok: false; error: string }> {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
-  const { accountId, projectId, domain, text, source } = input;
+  const { accountId, projectId, domain, text, source, trust } = input;
   const contentSha256 = await memoryContentKey({ projectId, domain }, text);
   try {
     const existing = await env.DB.prepare(
-      `SELECT id FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
+      `SELECT id, kind, trust_tier FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
     )
       .bind(accountId, contentSha256)
-      .first<{ id: string }>();
-    if (existing) return { ok: true, factId: existing.id, deduplicated: true };
+      .first<{ id: string; kind: string | null; trust_tier: string | null }>();
+    if (existing) {
+      // Only ever raises. A row above this writer is left as it is; a fact at the writer's tier or
+      // below becomes the rule, because the owner saving a rule outranks the same text as a fact.
+      const writerRank = TRUST_RANK[trust.tier];
+      const existingRank = TRUST_RANK[toTrustTier(existing.trust_tier)];
+      const upgrade =
+        trustWritesEnabled(env) && (writerRank > existingRank || (existing.kind !== 'constraint' && writerRank >= existingRank));
+      if (upgrade) {
+        await env.DB.prepare(
+          `UPDATE memory_facts
+           SET kind = 'constraint', importance = 0.95, confidence = 0.95, trust_tier = ?, origin = ?, updated_at = ?
+           WHERE id = ? AND account_id = ?`,
+        )
+          .bind(trust.tier, trust.origin, Date.now(), existing.id, accountId)
+          .run();
+        await appendMemoryHistory(env, {
+          accountId,
+          memoryFactId: existing.id,
+          event: 'UPDATE',
+          text,
+          metadata: { reason: 'owner_rule_from_existing_text', kind: 'constraint' },
+        });
+      }
+      return { ok: true, factId: existing.id, deduplicated: true };
+    }
 
     const now = Date.now();
     const factId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
     await env.DB.prepare(
       `INSERT INTO memory_facts (
         id, account_id, project_id, domain, kind, text, source,
-        importance, confidence, content_sha256, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?)`,
+        importance, confidence, content_sha256, status, created_at, updated_at, trust_tier, origin
+      ) VALUES (?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?, ?, ?)`,
     )
-      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now)
+      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin)
       .run();
     await appendMemoryHistory(env, {
       accountId,
@@ -90,10 +127,10 @@ export async function rememberConstraint(
  */
 export async function rememberRuleEdge(
   env: Env,
-  input: MemoryScope & { accountId: string; subjectEntity: string; objectEntity: string; sourceRef: string },
+  input: MemoryScope & { accountId: string; subjectEntity: string; objectEntity: string; sourceRef: string; trust: TrustStamp },
 ): Promise<string | null> {
   if (!env.DB) return null;
-  const { accountId, projectId, domain, subjectEntity, objectEntity, sourceRef } = input;
+  const { accountId, projectId, domain, subjectEntity, objectEntity, sourceRef, trust } = input;
   try {
     const existing = await env.DB.prepare(
       `SELECT id FROM memory_edges
@@ -110,10 +147,10 @@ export async function rememberRuleEdge(
     await env.DB.prepare(
       `INSERT INTO memory_edges (
         id, account_id, project_id, domain, subject_entity, predicate, object_entity,
-        valid_from, confidence, derivation, source_ref, created_at
-      ) VALUES (?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?)`,
+        valid_from, confidence, derivation, source_ref, created_at, trust_tier, origin
+      ) VALUES (?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?, ?, ?)`,
     )
-      .bind(edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now)
+      .bind(edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now, trust.tier, trust.origin)
       .run();
     return edgeId;
   } catch (err) {
@@ -130,7 +167,7 @@ export async function listActiveRules(
 ): Promise<ScopedRule[]> {
   if (!env.DB) return [];
   const rows = await env.DB.prepare(
-    `SELECT id, text FROM memory_facts
+    `SELECT id, text, trust_tier, origin FROM memory_facts
      WHERE account_id = ? AND kind = 'constraint' AND status = 'active'
        AND (expires_at IS NULL OR expires_at > ?)
        AND (project_id IS NULL OR project_id = ?)
@@ -139,8 +176,13 @@ export async function listActiveRules(
      LIMIT ?`,
   )
     .bind(accountId, Date.now(), scope.projectId, scope.domain, CONSTRAINT_READ_LIMIT)
-    .all<{ id: string; text: string }>();
-  return (rows.results || []).map((r) => ({ id: r.id, text: sanitizePii(r.text).sanitized }));
+    .all<{ id: string; text: string; trust_tier: string | null; origin: string | null }>();
+  return (rows.results || []).map((r) => ({
+    id: r.id,
+    text: sanitizePii(r.text).sanitized,
+    trustTier: toTrustTier(r.trust_tier),
+    origin: r.origin || 'legacy',
+  }));
 }
 
 export async function listActiveConstraints(
@@ -202,7 +244,11 @@ export async function ownerRulesPromptBlock(
       scope = { projectId: projects[0].id, domain: normalizeMemoryDomain(projects[0].domain) };
     }
   }
-  const rules = await listActiveConstraints(env, accountId, scope);
+  // With trust labels on, only rules the owner said or approved reach the AI (T5); the others stay
+  // in the owner's lists with a Confirm button.
+  const rules = trustLabelsEnabled(env)
+    ? (await listActiveRules(env, accountId, scope)).filter((r) => isOwnerRuleTier(r.trustTier)).map((r) => r.text)
+    : await listActiveConstraints(env, accountId, scope);
   if (!rules.length) return '';
   const fenced = wrapUntrustedContent('OWNER_RULES', rules.map((r) => `- ${r}`).join('\n'), {
     nonce: true,
