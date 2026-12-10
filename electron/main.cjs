@@ -6,7 +6,7 @@
  * update every desktop client without rebuilding the installer.
  */
 
-const { app, BrowserWindow, shell, Menu, Tray, nativeImage, ipcMain, dialog, session, crashReporter, safeStorage } = require('electron');
+const { app, BrowserWindow, shell, Menu, Tray, nativeImage, ipcMain, dialog, globalShortcut, Notification, session, crashReporter, safeStorage } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { applyWindowsHardening } = require('./windowsHardening.cjs');
@@ -20,6 +20,16 @@ const {
 const { desktopLinks: DESKTOP_EXTERNAL_LINKS } = require('./externalLinks.json');
 const { setupAutoUpdater } = require('./updater.cjs');
 const { setupCrashReporting, installProcessErrorHandlers } = require('./crashReporting.cjs');
+const { readDesktopPrefs, writeDesktopPrefs } = require('./desktopPrefs.cjs');
+const { registerAskShortcut, unregisterAskShortcut, applyLaunchAtLogin } = require('./desktopIntegration.cjs');
+const {
+  validateNeedsYou,
+  isMainWindowAppSender,
+  createNotificationTracker,
+  notificationContent,
+  trayTooltip,
+  buildTrayTemplate,
+} = require('./needsYou.cjs');
 const { createDesktopCoordinator } = require('./coordinator/desktopCoordinator.cjs');
 
 function resolveAppOrigin() {
@@ -217,6 +227,11 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', guardNavigation);
   mainWindow.webContents.on('will-redirect', guardNavigation);
 
+  // A new page load starts from nothing: approvals that already exist are not announced again.
+  mainWindow.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) notificationTracker.reset();
+  });
+
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
   });
@@ -321,29 +336,63 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createTray() {
+/** Waiting approvals as last reported by the web app (teammate and action type only). */
+let needsYou = { count: 0, items: [] };
+const notificationTracker = createNotificationTracker();
+
+function trayImage() {
   const image = nativeImage.createFromPath(iconPath('icon.png'));
-  tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image.resize({ width: 16, height: 16 }));
-  tray.setToolTip('Luminara Suite');
+  return image.isEmpty() ? nativeImage.createEmpty() : image.resize({ width: 16, height: 16 });
+}
+
+function updateTray() {
+  if (!tray) return;
+  tray.setToolTip(trayTooltip(needsYou.count));
   tray.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: 'Show Luminara Suite',
-        click: showMainWindow,
-      },
-      { type: 'separator' },
-      ...EXTERNAL_MENU_ITEMS.tray,
-      { type: 'separator' },
-      {
-        label: 'Quit',
-        click: () => {
-          quitting = true;
-          app.quit();
+    Menu.buildFromTemplate(
+      buildTrayTemplate({
+        count: needsYou.count,
+        launchAtLogin: readDesktopPrefs(app.getPath('userData')).launchAtLogin,
+        extra: EXTERNAL_MENU_ITEMS.tray,
+        handlers: {
+          show: showMainWindow,
+          ask: showMainWindow,
+          setLaunchAtLogin: (enabled) => {
+            writeDesktopPrefs(app.getPath('userData'), { launchAtLogin: enabled });
+            applyLaunchAtLogin({ app, enabled, packaged: app.isPackaged });
+            updateTray();
+          },
+          quit: () => {
+            quitting = true;
+            app.quit();
+          },
         },
-      },
-    ]),
+      }),
+    ),
   );
+}
+
+function createTray() {
+  tray = new Tray(trayImage());
+  updateTray();
   tray.on('double-click', showMainWindow);
+}
+
+function applyNeedsYou(next) {
+  needsYou = next;
+  updateTray();
+  // macOS dock badge; the Windows tray shows the count in its tooltip and menu.
+  if (process.platform === 'darwin') app.setBadgeCount(next.count);
+  if (!Notification.isSupported()) return;
+  for (const item of notificationTracker.update(next.items)) {
+    const { title, body } = notificationContent(item);
+    const notification = new Notification({ title, body, silent: false });
+    notification.on('click', () => {
+      showMainWindow();
+      mainWindow?.webContents.send('desktop:open-approval', item.id);
+    });
+    notification.show();
+  }
 }
 
 let mainUpdaterApi = null;
@@ -382,6 +431,15 @@ function registerIpc(coordinator) {
   handleTrusted('desktop:check-updates', () => updaterApi.checkForUpdatesManual());
 
   handleTrusted('desktop:install-update', () => updaterApi.quitAndInstall());
+
+  handleTrusted('desktop:set-needs-you', (event, payload) => {
+    if (!isMainWindowAppSender(event, mainWindow?.webContents ?? null, shellPolicy)) {
+      throw new Error('Refused desktop:set-needs-you from outside the main window');
+    }
+    const state = validateNeedsYou(payload);
+    if (!state) throw new Error('Invalid needs-you state');
+    applyNeedsYou(state);
+  });
 
   handleTrusted('desktop:retry-connection', () => {
     if (mainWindow) {
@@ -436,11 +494,17 @@ if (!gotLock) {
     registerIpc(coordinator);
     buildMenu();
     createWindow();
-    if (IS_WINDOWS) createTray();
+    if (IS_WINDOWS || process.platform === 'darwin') createTray();
+    applyLaunchAtLogin({ app, enabled: readDesktopPrefs(app.getPath('userData')).launchAtLogin, packaged: app.isPackaged });
+    registerAskShortcut({ globalShortcut, onTrigger: showMainWindow });
   });
 
   app.on('before-quit', () => {
     quitting = true;
+  });
+
+  app.on('will-quit', () => {
+    unregisterAskShortcut({ globalShortcut });
   });
 
   app.on('window-all-closed', () => {

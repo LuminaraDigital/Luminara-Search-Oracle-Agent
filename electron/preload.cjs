@@ -26,6 +26,16 @@ contextBridge.exposeInMainWorld('luminaraDesktop', {
   validateMcpInvocation: (payload) => ipcRenderer.invoke('desktop:coordinator:validate-mcp', payload),
   storeSecret: (key, value) => ipcRenderer.invoke('desktop:coordinator:store-secret', { key, value }),
   hasSecret: (key) => ipcRenderer.invoke('desktop:coordinator:has-secret', key),
+  // Waiting approvals for the tray, badge and notifications: teammate and action type only.
+  setNeedsYou: (state) => ipcRenderer.invoke('desktop:set-needs-you', state),
+  onOpenApproval: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, id) => {
+      if (typeof id === 'string') callback(id);
+    };
+    ipcRenderer.on('desktop:open-approval', listener);
+    return () => ipcRenderer.removeListener('desktop:open-approval', listener);
+  },
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload);
