@@ -148,6 +148,7 @@ import {
 import { handleAuditScoutRun } from './auditScoutRun';
 import { dispatchQueueBatch } from './queueDispatch';
 import { MCP_OAUTH_PUBLIC_CORS, handleMcpOAuthRoute, listAgentConnections, revokeAgentConnection } from './mcpOAuth';
+import { handleDeviceOAuthRoute } from './deviceOAuth';
 import { handleMcpRegistryAuth, handleOAuthDiscovery } from './mcpOAuthDiscovery';
 import { pruneMcpOAuthRefreshRows } from './mcpOAuthRefresh';
 import { enforceMcpOauthIpLimit, MCP_OAUTH_REGISTER_PER_MIN, MCP_OAUTH_TOKEN_PER_MIN } from './mcpLimits';
@@ -1731,6 +1732,32 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     }
     const oauthRes = await handleMcpOAuthRoute(request, env, path);
     if (oauthRes) return withCors(oauthRes);
+  }
+
+  // RFC 8628 Device Authorization Grant (code & token public/rate-limited; lookup & approve need session)
+  if (path.startsWith('/oauth/device')) {
+    if (request.method === 'POST' && (path === '/oauth/device/code' || path === '/oauth/device/token')) {
+      const dual = await enforceDualRateLimit(env, {
+        action: path === '/oauth/device/code' ? 'device_oauth_code' : 'device_oauth_token',
+        accountId: null,
+        ip,
+        limitPerKey: path === '/oauth/device/code' ? 20 : 30,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    } else if (path === '/oauth/device/lookup' || path === '/oauth/device/approve') {
+      const caller = identifiedForRequest(request);
+      const dual = await enforceDualRateLimit(env, {
+        action: path === '/oauth/device/lookup' ? 'device_oauth_lookup' : 'device_oauth_approve',
+        accountId: caller?.user ? billingId(caller.user) : null,
+        ip,
+        limitPerKey: 20,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
+    const devRes = await handleDeviceOAuthRoute(request, env, path);
+    if (devRes) return withCors(devRes);
   }
 
   // Hosted memory facts (W8 incremental) + RAG / chat→facts

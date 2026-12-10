@@ -65,6 +65,7 @@ import { useOrbitShell } from './services/orbit/useOrbitShell';
 const OrbitShell = lazyWithReload(() => import('./components/orbit/OrbitShell').then(m => ({ default: m.OrbitShell })));
 const LegalPage = lazyWithReload(() => import('./components/LegalPage').then(m => ({ default: m.LegalPage })));
 const DeleteAccountPage = lazyWithReload(() => import('./components/DeleteAccountPage').then(m => ({ default: m.DeleteAccountPage })));
+const DeviceApprovePage = lazyWithReload(() => import('./components/auth/DeviceApprovePage').then(m => ({ default: m.DeviceApprovePage })));
 const HelpPage = lazyWithReload(() => import('./components/help/HelpPage').then(m => ({ default: m.HelpPage })));
 const NotFoundPage = lazyWithReload(() => import('./components/NotFoundPage').then(m => ({ default: m.NotFoundPage })));
 const SharedReportView = lazyWithReload(() => import('./components/audit/SharedReportView').then(m => ({ default: m.SharedReportView })));
@@ -484,8 +485,10 @@ const App: React.FC = () => {
       });
       return;
     }
-    // Signing in from the Probe or from inside Instant Audit returns to the audit, not Home.
-    setView(viewAfterSignIn(auditHandoff?.url, view));
+    // Signing in from the Probe, Instant Audit, or CLI Device Auth keeps the user on that flow.
+    if (view !== AppView.DEVICE_APPROVE) {
+      setView(viewAfterSignIn(auditHandoff?.url, view));
+    }
   }, [appAuth.authenticated, appAuth.loading, loginWallMode, auditHandoff?.url, view]);
 
   // After sign-in, restore DNA / audits / keys / chat from the linked account workspace.
@@ -1013,6 +1016,17 @@ const App: React.FC = () => {
       <Suspense fallback={<ViewLoader label="Loading account deletion" />}>
         <DeleteAccountPage />
       </Suspense>
+    );
+  }
+
+  if (view === AppView.DEVICE_APPROVE) {
+    return (
+      <>
+        {marketingOverlays}
+        <Suspense fallback={<ViewLoader label="Loading device verification" />}>
+          <DeviceApprovePage onSignInRequest={() => openLoginWall('signin')} />
+        </Suspense>
+      </>
     );
   }
 
