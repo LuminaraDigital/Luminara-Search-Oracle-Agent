@@ -285,6 +285,12 @@ export interface Env extends DataPlaneEnv {
   PATCHRIGHT_URL?: string;
   /** Shared secret for the crawler sidecar (optional; maps to x-crawler-token). */
   CRAWLER_TOKEN?: string;
+  /** Cloudflare Service Binding to the luminara-browser edge Worker & BrowserNodeRelay DO. */
+  LUMINARA_BROWSER?: Fetcher;
+  /** Public base URL of the Luminara Browser Mesh relay (default https://browser.luminarasuite.com). */
+  BROWSER_MESH_URL?: string;
+  /** Shared Worker-to-Worker secret for LUMINARA_BROWSER Service Binding (wrangler secret put). */
+  LUMINARA_MESH_SECRET?: string;
   /**
    * Search Console OAuth. Off until Google verifies the read-only scope.
    * Absent and "false" both stay off. Do not set this true in production before verification.

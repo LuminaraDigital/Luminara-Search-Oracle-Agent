@@ -20,10 +20,11 @@ import {
 } from './memoryVaultService';
 import { normalizeMemoryDomain } from './scopedMemory';
 
-function isDelegatedAgentCredential(ctx: McpToolContext): boolean {
-  const kind = ctx.credential?.kind;
-  return kind === 'oauth' || kind === 'habitat' || Boolean(ctx.user?.id?.startsWith('hab:'));
-}
+/**
+ * Owner rules (constraint facts and never_bring_up edges) are saved by the owner in Luminara.
+ * No MCP credential writes, replaces or deletes them, whatever its kind.
+ */
+const OWNER_RULE_REFUSAL = 'Owner rules are saved by the account owner in Luminara, not over MCP.';
 
 function normalizePredicateKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -93,7 +94,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_remember',
     description:
-      'Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge.',
+      'Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
@@ -103,7 +104,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         domain: { type: 'string' },
         kind: {
           type: 'string',
-          enum: ['preference', 'brand_fact', 'decision', 'finding_outcome', 'episode', 'constraint', 'fact'],
+          enum: ['preference', 'brand_fact', 'decision', 'finding_outcome', 'episode', 'fact'],
         },
         importance: { type: 'number' },
         confidence: { type: 'number' },
@@ -123,12 +124,8 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
       const objectEntity = typeof args.objectEntity === 'string' ? args.objectEntity.trim() : '';
 
       if (subjectEntity && predicate && objectEntity) {
-        if (normalizePredicateKey(predicate) === 'never_bring_up' && isDelegatedAgentCredential(ctx)) {
-          return toTextResult(
-            'never_bring_up rules cannot be written by an OAuth or Habitat agent credential.',
-            { code: 'OWNER_RULE_WRITE_FORBIDDEN' },
-            true,
-          );
+        if (normalizePredicateKey(predicate) === 'never_bring_up') {
+          return toTextResult(OWNER_RULE_REFUSAL, { code: 'OWNER_RULE_WRITE_FORBIDDEN' }, true);
         }
         const edgeRes = await upsertTemporalEdge(ctx.env, {
           accountId: ctx.accountId,
@@ -163,12 +160,8 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         );
       }
       const normalizedKind = typeof args.kind === 'string' ? args.kind.trim().toLowerCase() : 'fact';
-      if (normalizedKind === 'constraint' && isDelegatedAgentCredential(ctx)) {
-        return toTextResult(
-          'Constraint rules cannot be written by an OAuth or Habitat agent credential.',
-          { code: 'OWNER_RULE_WRITE_FORBIDDEN' },
-          true,
-        );
+      if (normalizedKind === 'constraint') {
+        return toTextResult(OWNER_RULE_REFUSAL, { code: 'OWNER_RULE_WRITE_FORBIDDEN' }, true);
       }
       const isHabitat = ctx.credential?.kind === 'habitat' || Boolean(ctx.user?.id?.startsWith('hab:'));
       const res = await rememberScopedFact(ctx.env, {
@@ -181,7 +174,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         confidence: typeof args.confidence === 'number' ? args.confidence : undefined,
         supersedesFactId: typeof args.supersedesFactId === 'string' ? args.supersedesFactId : null,
         source: 'mcp',
-        allowConstraintMutation: !isDelegatedAgentCredential(ctx),
+        allowConstraintMutation: false,
         restrictSupersedeProjectId: isHabitat ? scope.projectId : undefined,
       });
       if (!res.ok) return toTextResult(res.error, { code: res.code }, true);
@@ -271,7 +264,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         ctx.accountId,
         factId,
         reason,
-        !isDelegatedAgentCredential(ctx),
+        false,
         isHabitat ? boundProjectId : undefined,
       );
       if (!res.ok) {

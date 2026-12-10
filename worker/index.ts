@@ -96,6 +96,7 @@ import { getActiveSubscription, mapHostedEntitlement, readQuotaSnapshot } from '
 import { handleReferralRoute } from './referrals';
 import { handleIdeaScoutRoute } from './ideaScout';
 import { proxySidecar, isSidecarConfigured, type SidecarId } from './sidecarRelay';
+import { handleBrowserMeshRoute, isBrowserMeshConfigured } from './browserMeshRoute';
 import { proxyProvider, PROVIDERS } from './providerRelay';
 import { runSentinelScan, handleSentinelRoute } from './sentinel';
 import { handleEntityEnrichment } from './enrichmentService';
@@ -488,6 +489,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         languagetool: isSidecarConfigured(env, 'languagetool'),
         umami: isSidecarConfigured(env, 'umami'),
       },
+      browserMesh: isBrowserMeshConfigured(env),
+      browserMeshUrl: (env.BROWSER_MESH_URL || 'https://browser.luminarasuite.com').replace(/\/+$/, ''),
       telegram: Boolean(env.BOT_TOKEN),
       firebase: Boolean(env.FIREBASE_PROJECT_ID),
       appCheckRequired: String(env.REQUIRE_APP_CHECK || '').toLowerCase() === 'true',
@@ -1058,6 +1061,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const hit = limited('relay', RATE_PROVIDER_PER_MIN);
     if (hit) return hit;
     return withCors(proxySidecar(request, env, s[1] as SidecarId, s[2]));
+  }
+
+  if (path === '/browser' || path.startsWith('/browser/')) {
+    const res = await handleBrowserMeshRoute(request, env, path);
+    return res.status === 101 ? res : withCors(res);
   }
 
   if (path === '/telegram/webhook') {

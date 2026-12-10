@@ -15,7 +15,7 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 
 ## Who gets it
 
-- Worker vars `ORBIT_SHELL` (on/off, the kill switch) and `ORBIT_SHELL_SINCE` (YYYY-MM-DD, UTC). Staging: on, since 2026-12-10. Production: off.
+- Worker vars `ORBIT_SHELL` (on/off, the kill switch) and `ORBIT_SHELL_SINCE` (YYYY-MM-DD, UTC). Staging: on, since 2026-12-10. Production: on since 2026-12-10 (the owner turned it on that day); set `ORBIT_SHELL` to `"false"` in `env.production` to turn it off for everyone.
 - Web accounts created on or after that day get Orbit. `?orbit=1` opts any web account in, `?orbit=0` out (stored on the device). Never inside Telegram.
 - `/api/health` shows `orbit: { enabled, since }`.
 
@@ -29,4 +29,4 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 6. "Read the full report" shows the classic report below the receipt.
 7. Teammates and Inbox open from the rail (desktop) or the tab bar (phone width). Inbox shows "Inbox zero" or the open requests; "Review" opens the approve-or-decline dialog.
 8. "All tools" opens the classic workspace with a "Back to Orbit" button; "Switch to classic" turns Orbit off on this device (`?orbit=1` brings it back).
-9. Production check: `/api/health` there has `orbit.enabled: false`, and no account sees Orbit.
+9. Production check: `/api/health` there has `orbit: {enabled: true, since: "2026-12-10"}`. An account created before that day keeps the classic app unless it opens `?orbit=1`; a guest sees the landing page.

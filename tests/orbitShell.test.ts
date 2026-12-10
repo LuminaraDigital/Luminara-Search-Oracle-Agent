@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { orbitShellHealth } from '../worker/orbitShell';
+import { parseJsonc } from '../scripts/lib/jsonc.mjs';
+import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
 import { choiceFromSearch, orbitEligible, orbitPending, readOrbitChoice } from '../services/orbit/orbitFlag';
 import { crewStates, hostOf, stepReached, teammateForRole, workLines } from '../components/orbit/orbitActivity';
 import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types';
@@ -170,5 +173,35 @@ describe('orbit components render only what happened', () => {
     expect(full).toContain('Pages read');
     expect(full).toContain('>12</dd>');
     expect(full).toContain('Share the receipt');
+  });
+});
+
+describe('Orbit hides the classic first-run tour', () => {
+  // The tour anchors on the classic audit form, which Orbit mounts hidden: shown there, it
+  // pointed at nothing over Orbit's Home (staging, 2026-12-10).
+  it('mounts the audit view with the tour off, and the view honours it', () => {
+    const shell = readFileSync('components/orbit/OrbitShell.tsx', 'utf8');
+    const mount = shell.slice(shell.indexOf('<InstantAuditView'), shell.indexOf('/>', shell.indexOf('<InstantAuditView')));
+    expect(mount).toContain('showTour={false}');
+    const view = readFileSync('components/audit/InstantAuditView.tsx', 'utf8');
+    expect(view).toContain('{showTour && <FirstRunTour');
+    expect(view).not.toMatch(/^s*<FirstRunTour /m);
+  });
+});
+
+describe('Orbit in production (owner turned it on 2026-12-10)', () => {
+  // ORBIT_SHELL left the preprod gate list in its own change. This pins what production runs
+  // instead: on, for accounts from a fixed start day, with the local default still off.
+  const wrangler = parseJsonc(readFileSync('wrangler.jsonc', 'utf8')) as {
+    vars: Record<string, string>;
+    env: { production: { vars: Record<string, string> }; staging: { vars: Record<string, string> } };
+  };
+  it('production health reports Orbit on from 2026-12-10, so older accounts keep the classic app', () => {
+    expect(orbitShellHealth(wrangler.env.production.vars)).toEqual({ enabled: true, since: '2026-12-10' });
+  });
+  it('keeps the local default off and staging on, and Orbit off the gated list', () => {
+    expect(orbitShellHealth(wrangler.vars)).toEqual({ enabled: false, since: null });
+    expect(orbitShellHealth(wrangler.env.staging.vars).enabled).toBe(true);
+    expect(PREPROD_GATED_FLAGS as readonly string[]).not.toContain('ORBIT_SHELL');
   });
 });

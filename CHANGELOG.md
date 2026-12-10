@@ -5,6 +5,12 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit on in production
+
+- `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older
+  accounts keep the classic app (`?orbit=1` opts a device in). It leaves the preprod gate list;
+  `tests/orbitShell.test.ts` pins the production value instead.
+
 ### Orbit app shell, first slice (Track TM1)
 
 - A new signed-in web shell with three places (Home, Teammates, Inbox) and a Work panel that
