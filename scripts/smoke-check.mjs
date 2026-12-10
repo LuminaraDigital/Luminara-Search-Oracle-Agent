@@ -41,6 +41,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0047_weekly_visibility_email.sql',
   'migrations/0059_agentic_memory_and_vault.sql',
   'migrations/0060_crm_middle_layer_links.sql',
+  'migrations/0072_memory_trust_tiers.sql',
 ];
 
 const REQUIRED_D1_TABLES = [

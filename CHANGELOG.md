@@ -18,6 +18,80 @@ the owner's release.
   `window.luminaraDesktop.setNeedsYou` bridge that does nothing in a browser. The shell's security
   checks are unchanged. Guide: `docs/desktop.md`.
 
+### Orbit in Telegram (Track TM2)
+
+- The Orbit phone layout inside the Telegram Mini App, and the bot sending cards, behind the new Worker flag
+  `ORBIT_TELEGRAM` (on in staging, off in production and by default; `/api/health` `orbit.telegram`, true only
+  while the shell is on too). Off, the Mini App and the bot behave exactly as before.
+  Account age cannot be read in a Telegram session, so inside the Mini App the flags alone decide (no
+  `ORBIT_SHELL_SINCE` rule); `?orbit=0` and `?orbit=1` still work. Inside Orbit the classic header and bottom nav
+  do not render. Telegram's safe areas are respected, the chrome colours come from the shared tokens, only one
+  character moves at a time, and upgrade prompts open the Stars-only paywall.
+- Bot: `/home` sends the account's current cards (the same reader as `/api/activity`, at most five messages);
+  `/approvals on|off` opts in to one message when an agent asks for your OK (default off; it names the teammate
+  and the action only). Approval cards have "Show me" (opens the signed-in approval view) and "Not this one"
+  (declines, only for the linked owner of a pending request). There is no approve button in the bot. No
+  migration. Verify: `docs/verify/orbit.md`.
+- Review fixes: approval pushes are capped at 5 per account per hour (then one "More requests are waiting" note
+  an hour); the Mini App waits for the health answer instead of flashing the classic app; card text cannot turn
+  into links, mentions, hashtags or commands in Telegram; the bot's decline and the web's deny share one rule
+  step (`worker/denialRule.ts`); the push opt-in lasts 90 days and is removed when the bot is blocked or the
+  chat is gone; a decline tap needs a private chat; messages are cut at 4096 characters and each `/home` card is
+  sent on its own.
+- New Worker flag `ORBIT_ANDROID` (staging on, production and default off): `/api/health` `orbit.android` is true
+  only with `ORBIT_ACTIVITY` on too. The Android app does not read it yet.
+
+### Orbit stage (Track TM1.5)
+
+- The rest of the Orbit design on web, behind the new Worker flag `ORBIT_STAGE` (on in staging, off in
+  production and by default; shown only while Orbit itself is active, `/api/health` `orbit.stage`):
+  a mission-control Home (planet horizon, the crew in orbit, one speech line each from real audit
+  events and open requests), a command bar with the moves that work today, "This week, together"
+  tiles in the Work panel (a tile with no stored rows reads "not measured"), character motion with
+  a Calm mode switch, a receipt seal that draws once, and decision cards on Home ("Ship it", "Show
+  me first", "Not this one"; anything that publishes, spends, sends, deletes or acts on a site asks
+  twice). The comet fires on a real Auditor to Fixer hand-off in the audit's events. With the flag
+  off Orbit is exactly as before. Verify: `docs/verify/orbit.md`.
+
+### Orbit activity feed (Track TM)
+
+- New `GET /api/activity?project=&limit=`: the cards Orbit Home shows, built only from rows that
+  already exist (no new table, no migration, read-only). Approval cards come from pending
+  requests, Progress and Result cards from audit runs, Suggestion cards (at most three) from this
+  week's open decision and unshipped prepared drafts. A value that is not stored is `null`
+  (read as "not measured"), never 0. Question cards have no stored source yet, so none are sent.
+  Behind `ORBIT_ACTIVITY`: on in staging, off in production; off answers 404. Android, the
+  Telegram bot and the Mini App render what it returns in later slices.
+
+### Shared tokens and cards (Track TM0b)
+
+- New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom
+  properties (`tokens.css` imports them; every value is unchanged), a Kotlin `OrbitTokens.kt`
+  for the coming Orbit Android screens, and Telegram theme fallbacks. `shared/cards/` holds the
+  five Orbit cards (Progress, Approval, Result, Suggestion, Question) as a versioned JSON Schema
+  with generated TypeScript and Kotlin types, fixtures, `validateCard` and `cardToSentence` (one
+  sentence and one `luminarasuite.com` link; a missing number reads "not measured"). Every card
+  has an id and a creation time; the Worker builds cards and clients answer by id. Also the Orbit
+  radii as shared tokens. Nothing user-visible changes. Regenerate with `npm run tokens:generate`
+  and `npm run cards:generate`; tests fail when a generated file is stale. See `shared/README.md`.
+
+### Memory trust tiers (Track MT, MT2 to MT5)
+
+- Every saved memory fact and link records who saved it (`trust_tier`, `origin`; migration
+  `0072_memory_trust_tiers.sql`, which fills in existing rows). The owner's memory list shows
+  it, marks replaced and expired facts, and pages past 100 facts.
+- The owner can Confirm a fact or rule an agent saved, from the Brand Memory panel or the rule
+  list (`POST /api/memory/facts/:id/confirm`).
+- `MEMORY_TRUST_WRITES` (staging on, production off): an agent can no longer change or delete
+  a fact the owner saved, and text pasted or forwarded into chat is not stored as the owner's
+  own words.
+- `MEMORY_TRUST_LABELS` (staging on, production off): recalled facts tell the AI who saved them,
+  web and audit text stays out of chat unless asked for, the owner's facts get reserved room,
+  and only the owner's rules reach the prompt. With it off the prompts are unchanged.
+- A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
+  labels before production; its dry run is free and a paid run needs a spending cap.
+  Verify: `docs/verify/memory-trust.md`.
+
 ### Orbit on in production
 
 - `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older
