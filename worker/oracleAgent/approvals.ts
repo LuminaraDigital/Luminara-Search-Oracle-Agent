@@ -22,7 +22,7 @@ import type { AgentTool, AgentToolContext, ExternalPreparation } from './types';
 type SessionStub = { fetch: (input: string, init?: RequestInit) => Promise<Response> };
 
 /** Session-route actions every signed-in plan may use when the agent is on. */
-export const AGENT_SESSION_ACTIONS = ['approval', 'history', 'events'] as const;
+export { AGENT_SESSION_ACTIONS } from './sessionActions';
 const NARROW_GET = new Set<string>(['history', 'events']);
 
 const jsonResponse = (body: unknown, status: number) =>

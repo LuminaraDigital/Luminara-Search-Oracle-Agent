@@ -15,7 +15,7 @@ import { mcpResourceMetadataUrl } from './mcpOAuthDiscovery';
 import { acceptedMcpResources } from './mcpOAuthResource';
 import { logMcpAbuse } from './mcpLimits';
 import { identifyHabitatToken } from './selfDrivingHabitat';
-import { AGENT_SESSION_ACTIONS } from './oracleAgent/approvals';
+import { AGENT_SESSION_ACTIONS } from './oracleAgent/sessionActions';
 
 /** Paths that require an Agency (apiAccess) plan in addition to authentication. */
 export const API_ACCESS_PATH_PATTERNS: RegExp[] = [
