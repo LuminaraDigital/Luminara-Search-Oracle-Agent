@@ -107,7 +107,21 @@ async function ownerJourney(env: Env & { DB: SqliteD1 }, title: string) {
 
   const search = await owner(env, 'Owner searches memory', '/memory/search', { query: 'our shop', topK: 10 });
   const recall = await owner(env, 'Owner recalls memory', '/memory/unified/recall', { query: 'our shop' });
+  const listRes = await worker.fetch(
+    new Request('https://luminarasuite.com/api/memory/facts', {
+      headers: { 'x-telegram-init-data': signInitData(OWNER), 'cf-connecting-ip': '10.6.6.1' },
+    }),
+    env,
+    ctx,
+  );
+  const list = (await listRes.json()) as { facts: Array<{ text: string }> };
+  if (proofOut) appendFileSync(proofOut, `
+### Owner opens the memory list
+GET /api/memory/facts
+-> ${listRes.status} ${JSON.stringify(list.facts.map((f) => f.text))}
+`);
   return {
+    listTexts: list.facts.map((f) => f.text),
     searchTexts: (search.body.hits as Array<{ text: string }>).map((h) => h.text).sort(),
     recallTexts: (recall.body.facts as Array<{ text: string }>).map((f) => f.text).sort(),
     rows: env.DB.sqlite.prepare(`SELECT text, status, expires_at FROM memory_facts ORDER BY created_at`).all().map((r: any) => ({ ...r })),
@@ -122,6 +136,9 @@ describe('removed facts stay out of recall, through the real Worker', () => {
     expect(out.rows).toHaveLength(5);
     expect(out.searchTexts).toEqual([...LIVE].sort());
     expect(out.recallTexts).toEqual([...LIVE].sort());
+    // The owner's list hides the deleted fact. Replaced and expired facts stay listed until MT2-4.
+    expect(out.listTexts).not.toContain('Our shop old supplier was Acme Wax');
+    expect(out.listTexts).toHaveLength(4);
   });
 
   it('with a vector index that still holds the replaced fact', async () => {

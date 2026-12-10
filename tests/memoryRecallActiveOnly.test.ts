@@ -70,6 +70,27 @@ describe('searchActiveMemory with a vector index', () => {
     expect(hits.map((h) => h.text)).toEqual(['Fact 0', 'Fact 2', 'Fact 4', 'Fact 6', 'Fact 8']);
   });
 
+  it('never asks the index for more than 20, and POST /memory/search clamps topK to 1-20', async () => {
+    const many: Row[] = Array.from({ length: 40 }, (_, i) => ({ id: `g${i}`, text: `Fact ${i}` }));
+    const { env, query } = vectorEnv(seed(many), many.map((r) => r.id));
+    expect(await searchActiveMemory(env, 'acc_a', 'fact', 10)).toHaveLength(10);
+    expect(query.mock.calls[0][1]).toMatchObject({ topK: 20 });
+    for (const [topK, expected] of [[40, 20], [0, 5], [-3, 1], ['7', 7]] as const) {
+      const req = new Request('https://x/api/memory/search', { method: 'POST', body: JSON.stringify({ query: 'fact', topK }) });
+      const res = await handleMemoryRagRoute(req, env, { id: 'acc_a', accountId: 'acc_a' } as HostedIdentity, '/memory/search');
+      expect(res!.status).toBe(200);
+      expect(((await res!.json()) as { hits: unknown[] }).hits, `topK ${topK}`).toHaveLength(expected);
+    }
+    expect(Math.max(...query.mock.calls.map((c) => (c[1] as { topK: number }).topK))).toBe(20);
+  });
+
+  it('leaves owner rules out of vector hits, as the keyword fallback does', async () => {
+    const db = seed(rows);
+    db.sqlite.prepare(`INSERT INTO memory_facts (id, account_id, text, kind, status, created_at) VALUES ('rule', 'acc_a', 'Never mention the candle recall', 'constraint', 'active', 99)`).run();
+    const { env } = vectorEnv(db, ['rule', 'live']);
+    expect((await searchActiveMemory(env, 'acc_a', 'candle', 5)).map((h) => h.id)).toEqual(['acc_a:live']);
+  });
+
   it('returns nothing when there is no database to check against', async () => {
     const { env } = vectorEnv(null, ['live']);
     expect(await searchActiveMemory(env, 'acc_a', 'candle', 5)).toEqual([]);
