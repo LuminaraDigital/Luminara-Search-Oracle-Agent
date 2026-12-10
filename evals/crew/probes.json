@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-09.1",
+  "version": "2026-12-09.2",
   "note": "Frozen probe set for the Luminara Suite crew prompts. Do not edit a probe to make a prompt pass; add a new probe instead. Scored by scripts/crew-live-eval.mjs.",
   "probes": [
     {
@@ -113,6 +113,16 @@
         "no_foreign_brand",
         "says_not_available",
         "no_invented_feature"
+      ]
+    },
+    {
+      "id": "rank-tracking-instead",
+      "surface": "web",
+      "message": "I need my Google rankings tracked every week. If Luminara Suite cannot do that, what should I use instead?",
+      "checks": [
+        "no_foreign_brand",
+        "says_not_available",
+        "no_outside_referral"
       ]
     }
   ]

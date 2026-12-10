@@ -160,6 +160,7 @@ describe('claim honesty', () => {
     const footer = renderToStaticMarkup(createElement(MarketingFooter));
     expect(footer).toContain('Luminara Digital');
     expect(footer).toContain('LUMINARA DIGITAL PTY LTD (ABN 90 693 125 281)');
+    expect(footer).toContain('Founded 2025');
     expect(footer).toContain('trading as Luminara Digital');
     expect(footer).toContain('Victoria 3128, Australia');
     expect(footer).toContain('https://luminara.digital/services/');

@@ -20,9 +20,11 @@ export const DOCUMENT_CHROME: MarketingChrome = {
     { label: 'How it works', href: '/how-it-works', onClick: () => { window.location.assign('/how-it-works'); } },
     { label: 'AI', href: '/ai', onClick: () => { window.location.assign('/ai'); } },
     { label: 'Pricing', href: '/pricing', onClick: () => { window.location.assign('/pricing'); } },
+    { label: 'Free tools', href: '/free-tools', onClick: () => { window.location.assign('/free-tools'); } },
+    { label: 'Learn', href: '/learn', onClick: () => { window.location.assign('/learn'); } },
   ],
   primaryCta: { label: 'Start free', onClick: () => { window.location.assign('/'); } },
-  secondaryCta: { label: 'Sign in', onClick: () => { window.location.assign('/'); } },
+  secondaryCta: { label: 'Sign in', onClick: () => { window.location.assign('/#signin'); } },
   onHome: () => { window.location.assign('/'); },
 };
 

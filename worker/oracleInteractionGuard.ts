@@ -5,7 +5,13 @@
  */
 import { wrapUntrustedContent, UNTRUSTED_CONTENT_RULE } from '../utils/untrustedContent';
 import { withHealthClaimRule } from '../services/audit/healthClaimGuard';
-import { buildCrewSystemPrompt, findForeignBrands, type CrewPromptInput, type CrewSurface } from '../services/prompts/crew';
+import {
+  buildCrewSystemPrompt,
+  findForeignBrands,
+  messageWantsSocial,
+  type CrewPromptInput,
+  type CrewSurface,
+} from '../services/prompts/crew';
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
@@ -63,10 +69,15 @@ export function oracleSurfaceFrom(value: unknown): CrewSurface {
  * agent_skills replaces only the Oracle role.
  */
 export function buildOracleSystemPrompt(opts: Partial<Omit<CrewPromptInput, 'teammate'>> = {}): string {
+  const socialEnabled = opts.socialEnabled === true;
+  const social = socialEnabled && messageWantsSocial(opts.message ?? '');
   return withHealthClaimRule(
     buildCrewSystemPrompt({
       ...opts,
-      teammate: 'oracle',
+      teammate: social ? 'social' : 'oracle',
+      // A published Oracle role must not replace Luminara Social on a social turn.
+      roleOverride: social ? null : opts.roleOverride,
+      socialEnabled,
       surface: opts.surface ?? 'web',
       extraBlocks: [buildOracleRulesBlock(), ...(opts.extraBlocks ?? [])],
     }),

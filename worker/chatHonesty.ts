@@ -1340,6 +1340,15 @@ const ABOUT_SOMEONE_RE = new RegExp(
   'i',
 );
 
+// An offer to show checks, not a claim that one ran: "I can show you exactly what I've checked
+// and why", "see what I've checked for your business and why, just ask". The crew constitution
+// tells teammates to say the first. Only a pure offer is set aside: after it may come "and why",
+// "for your business" or an invitation ("just ask"), then the end of the sentence. Anything else
+// after it ("…what I checked, your site is missing schema") keeps the whole sentence a claim.
+// Never in a sentence with a figure: a number still needs evidence.
+const OFFER_TO_SHOW_CHECKS_RE =
+  /\b(?:show|see|share|walk\s+(?:you\s+)?through|explain|tell\s+you)\b[^.;:!?]{0,30}?\b(?:exactly\s+)?(?:what|everything|anything)\s+I(?:['’]ve|\s+have)?\s+(?:just\s+)?(?:checked|scanned|crawled|audited|analy[sz]ed|reviewed|inspected|examined|tested|measured|looked\s+(?:at|into))\b(?=(?:\s+(?:and\s+why|for\s+(?:your|this)\s+[\w'’-]+))*(?:\s*[.!?*_)]*\s*$|,?\s+(?:just\s+)?(?:ask|let\s+me\s+know|tell\s+me|say\s+the\s+word)\b[^.;:!?]*[.!?]*\s*$))/gi;
+
 /**
  * The site-number step of filterChatReply alone, for the web Oracle chat, which may link and talk
  * about money: a sentence that states a measurement nobody made becomes NOT_MEASURED_SENTENCE.
@@ -1371,9 +1380,10 @@ export function withoutUnmeasuredClaims(
       const lead = LIST_MARKER_RE.exec(piece)?.[0] ?? '';
       const body = piece.slice(lead.length).trimEnd();
       const trail = piece.slice(lead.length + body.length);
+      const claim = /\d/.test(body) ? body : body.replace(OFFER_TO_SHOW_CHECKS_RE, 'I can show you');
       const claimsSomething =
-        userAskedForMetric || ABOUT_SOMEONE_RE.test(body) || LOOKED_RES.some((re) => re.test(body));
-      if (segment.data || body === '' || !claimsSomething || !statesMeasurement(withoutUserNumbers(body, userNumbers), none, userAskedForMetric, true)) {
+        userAskedForMetric || ABOUT_SOMEONE_RE.test(claim) || LOOKED_RES.some((re) => re.test(claim));
+      if (segment.data || body === '' || !claimsSomething || !statesMeasurement(withoutUserNumbers(claim, userNumbers), none, userAskedForMetric, true)) {
         out.push(piece);
         previousWasUnmeasured = false;
         continue;

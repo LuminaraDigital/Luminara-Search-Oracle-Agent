@@ -83,7 +83,8 @@ function answerCache(): AnswerCache | null {
 }
 
 function cacheKey(host: string): string {
-  return `https://ai-sample-cache.invalid/v2/${encodeURIComponent(host)}`;
+  // v3 drops samples that counted a generic brand word as a name.
+  return `https://ai-sample-cache.invalid/v3/${encodeURIComponent(host)}`;
 }
 
 function missed(code: AiSampleReasonCode, reason: string, tier: Tier): AiAnswerSample {

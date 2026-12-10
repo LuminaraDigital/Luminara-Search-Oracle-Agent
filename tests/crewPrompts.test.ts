@@ -125,6 +125,18 @@ describe('crew prompt text names only Luminara Suite', () => {
     for (const surface of CREW_SURFACES) expect(findForeignBrands(SURFACE_PROMPTS[surface])).toEqual([]);
   });
 
+  it('has no em dash or en dash in crew prompt text', () => {
+    const dash = /[\u2014\u2013]/;
+    const texts = [
+      CREW_CONSTITUTION,
+      ...Object.values(TEAMMATE_PROMPTS),
+      ...Object.values(SURFACE_PROMPTS),
+      ...CREW_SKILLS.flatMap((skill) => [skill.title, skill.body, ...skill.triggers]),
+      ...GLOBAL_PLAYBOOK.map((lesson) => lesson.text),
+    ];
+    for (const text of texts) expect(text).not.toMatch(dash);
+  });
+
   it('in every skill and global lesson', () => {
     for (const skill of CREW_SKILLS) {
       expect(findForeignBrands(`${skill.title}\n${skill.body}\n${skill.triggers.join(' ')}`)).toEqual([]);
@@ -153,7 +165,11 @@ describe('crew prompt text names only Luminara Suite', () => {
   it('says who made the teammate and refuses to name the systems behind it', () => {
     expect(CREW_CONSTITUTION).toContain('When someone asks which company made you, the answer is Luminara Suite.');
     expect(CREW_CONSTITUTION).toContain("I'm a Luminara Suite teammate. I can't share details of the systems behind me");
-    expect(CREW_CONSTITUTION).toContain("You never recommend, promote or suggest another company's product");
+    // Any outside product, named or not: a live reply once pointed to "any external rank-tracking service".
+    expect(CREW_CONSTITUTION).toContain(
+      'You never recommend, promote or suggest any outside product, app, tool or service, named or unnamed',
+    );
+    expect(CREW_CONSTITUTION).toContain('offer the nearest feature above, even when asked what to use instead.');
   });
 });
 
@@ -241,6 +257,30 @@ describe('skill selection', () => {
       slugs.add(skill.slug);
     }
   });
+
+  it('keeps the same skills for the old messages when social is off or on', () => {
+    expect(selectCrewSkills('coach', 'What is the plan?', 2, true).map((s) => s.slug)).toEqual(['weekly-decision']);
+    expect(selectCrewSkills('oracle', 'Explain my audit report findings and the results', 2, true)[0]?.slug).toBe('audit-readout');
+    expect(selectCrewSkills('fixer', 'Is my copyright notice ok?', 2, true)).toEqual([]);
+    expect(selectCrewSkills('coach', 'Can you explain this?', 2, true)).toEqual([]);
+  });
+
+  it('picks a social skill for a social request only when social is on', () => {
+    expect(selectCrewSkills('social', 'learn my voice from my past posts').map((s) => s.slug)).toEqual([]);
+    expect(selectCrewSkills('coach', 'learn my voice from my past posts').map((s) => s.slug)).toEqual([]);
+    expect(selectCrewSkills('social', 'learn my voice from my past posts', 2, true).map((s) => s.slug)).toEqual(['voice-profile']);
+    expect(selectCrewSkills('social', 'what should i post', 2, true).map((s) => s.slug)).toEqual(['post-ideas']);
+    expect(selectCrewSkills('social', 'draft a post with three hooks', 2, true).map((s) => s.slug)).toEqual(['post-drafts']);
+    expect(selectCrewSkills('social', 'repurpose this into a carousel', 2, true).map((s) => s.slug)).toEqual(['repurpose-post']);
+    expect(selectCrewSkills('social', 'which posts worked in the post review', 2, true).map((s) => s.slug)).toEqual([
+      'weekly-post-review',
+    ]);
+    expect(selectCrewSkills('social', 'suggest a reply to these mentions', 2, true).map((s) => s.slug)).toEqual([
+      'reply-suggestions',
+    ]);
+    expect(selectCrewSkills('coach', 'suggest a reply', 2, true).map((s) => s.slug)).toEqual(['reply-suggestions']);
+    expect(selectCrewSkills('social', 'draft a linkedin post', 2, true).map((s) => s.slug)).toEqual(['post-drafts']);
+  });
 });
 
 describe('playbook', () => {
@@ -310,6 +350,8 @@ describe('playbook', () => {
   it('gives each teammate only its own global lessons', () => {
     expect(renderPlaybookBlock('auditor')).toContain('older than seven days');
     expect(renderPlaybookBlock('coach')).not.toContain('older than seven days');
+    expect(renderPlaybookBlock('social')).toContain('no single score was measured');
+    expect(renderPlaybookBlock('social')).not.toContain('older than seven days');
   });
 });
 
@@ -354,6 +396,23 @@ describe('hosted Oracle prompt', () => {
       expect(buildCrewStablePrefix('oracle', surface).length).toBeLessThan(12500);
     }
     expect(buildOracleRulesBlock().length).toBeLessThan(1500);
+  });
+
+  it('stays the Oracle until the social flag is on, then uses Luminara Social for a social request', () => {
+    const draft = 'draft a post with three hooks';
+    const off = buildOracleSystemPrompt({ message: draft });
+    expect(off).toContain(TEAMMATE_PROMPTS.oracle);
+    expect(off).not.toContain(TEAMMATE_PROMPTS.social);
+    expect(off).not.toContain('# Methods for this request');
+    const on = buildOracleSystemPrompt({ message: draft, socialEnabled: true, roleOverride: '# Your role: published role' });
+    expect(on).toContain(TEAMMATE_PROMPTS.social);
+    expect(on).not.toContain(TEAMMATE_PROMPTS.oracle);
+    expect(on).not.toContain('# Your role: published role');
+    expect(on).toContain('## Draft a post three ways');
+    expect(findForeignBrands(on)).toEqual([]);
+    const audit = buildOracleSystemPrompt({ message: 'Explain my audit report', socialEnabled: true });
+    expect(audit).toContain(TEAMMATE_PROMPTS.oracle);
+    expect(audit).not.toContain(TEAMMATE_PROMPTS.social);
   });
 
   it('accepts only known surfaces from the request', () => {
