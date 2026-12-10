@@ -3,7 +3,7 @@ import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
 import { OracleSession } from '../worker/oracleSession';
 import { AGENT_ACTION_EXECUTING_MS } from '../worker/oracleAgent/actionStore';
-import { decideAction, parkAction } from '../worker/oracleAgent/approvals';
+import { AGENT_SESSION_ACTIONS, decideAction, parkAction } from '../worker/oracleAgent/approvals';
 import { buildAgentToolContext } from '../worker/oracleAgent/context';
 import { admitAgentTurn, refundAgentTurn } from '../worker/oracleAgent/admission';
 import { agentToolByName } from '../worker/oracleAgent/toolTable';
@@ -297,8 +297,15 @@ describe('who may start an agent turn', () => {
     const on = { ORACLE_AGENT_ENABLED: 'true' } as Env;
     const off = { ORACLE_AGENT_ENABLED: 'false' } as Env;
     expect(isAgentChatExemptRoute(on, '/oracle/chat')).toBe(true);
-    expect(isAgentChatExemptRoute(on, '/oracle/session/default/approval')).toBe(true);
-    expect(isAgentChatExemptRoute(on, '/oracle/session/default/state/patch')).toBe(false);
+    // The allowlist itself is pinned, so adding a session action here fails this test.
+    expect([...AGENT_SESSION_ACTIONS].sort()).toEqual(['approval', 'events', 'history']);
+    for (const action of ['approval', 'history', 'events']) {
+      expect(isAgentChatExemptRoute(on, `/oracle/session/default/${action}`)).toBe(true);
+    }
+    for (const action of ['state', 'state/patch', 'checkpoint', 'action/park', 'action/continue', 'approval/extra']) {
+      expect(isAgentChatExemptRoute(on, `/oracle/session/default/${action}`)).toBe(false);
+    }
+    expect(isAgentChatExemptRoute(on, '/oracle/chat/extra')).toBe(false);
     expect(isAgentChatExemptRoute(on, '/oracle/session/default/callback')).toBe(false);
     expect(isAgentChatExemptRoute(off, '/oracle/chat')).toBe(false);
   });
