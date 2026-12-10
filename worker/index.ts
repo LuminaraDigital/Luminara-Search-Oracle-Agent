@@ -208,6 +208,7 @@ import { accountForProjectPath, accountForReportId, createTargetAccount, listVis
 import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
 import { handleProjectHistoryRoute } from './projectHistoryRoute';
+import { handleProofReportRoute } from './proofReportRoute';
 import { handleProjectMonitorRoute, runProjectMonitorTick } from './projectMonitor';
 import { runOutcomeFollowUpTick } from './outcomeFollowups';
 import { getProjectContext, updateProjectContext, seedContextFromDna } from './projectContextService';
@@ -2211,6 +2212,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const accountId = scoped.accountId;
     const historyResponse = await handleProjectHistoryRoute(request, env, path, accountId);
     if (historyResponse) return withCors(historyResponse);
+    const proofResponse = await handleProofReportRoute(request, env, path, accountId);
+    if (proofResponse) return withCors(proofResponse);
     const monitorResponse = await handleProjectMonitorRoute(request, env, path, accountId);
     if (monitorResponse) return withCors(monitorResponse);
 

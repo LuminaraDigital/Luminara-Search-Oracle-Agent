@@ -77,3 +77,6 @@ PROOF_XDC_ENABLED=false
 LAUNCHPAD_MAINNET_ENABLED=false
 # Testnet-only: skip on-chain deployment check at registration while no factory is deployed
 # LAUNCHPAD_SKIP_CHAIN_VERIFY=true
+# MK-P client proof report and Search Console read. Both default to off (see wrangler.jsonc).
+MK_PROOF_REPORT_ENABLED=false
+GSC_READ_ENABLED=false
