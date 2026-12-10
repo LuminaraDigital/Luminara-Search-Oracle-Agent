@@ -7,8 +7,12 @@ import { flagEnabled } from './preprodFlags';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function orbitShellHealth(env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_SHELL_SINCE'>): { enabled: boolean; since: string | null } {
+export function orbitShellHealth(
+  env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_SHELL_SINCE' | 'ORBIT_STAGE'>,
+): { enabled: boolean; since: string | null; stage: boolean } {
   const enabled = flagEnabled(env.ORBIT_SHELL);
   const since = String(env.ORBIT_SHELL_SINCE ?? '').trim();
-  return { enabled, since: enabled && DAY_RE.test(since) && !Number.isNaN(Date.parse(`${since}T00:00:00Z`)) ? since : null };
+  const dated = enabled && DAY_RE.test(since) && !Number.isNaN(Date.parse(`${since}T00:00:00Z`));
+  // The stage (TM1.5) is a layer on Orbit: with the shell off it is off too.
+  return { enabled, since: dated ? since : null, stage: enabled && flagEnabled(env.ORBIT_STAGE) };
 }

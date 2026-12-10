@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getServerHealthSync, loadServerHealth } from '../apiClient';
-import { choiceFromSearch, orbitEligible, orbitPending, readOrbitChoice, writeOrbitChoice, type OrbitChoice } from './orbitFlag';
+import { choiceFromSearch, orbitEligible, orbitPending, orbitStageOn, readOrbitChoice, writeOrbitChoice, type OrbitChoice } from './orbitFlag';
 
 const HEALTH_WAIT_MS = 4000;
 const AGE_TRIES = 5;
@@ -89,6 +89,8 @@ export function useOrbitShell(auth: { loading: boolean; authenticated: boolean; 
     eligible,
     pending,
     active: eligible && !classicForNow,
+    /** TM1.5 stage layer (Worker flag ORBIT_STAGE); only ever true while Orbit is active. */
+    stage: eligible && !classicForNow && orbitStageOn(health),
     openClassic: () => setClassicForNow(true),
     backToOrbit: () => setClassicForNow(false),
     leave: () => {

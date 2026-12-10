@@ -45,8 +45,8 @@ export interface ServerHealth {
   /** Stripe card Checkout is live when health.stripeCheckout is true (env.STRIPE_CHECKOUT_LIVE === 'true' and the key mode matches). Absent or false hides the Card rail. */
   stripeCheckout?: boolean;
   lumens?: boolean;
-  /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. */
-  orbit?: { enabled: boolean; since: string | null };
+  /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. `stage` is TM1.5, absent on older Workers: off. */
+  orbit?: { enabled: boolean; since: string | null; stage?: boolean };
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };

@@ -20,11 +20,11 @@ const ev = (role: AgentRole, message: string, extra: Partial<AgentActivityEvent>
 
 describe('orbitShellHealth (worker)', () => {
   it('is off unless the flag is on, and gives a day only when it is a real date', () => {
-    expect(orbitShellHealth({})).toEqual({ enabled: false, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: false, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: true, since: '2026-12-10' });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '' })).toEqual({ enabled: true, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '10/12/2026' })).toEqual({ enabled: true, since: null });
+    expect(orbitShellHealth({})).toEqual({ enabled: false, since: null, stage: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: false, since: null, stage: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: true, since: '2026-12-10', stage: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '' })).toEqual({ enabled: true, since: null, stage: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '10/12/2026' })).toEqual({ enabled: true, since: null, stage: false });
   });
 });
 
@@ -197,10 +197,10 @@ describe('Orbit in production (owner turned it on 2026-12-10)', () => {
     env: { production: { vars: Record<string, string> }; staging: { vars: Record<string, string> } };
   };
   it('production health reports Orbit on from 2026-12-10, so older accounts keep the classic app', () => {
-    expect(orbitShellHealth(wrangler.env.production.vars)).toEqual({ enabled: true, since: '2026-12-10' });
+    expect(orbitShellHealth(wrangler.env.production.vars)).toEqual({ enabled: true, since: '2026-12-10', stage: false });
   });
   it('keeps the local default off and staging on, and Orbit off the gated list', () => {
-    expect(orbitShellHealth(wrangler.vars)).toEqual({ enabled: false, since: null });
+    expect(orbitShellHealth(wrangler.vars)).toEqual({ enabled: false, since: null, stage: false });
     expect(orbitShellHealth(wrangler.env.staging.vars).enabled).toBe(true);
     expect(PREPROD_GATED_FLAGS as readonly string[]).not.toContain('ORBIT_SHELL');
   });

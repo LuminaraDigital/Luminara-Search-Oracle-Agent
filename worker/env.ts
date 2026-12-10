@@ -306,6 +306,12 @@ export interface Env extends DataPlaneEnv {
   ORBIT_SHELL?: string;
   /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
   ORBIT_SHELL_SINCE?: string;
+  /**
+   * "true" adds the rest of the Orbit design (TM1.5: mission-control stage, command bar, week tiles,
+   * character motion, receipt seal, decision cards) on top of the shell. Only matters while the shell
+   * is on. Off, absent or any other value: Orbit looks exactly as TM1. Staging is "true".
+   */
+  ORBIT_STAGE?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

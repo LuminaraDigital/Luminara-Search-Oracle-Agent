@@ -11,7 +11,7 @@ export const ORBIT_CHOICE_KEY = 'lx_orbit';
 
 export interface OrbitInputs {
   /** `/api/health` `orbit`, absent on older Workers. */
-  health: { enabled: boolean; since: string | null } | undefined;
+  health: { enabled: boolean; since: string | null; stage?: boolean } | undefined;
   inTelegram: boolean;
   signedIn: boolean;
   /** Firebase `user.metadata.creationTime` in ms, or null when unknown. */
@@ -44,6 +44,11 @@ export function orbitPending(i: {
   if (i.authLoading || !i.signedIn || i.inTelegram || i.choice === 'off') return false;
   if (i.choice === 'on') return !i.healthReady;
   return Boolean(i.health?.enabled) && !i.ageReady;
+}
+
+/** The TM1.5 stage layer: only when Orbit itself is on and the Worker says stage. Absent means off. */
+export function orbitStageOn(health: OrbitInputs['health']): boolean {
+  return Boolean(health?.enabled && health.stage);
 }
 
 /** ?orbit=1 or ?orbit=0 in a URL's query, or null. */
