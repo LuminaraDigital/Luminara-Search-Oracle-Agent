@@ -25,6 +25,7 @@ interface DesktopNeedsYouApi {
   setNeedsYou?: (state: NeedsYouState) => Promise<unknown>;
   clearNeedsYou?: () => Promise<unknown>;
   onOpenApproval?: (callback: (id: string) => void) => () => void;
+  onFocusAsk?: (callback: () => void) => () => void;
 }
 
 const MAX_ITEMS = 20;
@@ -103,5 +104,25 @@ export function useDesktopNeedsYou(
     const api = desktopApi();
     if (!api?.onOpenApproval) return undefined;
     return api.onOpenApproval((id) => openRef.current(id));
+  }, []);
+}
+
+const ASK_INPUT_SELECTOR = '.ob-app input[type="text"], .ob-app input[type="url"], .ob-app textarea';
+
+/** Focus the first text field of the Orbit page; does nothing when there is none. */
+export function focusAskInput(): void {
+  if (typeof document === 'undefined') return;
+  document.querySelector<HTMLElement>(ASK_INPUT_SELECTOR)?.focus();
+}
+
+/** The desktop's global shortcut has shown the window: run `onAsk` (no-op in a browser). */
+export function useDesktopFocusAsk(onAsk: () => void): void {
+  const askRef = useRef(onAsk);
+  askRef.current = onAsk;
+
+  useEffect(() => {
+    const api = desktopApi();
+    if (!api?.onFocusAsk) return undefined;
+    return api.onFocusAsk(() => askRef.current());
   }, []);
 }

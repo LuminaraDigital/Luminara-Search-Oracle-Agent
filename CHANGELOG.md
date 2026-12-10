@@ -7,13 +7,14 @@ the owner's release.
 
 ### Orbit on the desktop: tray, notifications, shortcut (Track TM4)
 
+- Every desktop user gets this with the next desktop build; no server switch controls it.
 - The Windows and macOS app shows a tray icon with the number of approvals waiting, "Open
-  Luminara", "Ask Luminara", a "Launch at login" checkbox (off by default) and Quit. A new approval
+  Luminara", a "Launch at login" checkbox (off by default) and Quit. A new approval
   raises one native notification naming only the teammate and the action (at most three at a time,
   then one summary line); clicking it opens the approval. Approvals that existed on load are never
   announced, and sign-out or a reload empties the tray and badge. `Ctrl+Shift+Space`
-  (`Cmd+Shift+Space` on macOS) brings the window forward, and on macOS the tray or shortcut reopens a
-  closed window. The web app reports waiting approvals through a validated
+  (`Cmd+Shift+Space` on macOS) brings the window forward and focuses Orbit's first text field; it is
+  skipped silently if another app owns it. On macOS the tray or shortcut reopens a closed window. The web app reports waiting approvals through a validated
   `window.luminaraDesktop.setNeedsYou` bridge that does nothing in a browser. The shell's security
   checks are unchanged. Guide: `docs/desktop.md`.
 

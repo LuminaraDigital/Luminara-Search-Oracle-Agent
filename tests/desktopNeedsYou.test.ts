@@ -34,11 +34,20 @@ vi.mock('react', () => ({
   },
 }));
 
-import { clearNeedsYou, needsYouState, sendNeedsYou, teammateFor, useDesktopNeedsYou } from '../services/orbit/desktopBridge';
+import {
+  clearNeedsYou,
+  focusAskInput,
+  needsYouState,
+  sendNeedsYou,
+  teammateFor,
+  useDesktopFocusAsk,
+  useDesktopNeedsYou,
+} from '../services/orbit/desktopBridge';
 import type { ActionRequestRow } from '../components/orbit/useActionRequests';
 
 // Called by the runner above, not by React: an alias keeps the hooks lint rule out of the harness.
 const runHook = useDesktopNeedsYou;
+const runFocusHook = useDesktopFocusAsk;
 
 const require = createRequire(import.meta.url);
 const needs = require('../electron/needsYou.cjs');
@@ -103,7 +112,7 @@ describe('validateNeedsYou', () => {
     expect(out.items[0].id).toHaveLength(needs.MAX_ID_LENGTH);
     expect(out.items[0].actionType).toHaveLength(needs.MAX_LABEL_LENGTH);
     expect(out.items[0].teammate).toBe('b Fixer /b');
-    expect(out.items[0].teammate).not.toMatch(/[<>\u0000]/);
+    for (const ch of ['<', '>', '\u0000']) expect(out.items[0].teammate.includes(ch)).toBe(false);
   });
 
   it('cuts on code points, never in the middle of a character', () => {
@@ -321,10 +330,11 @@ describe('tray template and labels', () => {
     expect(needs.trayTooltip(0)).toContain('Nothing needs you');
     expect(needs.trayTooltip(1)).toContain('1 approval needs you');
     expect(needs.trayTooltip(3)).toContain('3 approvals need you');
-    const handlers = { show: vi.fn(), ask: vi.fn(), setLaunchAtLogin: vi.fn(), quit: vi.fn() };
+    const handlers = { show: vi.fn(), setLaunchAtLogin: vi.fn(), quit: vi.fn() };
     const tpl = needs.buildTrayTemplate({ count: 2, launchAtLogin: false, extra: [{ label: 'Help' }], handlers });
     const labels = tpl.map((t: { label?: string }) => t.label);
-    expect(labels).toEqual(expect.arrayContaining(['2 approvals need you', 'Open Luminara', 'Ask Luminara', 'Launch at login', 'Quit']));
+    expect(labels).toEqual(expect.arrayContaining(['2 approvals need you', 'Open Luminara', 'Launch at login', 'Quit']));
+    expect(labels).not.toContain('Ask Luminara');
     const login = tpl.find((t: { label?: string }) => t.label === 'Launch at login');
     expect(login.type).toBe('checkbox');
     expect(login.checked).toBe(false);
@@ -546,5 +556,54 @@ describe('useDesktopNeedsYou', () => {
     expect(second).toHaveBeenCalledWith('a');
     unmount();
     expect(openHandler).toBeNull();
+  });
+});
+
+describe('useDesktopFocusAsk and focusAskInput', () => {
+  beforeEach(() => {
+    harness.slots = [];
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const render = (cb: () => void) => {
+    harness.idx = 0;
+    harness.queue = [];
+    runFocusHook(cb);
+    for (const run of harness.queue) run();
+  };
+
+  it('registers once, calls the latest callback, and removes the listener on unmount', () => {
+    let handler: (() => void) | null = null;
+    const onFocusAsk = vi.fn((cb: () => void) => { handler = cb; return () => { handler = null; }; });
+    vi.stubGlobal('window', { luminaraDesktop: { onFocusAsk } });
+    const first = vi.fn();
+    const second = vi.fn();
+    render(first);
+    render(second);
+    expect(onFocusAsk).toHaveBeenCalledTimes(1);
+    handler?.();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    for (const slot of harness.slots) if (typeof slot?.cleanup === 'function') slot.cleanup();
+    expect(handler).toBeNull();
+  });
+
+  it('does nothing without the desktop bridge', () => {
+    vi.stubGlobal('window', {});
+    expect(() => render(() => undefined)).not.toThrow();
+  });
+
+  it('focuses the first Orbit text field and does nothing when there is none', () => {
+    const focus = vi.fn();
+    const querySelector = vi.fn((selector: string) => (selector.includes('.ob-app') ? { focus } : null));
+    vi.stubGlobal('document', { querySelector });
+    focusAskInput();
+    expect(querySelector.mock.calls[0][0]).toBe('.ob-app input[type="text"], .ob-app input[type="url"], .ob-app textarea');
+    expect(focus).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('document', { querySelector: () => null });
+    expect(() => focusAskInput()).not.toThrow();
+    vi.stubGlobal('document', undefined);
+    expect(() => focusAskInput()).not.toThrow();
   });
 });

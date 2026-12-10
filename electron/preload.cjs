@@ -37,6 +37,12 @@ contextBridge.exposeInMainWorld('luminaraDesktop', {
     ipcRenderer.on('desktop:open-approval', listener);
     return () => ipcRenderer.removeListener('desktop:open-approval', listener);
   },
+  onFocusAsk: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('desktop:focus-ask', listener);
+    return () => ipcRenderer.removeListener('desktop:focus-ask', listener);
+  },
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload);

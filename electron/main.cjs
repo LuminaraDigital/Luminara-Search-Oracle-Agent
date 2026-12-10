@@ -21,14 +21,11 @@ const { desktopLinks: DESKTOP_EXTERNAL_LINKS } = require('./externalLinks.json')
 const { setupAutoUpdater } = require('./updater.cjs');
 const { setupCrashReporting, installProcessErrorHandlers } = require('./crashReporting.cjs');
 const { readDesktopPrefs, writeDesktopPrefs } = require('./desktopPrefs.cjs');
-const { registerAskShortcut, unregisterAllShortcuts, applyLaunchAtLogin, toggleLaunchAtLogin } = require('./desktopIntegration.cjs');
 const {
   validateNeedsYou,
   isMainWindowAppSender,
-  createNeedsYouController,
-  trayTooltip,
-  buildTrayTemplate,
 } = require('./needsYou.cjs');
+const { createDesktopTray } = require('./tray.cjs');
 const { createDesktopCoordinator } = require('./coordinator/desktopCoordinator.cjs');
 
 function resolveAppOrigin() {
@@ -195,8 +192,6 @@ if (IS_WINDOWS) {
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {Tray | null} */
-let tray = null;
 let quitting = false;
 
 function iconPath(name) {
@@ -232,11 +227,9 @@ function createWindow() {
 
   // A real page load starts from nothing (empty tray and badge, approvals that already exist are not
   // announced again); a route or hash change inside the page does not.
-  mainWindow.webContents.on('did-start-navigation', (event, _url, inPlaceArg, mainFrameArg) => {
-    needsYouController.navigated({
-      isMainFrame: event.isMainFrame ?? mainFrameArg,
-      isInPlace: event.isSameDocument ?? inPlaceArg,
-    });
+  // Electron 44 passes one event carrying isMainFrame and isSameDocument.
+  mainWindow.webContents.on('did-start-navigation', (event) => {
+    desktopTray.controller.navigated({ isMainFrame: event.isMainFrame, isInPlace: event.isSameDocument });
   });
 
   mainWindow.once('ready-to-show', () => {
@@ -244,7 +237,7 @@ function createWindow() {
   });
 
   mainWindow.on('close', (event) => {
-    if (IS_WINDOWS && !quitting && tray) {
+    if (IS_WINDOWS && !quitting && desktopTray.hasTray()) {
       event.preventDefault();
       mainWindow?.hide();
     }
@@ -343,68 +336,25 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-/** Waiting approvals count as last shown; read once at startup, kept in memory. */
-let displayedCount = 0;
-let launchAtLogin = false;
-
-function trayImage() {
-  const image = nativeImage.createFromPath(iconPath('icon.png'));
-  return image.isEmpty() ? nativeImage.createEmpty() : image.resize({ width: 16, height: 16 });
-}
-
-function updateTray() {
-  if (!tray) return;
-  tray.setToolTip(trayTooltip(displayedCount));
-  tray.setContextMenu(
-    Menu.buildFromTemplate(
-      buildTrayTemplate({
-        count: displayedCount,
-        launchAtLogin,
-        extra: EXTERNAL_MENU_ITEMS.tray,
-        handlers: {
-          show: showMainWindow,
-          ask: showMainWindow,
-          setLaunchAtLogin: (enabled) => {
-            launchAtLogin = toggleLaunchAtLogin({
-              enabled,
-              current: launchAtLogin,
-              save: (value) => writeDesktopPrefs(app.getPath('userData'), { launchAtLogin: value }),
-              apply: (value) => applyLaunchAtLogin({ app, enabled: value, packaged: app.isPackaged }),
-            });
-            updateTray();
-          },
-          quit: () => {
-            quitting = true;
-            app.quit();
-          },
-        },
-      }),
-    ),
-  );
-}
-
-function createTray() {
-  tray = new Tray(trayImage());
-  updateTray();
-  tray.on('double-click', showMainWindow);
-}
-
-function displayNeedsYou({ count }) {
-  displayedCount = count;
-  updateTray();
-  // macOS dock badge; the Windows tray shows the count in its tooltip and menu.
-  if (process.platform === 'darwin') app.setBadgeCount(count);
-}
-
-const needsYouController = createNeedsYouController({
+const desktopTray = createDesktopTray({
+  app,
+  Tray,
+  Menu,
+  nativeImage,
   Notification,
-  isNotificationSupported: () => Notification.isSupported(),
-  onDisplay: displayNeedsYou,
-  showWindow: showMainWindow,
-  sendToPage: (approvalId) => {
-    const contents = mainWindow?.webContents;
-    if (contents && !contents.isDestroyed()) contents.send('desktop:open-approval', approvalId);
+  globalShortcut,
+  platform: process.platform,
+  iconPath,
+  externalItems: EXTERNAL_MENU_ITEMS.tray,
+  showMainWindow,
+  getMainContents: () => mainWindow?.webContents ?? null,
+  isAppUrl: shellPolicy.isAllowedNavigation,
+  onQuit: () => {
+    quitting = true;
+    app.quit();
   },
+  readPrefs: () => readDesktopPrefs(app.getPath('userData')),
+  writePrefs: (patch) => writeDesktopPrefs(app.getPath('userData'), patch),
 });
 
 let mainUpdaterApi = null;
@@ -450,7 +400,7 @@ function registerIpc(coordinator) {
     }
     const state = validateNeedsYou(payload);
     if (!state) throw new Error('Invalid needs-you state');
-    needsYouController.apply(state);
+    desktopTray.controller.apply(state);
   });
 
   // Signed out, reloading or unmounted: the page has nothing to report.
@@ -458,7 +408,7 @@ function registerIpc(coordinator) {
     if (!isMainWindowAppSender(event, mainWindow?.webContents ?? null, shellPolicy)) {
       throw new Error('Refused desktop:clear-needs-you from outside the main window');
     }
-    needsYouController.clear();
+    desktopTray.controller.clear();
   });
 
   handleTrusted('desktop:retry-connection', () => {
@@ -514,11 +464,7 @@ if (!gotLock) {
     registerIpc(coordinator);
     buildMenu();
     createWindow();
-    launchAtLogin = readDesktopPrefs(app.getPath('userData')).launchAtLogin;
-    if (IS_WINDOWS || process.platform === 'darwin') createTray();
-    // Only an enabled setting is re-applied here; the OS entry is otherwise written when the user toggles it.
-    if (launchAtLogin) applyLaunchAtLogin({ app, enabled: true, packaged: app.isPackaged });
-    registerAskShortcut({ globalShortcut, onTrigger: showMainWindow });
+    desktopTray.start();
   });
 
   app.on('before-quit', () => {
@@ -526,8 +472,7 @@ if (!gotLock) {
   });
 
   app.on('will-quit', () => {
-    unregisterAllShortcuts({ globalShortcut });
-    tray?.destroy();
+    desktopTray.shutdown();
   });
 
   app.on('window-all-closed', () => {

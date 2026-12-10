@@ -10,7 +10,7 @@ import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { WorkPanel } from './WorkPanel';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
 import { actionQuestion, useActionRequests } from './useActionRequests';
-import { useDesktopNeedsYou } from '../../services/orbit/desktopBridge';
+import { focusAskInput, useDesktopFocusAsk, useDesktopNeedsYou } from '../../services/orbit/desktopBridge';
 
 /**
  * The Orbit app shell (Track TM1, web only, behind ORBIT_SHELL): Home, Teammates and Inbox,
@@ -45,6 +45,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
   const [reviewing, setReviewing] = useState<string | null>(null);
   const inbox = useActionRequests(true);
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
+  useDesktopFocusAsk(focusAskInput);
 
   const startAudit = useCallback((url: string) => {
     setReportShown(false);

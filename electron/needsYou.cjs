@@ -200,14 +200,13 @@ function createNeedsYouController(deps) {
 
 /**
  * Tray menu template. `extra` is the existing external-link items.
- * Handlers: show, ask, setLaunchAtLogin, quit.
+ * Handlers: show, setLaunchAtLogin, quit.
  */
 function buildTrayTemplate({ count, launchAtLogin, extra = [], handlers }) {
   return [
     { label: needsYouLabel(count), enabled: false },
     { type: 'separator' },
     { label: 'Open Luminara', click: handlers.show },
-    { label: 'Ask Luminara', click: handlers.ask },
     { type: 'separator' },
     ...extra,
     ...(extra.length ? [{ type: 'separator' }] : []),
