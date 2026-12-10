@@ -10,7 +10,7 @@ import { appendMemoryHistory, memoryContentKey } from './memoryRag';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
-import { toTrustTier, type TrustStamp, type TrustTier } from './memoryTrust';
+import { toTrustTier, trustWritesEnabled, type TrustStamp, type TrustTier } from './memoryTrust';
 
 const CONSTRAINT_READ_LIMIT = 25;
 const OWNER_RULES_MAX_CHARS = 4000;
@@ -45,7 +45,11 @@ export async function resolveProjectScope(
   return { projectId: match.id, domain: normalizeMemoryDomain(match.domain) };
 }
 
-/** Stores one constraint fact. The same text in the same scope is kept once. */
+/**
+ * Stores one constraint fact. The same text in the same scope is kept once. With
+ * MEMORY_TRUST_WRITES on, an existing row with that text that is not already the owner's rule
+ * becomes the owner's rule, so text saved earlier by anyone else cannot block it.
+ */
 export async function rememberConstraint(
   env: Env,
   input: MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp },
@@ -55,11 +59,30 @@ export async function rememberConstraint(
   const contentSha256 = await memoryContentKey({ projectId, domain }, text);
   try {
     const existing = await env.DB.prepare(
-      `SELECT id FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
+      `SELECT id, kind, trust_tier FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
     )
       .bind(accountId, contentSha256)
-      .first<{ id: string }>();
-    if (existing) return { ok: true, factId: existing.id, deduplicated: true };
+      .first<{ id: string; kind: string | null; trust_tier: string | null }>();
+    if (existing) {
+      const alreadyOwnerRule = existing.kind === 'constraint' && toTrustTier(existing.trust_tier) === trust.tier;
+      if (trustWritesEnabled(env) && !alreadyOwnerRule) {
+        await env.DB.prepare(
+          `UPDATE memory_facts
+           SET kind = 'constraint', importance = 0.95, confidence = 0.95, trust_tier = ?, origin = ?, updated_at = ?
+           WHERE id = ? AND account_id = ?`,
+        )
+          .bind(trust.tier, trust.origin, Date.now(), existing.id, accountId)
+          .run();
+        await appendMemoryHistory(env, {
+          accountId,
+          memoryFactId: existing.id,
+          event: 'UPDATE',
+          text,
+          metadata: { reason: 'owner_rule_from_existing_text', kind: 'constraint' },
+        });
+      }
+      return { ok: true, factId: existing.id, deduplicated: true };
+    }
 
     const now = Date.now();
     const factId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;

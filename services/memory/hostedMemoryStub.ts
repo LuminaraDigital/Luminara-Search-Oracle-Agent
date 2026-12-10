@@ -11,8 +11,8 @@ export type MemoryFactStub = {
   text: string;
   createdAt: number;
   source: 'local' | 'hosted';
-  /** Hosted facts only: a replaced fact stays listed and is marked. */
-  status?: 'active' | 'superseded';
+  /** Hosted facts only: replaced and expired facts stay listed and are marked. */
+  status?: 'active' | 'superseded' | 'expired';
   trustTier?: TrustTier;
   origin?: string;
 };
@@ -55,21 +55,16 @@ export function appendLocalMemoryFact(accountId: string, text: string): MemoryFa
 }
 
 /** Fetch hosted D1 memory facts. Falls back to empty when API unavailable. */
-export async function fetchHostedMemoryFacts(
-  accountId: string,
-  before?: string | null,
-): Promise<{
+export async function fetchHostedMemoryFacts(accountId: string): Promise<{
   facts: MemoryFactStub[];
   code: 'OK' | 'MEMORY_HOSTED_PENDING' | 'AUTH_REQUIRED' | 'ERROR';
-  nextBefore?: string | null;
 }> {
   const base = apiBase();
   if (!base) {
     return { facts: listLocalMemoryFacts(accountId), code: 'MEMORY_HOSTED_PENDING' };
   }
   try {
-    const query = before ? `?before=${encodeURIComponent(before)}` : '';
-    const r = await workerFetchWithAuthRetry(`${base}/api/memory/facts${query}`);
+    const r = await workerFetchWithAuthRetry(`${base}/api/memory/facts`);
     if (r.status === 401) {
       return { facts: listLocalMemoryFacts(accountId), code: 'AUTH_REQUIRED' };
     }
@@ -88,7 +83,6 @@ export async function fetchHostedMemoryFacts(
         trustTier?: string;
         origin?: string;
       }>;
-      nextBefore?: string | null;
     };
     const facts: MemoryFactStub[] = (data.facts || []).map((f) => ({
       id: f.id,
@@ -96,11 +90,11 @@ export async function fetchHostedMemoryFacts(
       text: f.text,
       createdAt: f.createdAt,
       source: 'hosted' as const,
-      status: f.status === 'superseded' ? ('superseded' as const) : ('active' as const),
+      status: f.status === 'superseded' || f.status === 'expired' ? f.status : ('active' as const),
       trustTier: toTrustTier(f.trustTier),
       origin: f.origin,
     }));
-    return { facts, code: 'OK', nextBefore: data.nextBefore ?? null };
+    return { facts, code: 'OK' };
   } catch {
     return { facts: listLocalMemoryFacts(accountId), code: 'ERROR' };
   }

@@ -6,7 +6,8 @@ import type { HostedIdentity } from './userTypes';
 import { billingId, json } from './workerUtils';
 import { putCounterBestEffort } from './securityHardening';
 import { randomId } from '../services/projects/projectUtils';
-import { OWNER_STAMPS, toTrustTier } from './memoryTrust';
+import { OWNER_STAMPS, toTrustTier, trustWritesEnabled } from './memoryTrust';
+import { rememberScopedFact } from './unifiedMemoryRouter';
 
 const DAILY_INSERT_CAP = 100;
 
@@ -19,15 +20,17 @@ function parseListCursor(raw: string | null): { createdAt: number; id: string } 
 }
 
 /**
- * The owner's memory list, newest first. Deleted facts are left out; replaced facts are kept and
- * marked, so the owner can see what changed. `?before=<nextBefore>` returns the next page.
+ * The owner's memory list, newest first. Deleted facts are left out; replaced and expired facts are
+ * kept and marked, so the owner can see what changed. `?before=<nextBefore>` returns the next page.
  */
 export async function listMemoryFacts(env: Env, user: HostedIdentity, request?: Request): Promise<Response> {
   if (!env.DB) return json({ ok: false, error: 'Database unavailable' }, 503);
   const accountId = billingId(user);
-  const cursor = parseListCursor(request ? new URL(request.url).searchParams.get('before') : null);
+  const rawCursor = request ? new URL(request.url).searchParams.get('before') : null;
+  const cursor = parseListCursor(rawCursor);
+  if (rawCursor && !cursor) return json({ ok: false, error: 'Invalid page cursor', code: 'BAD_CURSOR' }, 400);
   const res = await env.DB.prepare(
-    `SELECT id, account_id, text, source, kind, status, created_at, trust_tier, origin FROM memory_facts
+    `SELECT id, account_id, text, source, kind, status, created_at, expires_at, trust_tier, origin FROM memory_facts
      WHERE account_id = ? AND (status IS NULL OR status <> 'deleted')
        AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
      ORDER BY created_at DESC, id DESC LIMIT ?`,
@@ -41,12 +44,14 @@ export async function listMemoryFacts(env: Env, user: HostedIdentity, request?: 
       kind: string | null;
       status: string | null;
       created_at: number;
+      expires_at: number | null;
       trust_tier: string | null;
       origin: string | null;
     }>();
 
   const rows = res.results || [];
   const page = rows.slice(0, LIST_PAGE_SIZE);
+  const now = Date.now();
   return json({
     ok: true,
     facts: page.map((r) => ({
@@ -55,7 +60,7 @@ export async function listMemoryFacts(env: Env, user: HostedIdentity, request?: 
       text: r.text,
       source: r.source,
       kind: r.kind || 'fact',
-      status: r.status === 'superseded' ? 'superseded' : 'active',
+      status: r.status === 'superseded' ? 'superseded' : r.expires_at !== null && r.expires_at <= now ? 'expired' : 'active',
       createdAt: r.created_at,
       trustTier: toTrustTier(r.trust_tier),
       origin: r.origin || 'legacy',
@@ -100,6 +105,30 @@ export async function createMemoryFact(
     await putCounterBestEffort(env, quotaKey, String(used + 1), 2 * 86400);
   }
 
+  if (trustWritesEnabled(env)) {
+    // One writer for every fact, so an owner restating a fact confirms it (plan T2). Short and
+    // question-like text is still accepted here, as this screen always has.
+    const saved = await rememberScopedFact(env, {
+      accountId,
+      text,
+      source: 'hosted',
+      trust: OWNER_STAMPS.memoryFacts,
+      allowLooseText: true,
+    });
+    if (!saved.ok) return json({ ok: false, error: 'Could not save the fact' }, 500);
+    return json({
+      ok: true,
+      fact: {
+        id: saved.fact.id,
+        accountId,
+        text: saved.fact.text,
+        source: 'hosted',
+        createdAt: saved.fact.createdAt,
+        provider: saved.vectorProvider ?? 'none',
+      },
+    });
+  }
+
   const id = randomId('mem', 10);
   const createdAt = Date.now();
   const { upsertMemoryVector, appendMemoryHistory } = await import('./memoryRag');
@@ -132,4 +161,47 @@ export async function createMemoryFact(
     ok: true,
     fact: { id, accountId, text, source: 'hosted', createdAt, provider: vector.provider },
   });
+}
+
+/**
+ * POST /api/memory/facts/:id/confirm, from the owner's own signed-in screens only (identify()
+ * accepts no agent credentials). Marks a fact or rule as the owner's own words. For a rule, its
+ * `never_bring_up` edge is confirmed with it.
+ */
+export async function confirmMemoryFact(env: Env, user: HostedIdentity, factId: string): Promise<Response> {
+  if (!env.DB) return json({ ok: false, error: 'Database unavailable' }, 503);
+  const accountId = billingId(user);
+  const row = await env.DB.prepare(
+    `SELECT id, kind, text, domain FROM memory_facts WHERE id = ? AND account_id = ? AND status = 'active'`,
+  )
+    .bind(factId, accountId)
+    .first<{ id: string; kind: string | null; text: string; domain: string | null }>();
+  if (!row) return json({ ok: false, error: 'Memory fact not found', code: 'NOT_FOUND' }, 404);
+
+  const { tier, origin } = OWNER_STAMPS.confirm;
+  const now = Date.now();
+  const statements = [
+    env.DB.prepare(
+      `UPDATE memory_facts SET trust_tier = ?, origin = ?, updated_at = ? WHERE id = ? AND account_id = ?`,
+    ).bind(tier, origin, now, row.id, accountId),
+  ];
+  if (row.kind === 'constraint') {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE memory_edges SET trust_tier = ?, origin = ?
+         WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND predicate = 'never_bring_up'
+           AND object_entity = ? AND valid_to IS NULL`,
+      ).bind(tier, origin, accountId, row.domain, row.text.replace(/^\[[^\]]*\] /, '').slice(0, 200)),
+    );
+  }
+  await env.DB.batch(statements);
+  const { appendMemoryHistory } = await import('./memoryRag');
+  await appendMemoryHistory(env, {
+    accountId,
+    memoryFactId: row.id,
+    event: 'UPDATE',
+    text: row.text,
+    metadata: { reason: 'owner_confirmed', trustTier: tier, origin },
+  });
+  return json({ ok: true, factId: row.id, trustTier: tier, origin });
 }

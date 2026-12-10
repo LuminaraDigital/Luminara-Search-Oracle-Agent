@@ -8,6 +8,8 @@ import {
   isRelayOrigin,
   type TrustTier,
 } from '../services/memory/memoryTrustLabels';
+import type { Env } from './env';
+import { flagEnabled } from './preprodFlags';
 
 export { TRUST_RANK, TRUST_TIERS, isRelayOrigin, isTrustTier, toTrustTier } from '../services/memory/memoryTrustLabels';
 export type { TrustTier } from '../services/memory/memoryTrustLabels';
@@ -45,6 +47,43 @@ export const SYSTEM_STAMPS = {
 
 export function chatStamp(channel: ChatChannel): TrustStamp {
   return trustStamp('chat_extracted', channel);
+}
+
+export const PASTED_CHAT_STAMP = trustStamp('agent_written', 'chat:paste');
+
+/** Shape of a pasted web page: a link inside a long message. */
+const PASTED_PAGE_MIN_CHARS = 280;
+const LINK_RE = /https?:\/\//i;
+
+/**
+ * The stamp for facts taken from one chat message. Text the owner pasted or forwarded is not
+ * their own words, so it is stamped like an agent's; everything else is `chat_extracted`.
+ */
+export function chatMessageStamp(
+  channel: ChatChannel,
+  message: string,
+  signals: { pasted?: boolean; forwarded?: boolean } = {},
+): TrustStamp {
+  const pastedPage = message.length > PASTED_PAGE_MIN_CHARS && LINK_RE.test(message);
+  return signals.pasted || signals.forwarded || pastedPage ? PASTED_CHAT_STAMP : chatStamp(channel);
+}
+
+export function trustWritesEnabled(env: Pick<Env, 'MEMORY_TRUST_WRITES'>): boolean {
+  return flagEnabled(env.MEMORY_TRUST_WRITES);
+}
+
+export function trustLabelsEnabled(env: Pick<Env, 'MEMORY_TRUST_LABELS'>): boolean {
+  return flagEnabled(env.MEMORY_TRUST_LABELS);
+}
+
+/** SQL list of the tiers a writer may change: its own and every lower one. */
+export function tierListSql(tier: TrustTier): string {
+  return tiersAtOrBelow(tier).map((t) => `'${t}'`).join(', ');
+}
+
+/** True when `writer` may change or remove a row stamped `target`. */
+export function mayOverwrite(writer: TrustTier, target: TrustTier): boolean {
+  return TRUST_RANK[writer] >= TRUST_RANK[target];
 }
 
 const MCP_CREDENTIAL_KINDS = new Set(['api_key', 'oauth', 'session', 'habitat']);
@@ -95,21 +134,20 @@ const LABEL_PHRASES = [
 
 // JavaScript's \s does not match U+0085, so it is listed with the other line separators.
 const LINE_BREAKS = /[\s\u0085\u2028\u2029]+/g;
-const BRACKETED = /[[\uFF3B]([^\]\uFF3D]*)[\]\uFF3D]/g;
+// Square, fullwidth, lenticular and round brackets: any that wrap label-like text lose the brackets.
+const BRACKETED = /[[\uFF3B\u3010(\uFF08]([^\]\uFF3D\u3011)\uFF09]*)[\]\uFF3D\u3011)\uFF09]/g;
 
 /**
- * Fact text flattened to one line, with no leading list number and no bracketed text that
- * could pass for a label, so a stored fact cannot look like a separate, more trusted line.
+ * Fact text flattened to one line, with no bracketed text that could pass for a label, so a
+ * stored fact cannot look like a separate, more trusted line.
  */
 export function cleanRecalledText(text: string): string {
-  let out = String(text || '').replace(LINE_BREAKS, ' ').trim();
-  out = out.replace(/^\d+\.\s+/, '');
-  out = out.replace(BRACKETED, (whole, inner: string) => {
+  const out = String(text || '').replace(LINE_BREAKS, ' ').trim();
+  return out.replace(BRACKETED, (whole, inner: string) => {
     const lower = inner.toLowerCase();
     const looksLikeLabel = inner.includes('\u00B7') || LABEL_PHRASES.some((p) => lower.includes(p));
     return looksLikeLabel ? inner : whole;
   });
-  return out;
 }
 
 export function renderRecallLine(

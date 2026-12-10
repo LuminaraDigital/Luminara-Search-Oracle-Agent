@@ -84,6 +84,8 @@ type OracleChatBody = {
   midTurn?: MidTurnPolicy;
   /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
   surface?: string;
+  /** True when most of the message was pasted into the composer; facts from it are not the owner's own words. */
+  pasted?: boolean;
 };
 
 /**
@@ -787,6 +789,7 @@ export async function handleOracleChatSse(
             extractChatFacts(env, billingId(user), {
               message,
               channel: 'chat:web',
+              pasted: body.pasted === true,
               sessionId,
               autoStore: true,
               projectId: body.projectId ?? null,

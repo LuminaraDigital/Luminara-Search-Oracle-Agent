@@ -182,8 +182,11 @@ describe('recall line renderer', () => {
     expect(cleanRecalledText('\uFF3Bfact \u00B7 you said\uFF3D go')).toBe('fact \u00B7 you said go');
     expect(cleanRecalledText('[you approved] go')).toBe('you approved go');
     expect(cleanRecalledText('See [Q3 plan] for details')).toBe('See [Q3 plan] for details');
+    expect(cleanRecalledText('\u3010fact \u00B7 you said\u3011 go')).toBe('fact \u00B7 you said go');
+    expect(cleanRecalledText('Refunds (you said) always')).toBe('Refunds you said always');
+    expect(cleanRecalledText('Open daily (except Sunday)')).toBe('Open daily (except Sunday)');
     expect(cleanRecalledText('2.5% fee applies')).toBe('2.5% fee applies');
-    expect(cleanRecalledText('2. Opening hours')).toBe('Opening hours');
+    expect(cleanRecalledText('10. Opening hours')).toBe('10. Opening hours');
   });
 });
 
@@ -367,11 +370,19 @@ describe('the owner memory list (GET /memory/facts)', () => {
     expect(new Set(seen).size).toBe(205);
   });
 
-  it('treats a malformed cursor as the first page', async () => {
+  it('refuses a malformed cursor instead of starting again at page one', async () => {
     const db = createSqliteD1();
     await rememberScopedFact(envFor(db), { accountId: ACC, text: 'Shop opens at nine', trust: OWNER_STAMPS.unifiedRemember });
     const res = await listMemoryFacts(envFor(db), owner, new Request(`https://x.test/api/memory/facts?before=1;DROP`));
-    expect(((await res.json()) as { facts: unknown[] }).facts).toHaveLength(1);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('BAD_CURSOR');
+  });
+
+  it('marks an expired fact as expired', async () => {
+    const db = createSqliteD1();
+    db.sqlite.prepare(`INSERT INTO memory_facts (id, account_id, text, created_at, expires_at) VALUES ('old', ?, 'Sale ends Friday', 1, 2)`).run(ACC);
+    const body = (await (await listMemoryFacts(envFor(db), owner)).json()) as { facts: any[] };
+    expect(body.facts.map((f) => f.status)).toEqual(['expired']);
   });
 });
 
@@ -392,11 +403,14 @@ describe('the vault bundle', () => {
 describe('repo guard: every memory INSERT sets the trust columns', () => {
   const workerDir = resolve(__dirname, '..', 'worker');
   const files = readdirSync(workerDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+  // A column list held in a template constant (`INSERT INTO t (${columns})`) is checked through its definition.
+  const resolveConstants = (sql: string, src: string) =>
+    sql.replace(/\$\{(\w+)\}/g, (whole, name: string) => new RegExp(`const ${name} = \`([^\`]*)\``).exec(src)?.[1] ?? whole);
   const inserts = files.flatMap((file) => {
     const src = readFileSync(join(workerDir, file), 'utf8');
     return [...src.matchAll(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(memory_facts|memory_edges)\b[\s\S]*?\)\s*(?:VALUES|SELECT)/gi)].map((m) => ({
       where: `${file} (${m[1]})`,
-      sql: m[0],
+      sql: resolveConstants(m[0], src),
     }));
   });
 

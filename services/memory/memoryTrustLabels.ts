@@ -37,6 +37,11 @@ export function isRelayOrigin(origin: string | null | undefined): boolean {
   return typeof origin === 'string' && origin.startsWith('mcp:') && origin.endsWith(':relay');
 }
 
+/** True when the owner has not yet said or approved this row, so the lists offer Confirm. */
+export function needsOwnerConfirm(tier: TrustTier | undefined): boolean {
+  return tier !== undefined && TRUST_RANK[tier] < TRUST_RANK.owner_approved;
+}
+
 /** Who saved a fact, for the owner's own memory and rule lists. */
 export function trustSourceLabel(tier: TrustTier, origin?: string | null): string {
   switch (tier) {

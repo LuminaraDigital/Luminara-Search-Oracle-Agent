@@ -20,7 +20,15 @@ import { getProjectContext } from './projectContextService';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
-import { OWNER_STAMPS, toTrustTier, type TrustStamp, type TrustTier } from './memoryTrust';
+import {
+  OWNER_STAMPS,
+  mayOverwrite,
+  tierListSql,
+  toTrustTier,
+  trustWritesEnabled,
+  type TrustStamp,
+  type TrustTier,
+} from './memoryTrust';
 
 export type MemoryFactKind =
   | 'preference'
@@ -84,6 +92,8 @@ export interface RememberFactInput {
   source?: string;
   /** Set by the server from the code path that writes. */
   trust: TrustStamp;
+  /** The owner's typed-fact screen: accepts short and question-like text as it always has. */
+  allowLooseText?: boolean;
   allowConstraintMutation?: boolean;
   restrictSupersedeProjectId?: string | null;
 }
@@ -201,23 +211,28 @@ async function verifyOwnedProjectId(env: Env, accountId: string, raw?: string | 
   return owned ? pid : null;
 }
 
+/** Refusal sentence when a lower-trust writer targets a fact the owner saved. */
+export const NEEDS_OWNER_MESSAGE = 'The owner saved this. Ask the owner to change it in Luminara.';
+
 /**
  * Store or supersede a scoped fact in `memory_facts` with SHA-256 deduplication and history tracking.
+ * With MEMORY_TRUST_WRITES on, the writer's trust stamp decides what it may change (section 2.3 T2-T4
+ * of docs/plans/memory-trust-tiers.md).
  */
 export async function rememberScopedFact(
   env: Env,
   input: RememberFactInput,
 ): Promise<
-  | { ok: true; fact: ScopedMemoryFact; deduplicated: boolean; supersededFactId: string | null }
+  | { ok: true; fact: ScopedMemoryFact; deduplicated: boolean; supersededFactId: string | null; vectorProvider?: string }
   | { ok: false; error: string; code: string }
 > {
   if (!env.DB) return { ok: false, error: 'Database unavailable', code: 'DB_UNAVAILABLE' };
   const text = String(input.text || '').trim().slice(0, 2000);
-  if (text.length < 3) {
+  if (text.length < (input.allowLooseText ? 1 : 3)) {
     return { ok: false, error: 'Fact text must be at least 3 characters', code: 'INVALID_TEXT' };
   }
   const kind: MemoryFactKind = input.kind && VALID_FACT_KINDS.has(input.kind) ? input.kind : 'fact';
-  if (kind !== 'episode' && isQuestionLike(text)) {
+  if (kind !== 'episode' && !input.allowLooseText && isQuestionLike(text)) {
     return {
       ok: false,
       error: 'Questions cannot be stored as declarative facts; use kind="episode" or state a durable fact.',
@@ -225,6 +240,8 @@ export async function rememberScopedFact(
     };
   }
 
+  const trustWrites = trustWritesEnabled(env);
+  const writer = input.trust;
   const projectId = await verifyOwnedProjectId(env, input.accountId, input.projectId);
   const domain = normalizeMemoryDomain(input.domain);
   const importance = clamp01(input.importance, 0.6);
@@ -273,19 +290,47 @@ export async function rememberScopedFact(
     }
 
     if (existing && typeof existing.id === 'string') {
+      const existingTier = toTrustTier(existing.trust_tier);
+      // Only a deliberate owner statement raises a row's tier; a lower writer changes nothing but the time.
+      const raises = trustWrites && writer.tier === 'owner_stated' && existingTier !== 'owner_stated';
+      if (trustWrites && !raises && !mayOverwrite(writer.tier, existingTier)) {
+        await env.DB.prepare(`UPDATE memory_facts SET updated_at = ? WHERE id = ? AND account_id = ?`)
+          .bind(now, existing.id, input.accountId)
+          .run();
+        await appendMemoryHistory(env, {
+          accountId: input.accountId,
+          memoryFactId: existing.id,
+          event: 'NONE',
+          text,
+          metadata: { reason: 'duplicate_lower_tier', origin: writer.origin },
+        });
+        return {
+          ok: true,
+          deduplicated: true,
+          supersededFactId: null,
+          fact: rowToScopedFact({ ...existing, updated_at: now }, { accountId: input.accountId, now }),
+        };
+      }
+
       const effectiveKind: MemoryFactKind = existing.kind === 'constraint' ? 'constraint' : kind;
       const mergedImportance = Math.max(Number(existing.importance ?? 0.5), importance);
       const mergedConfidence = Math.max(Number(existing.confidence ?? 0.8), confidence);
       const keepExpiry = typeof existing.expires_at === 'number' && existing.expires_at > now ? existing.expires_at : null;
       const nextExpiresAt = existing.kind === 'constraint' && !allowConstraintMutation ? keepExpiry : (expiresAt ?? keepExpiry);
+      const nextTier = raises ? writer.tier : null;
+      const nextOrigin = raises ? writer.origin : null;
       await env.DB.prepare(
         `UPDATE memory_facts
          SET kind = CASE WHEN kind = 'constraint' THEN 'constraint' ELSE ? END,
              importance = ?, confidence = ?, status = 'active', expires_at = ?, updated_at = ?,
-             project_id = COALESCE(project_id, ?), domain = COALESCE(domain, ?)
+             project_id = COALESCE(project_id, ?), domain = COALESCE(domain, ?),
+             trust_tier = COALESCE(?, trust_tier), origin = COALESCE(?, origin)
          WHERE id = ? AND account_id = ?`,
       )
-        .bind(effectiveKind, mergedImportance, mergedConfidence, nextExpiresAt, now, projectId, domain, existing.id, input.accountId)
+        .bind(
+          effectiveKind, mergedImportance, mergedConfidence, nextExpiresAt, now, projectId, domain,
+          nextTier, nextOrigin, existing.id, input.accountId,
+        )
         .run();
 
       return {
@@ -301,6 +346,8 @@ export async function rememberScopedFact(
             confidence: mergedConfidence,
             expires_at: nextExpiresAt,
             updated_at: now,
+            trust_tier: nextTier ?? existing.trust_tier,
+            origin: nextOrigin ?? existing.origin,
           },
           { accountId: input.accountId, projectId, domain, kind: effectiveKind, text, now, expiresAt: nextExpiresAt },
         ),
@@ -310,10 +357,11 @@ export async function rememberScopedFact(
     let supersededFactId: string | null = null;
     if (input.supersedesFactId) {
       const oldRow = await env.DB.prepare(
-        `SELECT id, kind, project_id FROM memory_facts WHERE id = ? AND account_id = ? AND (status IS NULL OR status = 'active')`,
+        `SELECT id, kind, project_id, trust_tier FROM memory_facts
+         WHERE id = ? AND account_id = ? AND (status IS NULL OR status = 'active')`,
       )
         .bind(input.supersedesFactId, input.accountId)
-        .first<{ id: string; kind: string | null; project_id: string | null }>();
+        .first<{ id: string; kind: string | null; project_id: string | null; trust_tier: string | null }>();
       if (oldRow?.id) {
         if (!allowConstraintMutation && oldRow.kind === 'constraint') {
           return { ok: false, error: 'Owner rules can be replaced only by the account owner in Luminara.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
@@ -321,66 +369,90 @@ export async function rememberScopedFact(
         if (input.restrictSupersedeProjectId && oldRow.project_id !== input.restrictSupersedeProjectId) {
           return { ok: false, error: 'Habitat token cannot supersede a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
         }
+        if (trustWrites && !mayOverwrite(writer.tier, toTrustTier(oldRow.trust_tier))) {
+          return { ok: false, error: NEEDS_OWNER_MESSAGE, code: 'SUPERSEDE_NEEDS_OWNER' };
+        }
         supersededFactId = oldRow.id;
+      } else if (trustWrites) {
+        return { ok: false, error: 'The fact to replace was not found or is no longer active.', code: 'SUPERSEDE_TARGET_NOT_ACTIVE' };
       }
     }
 
     const newId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    const vector = await upsertMemoryVector(env, input.accountId, newId, text, {
-      source: input.source || 'agent',
-      projectId,
-      domain,
-      kind,
-    });
-
-    const statements: D1PreparedStatement[] = [];
-    if (supersededFactId) {
-      statements.push(
-        env.DB.prepare(
-          `UPDATE memory_facts SET status = 'superseded', superseded_by = ?, updated_at = ?
-           WHERE id = ? AND account_id = ?`,
-        ).bind(newId, now, supersededFactId, input.accountId),
-      );
-    }
-
-    statements.push(
-      env.DB.prepare(
-        `INSERT INTO memory_facts (
-          id, account_id, project_id, domain, kind, text, source,
+    const source = input.source || 'agent';
+    const metadataJson = JSON.stringify({ projectId, domain, kind, importance, confidence, supersededFactId });
+    const columns = `id, account_id, project_id, domain, kind, text, source,
           importance, confidence, content_sha256, status, superseded_by,
           expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json,
-          trust_tier, origin
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(
-        newId,
-        input.accountId,
-        projectId,
-        domain,
-        kind,
-        text,
-        input.source || 'agent',
-        importance,
-        confidence,
-        contentSha256,
-        expiresAt,
-        now,
-        now,
-        vector.provider === 'none' ? null : vector.provider,
-        vector.vectorId,
-        JSON.stringify({
-          projectId,
-          domain,
-          kind,
-          importance,
-          confidence,
-          supersededFactId,
-        }),
-        input.trust.tier,
-        input.trust.origin,
-      ),
-    );
+          trust_tier, origin`;
+    const values = [
+      newId, input.accountId, projectId, domain, kind, text, source,
+      importance, confidence, contentSha256, expiresAt, now, now,
+    ];
+    const placeholders = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?, ?, ?`;
 
-    await env.DB.batch(statements);
+    let vectorProvider: string;
+    if (trustWrites) {
+      // The tier condition sits inside the UPDATE, and the INSERT runs only if that UPDATE
+      // replaced the old row, so a check and its write cannot be separated (T4).
+      const statements: D1PreparedStatement[] = [];
+      if (supersededFactId) {
+        statements.push(
+          env.DB.prepare(
+            `UPDATE memory_facts SET status = 'superseded', superseded_by = ?, updated_at = ?
+             WHERE id = ? AND account_id = ? AND status = 'active' AND superseded_by IS NULL
+               AND trust_tier IN (${tierListSql(writer.tier)})`,
+          ).bind(newId, now, supersededFactId, input.accountId),
+          env.DB.prepare(
+            `INSERT INTO memory_facts (${columns})
+             SELECT ${placeholders}
+             WHERE EXISTS (SELECT 1 FROM memory_facts WHERE id = ? AND account_id = ? AND superseded_by = ?)`,
+          ).bind(...values, null, null, metadataJson, writer.tier, writer.origin, supersededFactId, input.accountId, newId),
+        );
+      } else {
+        statements.push(
+          env.DB.prepare(`INSERT INTO memory_facts (${columns}) VALUES (${placeholders})`).bind(
+            ...values, null, null, metadataJson, writer.tier, writer.origin,
+          ),
+        );
+      }
+      const results = await env.DB.batch(statements);
+      const inserted = Number(results[results.length - 1]?.meta?.changes ?? 0) > 0;
+      if (!inserted) {
+        const target = await env.DB.prepare(
+          `SELECT status, trust_tier FROM memory_facts WHERE id = ? AND account_id = ?`,
+        )
+          .bind(supersededFactId, input.accountId)
+          .first<{ status: string | null; trust_tier: string | null }>();
+        return target?.status === 'active' && !mayOverwrite(writer.tier, toTrustTier(target.trust_tier))
+          ? { ok: false, error: NEEDS_OWNER_MESSAGE, code: 'SUPERSEDE_NEEDS_OWNER' }
+          : { ok: false, error: 'The fact to replace was not found or is no longer active.', code: 'SUPERSEDE_TARGET_NOT_ACTIVE' };
+      }
+      vectorProvider = await attachVector(env, input.accountId, newId, text, { source, projectId, domain, kind });
+    } else {
+      const vector = await upsertMemoryVector(env, input.accountId, newId, text, { source, projectId, domain, kind });
+      vectorProvider = vector.provider;
+      const statements: D1PreparedStatement[] = [];
+      if (supersededFactId) {
+        statements.push(
+          env.DB.prepare(
+            `UPDATE memory_facts SET status = 'superseded', superseded_by = ?, updated_at = ?
+             WHERE id = ? AND account_id = ?`,
+          ).bind(newId, now, supersededFactId, input.accountId),
+        );
+      }
+      statements.push(
+        env.DB.prepare(`INSERT INTO memory_facts (${columns}) VALUES (${placeholders})`).bind(
+          ...values,
+          vector.provider === 'none' ? null : vector.provider,
+          vector.vectorId,
+          metadataJson,
+          writer.tier,
+          writer.origin,
+        ),
+      );
+      await env.DB.batch(statements);
+    }
 
     await appendMemoryHistory(env, {
       accountId: input.accountId,
@@ -394,9 +466,10 @@ export async function rememberScopedFact(
       ok: true,
       deduplicated: false,
       supersededFactId,
+      vectorProvider,
       fact: rowToScopedFact(
         { id: newId, importance, confidence, created_at: now, updated_at: now },
-        { accountId: input.accountId, projectId, domain, kind, text, now, expiresAt, trust: input.trust },
+        { accountId: input.accountId, projectId, domain, kind, text, now, expiresAt, trust: writer },
       ),
     };
   } catch {
@@ -405,7 +478,36 @@ export async function rememberScopedFact(
 }
 
 /**
+ * Writes the vector after the row is saved and records it on the row. A vector error leaves the
+ * row saved (still found by keyword search) and is logged.
+ */
+async function attachVector(
+  env: Env,
+  accountId: string,
+  factId: string,
+  text: string,
+  meta: { source: string; projectId: string | null; domain: string | null; kind: MemoryFactKind },
+): Promise<string> {
+  try {
+    const vector = await upsertMemoryVector(env, accountId, factId, text, meta);
+    if (vector.provider !== 'none' && env.DB) {
+      await env.DB.prepare(
+        `UPDATE memory_facts SET embedding_provider = ?, vector_id = ? WHERE id = ? AND account_id = ?`,
+      )
+        .bind(vector.provider, vector.vectorId, factId, accountId)
+        .run();
+    }
+    return vector.provider;
+  } catch (err) {
+    console.warn(JSON.stringify({ event: 'memory_vector_write_failed', error: String(err) }));
+    return 'none';
+  }
+}
+
+/**
  * Soft-delete a memory fact, purge its vector if bound, and record a DELETE audit entry.
+ * `writer` is set for agent callers; with MEMORY_TRUST_WRITES on they may delete only facts at
+ * their own tier or below. The owner's own route passes none and is not restricted.
  */
 export async function forgetScopedFact(
   env: Env,
@@ -414,14 +516,15 @@ export async function forgetScopedFact(
   reason = 'user_or_agent_forget',
   allowConstraintDelete = true,
   restrictProjectId?: string | null,
+  writer?: TrustStamp,
 ): Promise<{ ok: boolean; deleted: boolean; error?: string; code?: string }> {
   if (!env.DB) return { ok: false, deleted: false, error: 'Database unavailable' };
   try {
     const row = await env.DB.prepare(
-      `SELECT id, kind, project_id, text, vector_id FROM memory_facts WHERE id = ? AND account_id = ?`,
+      `SELECT id, kind, project_id, text, vector_id, trust_tier FROM memory_facts WHERE id = ? AND account_id = ?`,
     )
       .bind(factId, accountId)
-      .first<{ id: string; kind: string | null; project_id: string | null; text: string; vector_id: string | null }>();
+      .first<{ id: string; kind: string | null; project_id: string | null; text: string; vector_id: string | null; trust_tier: string | null }>();
 
     if (!row) return { ok: false, deleted: false, error: 'Memory fact not found' };
     if (!allowConstraintDelete && row.kind === 'constraint') {
@@ -430,13 +533,22 @@ export async function forgetScopedFact(
     if (restrictProjectId && row.project_id !== restrictProjectId) {
       return { ok: false, deleted: false, error: 'Habitat token cannot delete a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
     }
+    const tierChecked = Boolean(writer) && trustWritesEnabled(env);
+    if (tierChecked && !mayOverwrite(writer!.tier, toTrustTier(row.trust_tier))) {
+      return { ok: false, deleted: false, error: NEEDS_OWNER_MESSAGE, code: 'FORGET_NEEDS_OWNER' };
+    }
 
     const now = Date.now();
-    await env.DB.prepare(
-      `UPDATE memory_facts SET status = 'deleted', updated_at = ? WHERE id = ? AND account_id = ?`,
+    const update = await env.DB.prepare(
+      `UPDATE memory_facts SET status = 'deleted', updated_at = ? WHERE id = ? AND account_id = ?${
+        tierChecked ? ` AND trust_tier IN (${tierListSql(writer!.tier)})` : ''
+      }`,
     )
       .bind(now, factId, accountId)
       .run();
+    if (tierChecked && Number(update.meta?.changes ?? 0) === 0) {
+      return { ok: false, deleted: false, error: NEEDS_OWNER_MESSAGE, code: 'FORGET_NEEDS_OWNER' };
+    }
 
     if (row.vector_id && env.MEMORY_VECTORS && typeof env.MEMORY_VECTORS.deleteByIds === 'function') {
       try {
@@ -476,7 +588,7 @@ export async function upsertTemporalEdge(
       deduplicated: boolean;
       supersededEdgeId: string | null;
     }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: string }
 > {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
   const subjectEntity = String(input.subjectEntity || '').trim().slice(0, 200);
@@ -499,6 +611,8 @@ export async function upsertTemporalEdge(
   const now = Date.now();
   const validFrom =
     typeof input.validFrom === 'number' && Number.isFinite(input.validFrom) ? Math.floor(input.validFrom) : now;
+  const trustWrites = trustWritesEnabled(env);
+  const writer = input.trust;
 
   try {
     // Find active edge with same (account_id, project_id, domain, subject_entity, predicate)
@@ -524,6 +638,38 @@ export async function upsertTemporalEdge(
       typeof active.id === 'string' &&
       String(active.object_entity || '').trim().toLowerCase() === objectEntity.toLowerCase()
     ) {
+      const activeEdge = { ...active, project_id: (active.project_id as string | null) ?? projectId, domain: (active.domain as string | null) ?? domain };
+      if (trustWrites) {
+        // T2: a lower writer changes nothing, only the owner's own statement raises the tier,
+        // and a duplicate never rewrites who first recorded the edge.
+        const activeTier = toTrustTier(active.trust_tier);
+        const raises = writer.tier === 'owner_stated' && activeTier !== 'owner_stated';
+        if (!raises && !mayOverwrite(writer.tier, activeTier)) {
+          return { ok: true, deduplicated: true, supersededEdgeId: null, edge: rowToTemporalEdge(activeEdge, input.accountId) };
+        }
+        const mergedConfidence = Math.max(Number(active.confidence ?? 0.8), confidence);
+        await env.DB.prepare(
+          `UPDATE memory_edges SET confidence = ?, trust_tier = COALESCE(?, trust_tier), origin = COALESCE(?, origin)
+           WHERE id = ? AND account_id = ?`,
+        )
+          .bind(mergedConfidence, raises ? writer.tier : null, raises ? writer.origin : null, active.id, input.accountId)
+          .run();
+        return {
+          ok: true,
+          deduplicated: true,
+          supersededEdgeId: null,
+          edge: rowToTemporalEdge(
+            {
+              ...activeEdge,
+              confidence: mergedConfidence,
+              trust_tier: raises ? writer.tier : active.trust_tier,
+              origin: raises ? writer.origin : active.origin,
+            },
+            input.accountId,
+          ),
+        };
+      }
+
       const mergedConfidence = Math.max(Number(active.confidence ?? 0.8), confidence);
       await env.DB.prepare(
         `UPDATE memory_edges SET confidence = ?, source_ref = COALESCE(?, source_ref) WHERE id = ? AND account_id = ?`,
@@ -537,9 +683,7 @@ export async function upsertTemporalEdge(
         supersededEdgeId: null,
         edge: rowToTemporalEdge(
           {
-            ...active,
-            project_id: (active.project_id as string | null) ?? projectId,
-            domain: (active.domain as string | null) ?? domain,
+            ...activeEdge,
             confidence: mergedConfidence,
             source_ref: (input.sourceRef ?? (active.source_ref as string | null)) || null,
           },
@@ -551,30 +695,52 @@ export async function upsertTemporalEdge(
     const newEdgeId = `edge_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
     const statements: D1PreparedStatement[] = [];
     let supersededEdgeId: string | null = null;
+    const edgeColumns = `id, account_id, project_id, domain, subject_entity, predicate, object_entity,
+          valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at,
+          trust_tier, origin`;
+    const edgePlaceholders = `?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?`;
+    const edgeValues = [
+      newEdgeId, input.accountId, projectId, domain, subjectEntity, predicate, objectEntity,
+      validFrom, confidence, derivation, input.sourceRef || null, now, writer.tier, writer.origin,
+    ];
 
     if (active && typeof active.id === 'string') {
       supersededEdgeId = active.id;
-      statements.push(
-        env.DB.prepare(
-          `UPDATE memory_edges SET valid_to = ?, superseded_by = ? WHERE id = ? AND account_id = ?`,
-        ).bind(validFrom, newEdgeId, active.id, input.accountId),
-      );
+      if (trustWrites && !mayOverwrite(writer.tier, toTrustTier(active.trust_tier))) {
+        return { ok: false, error: NEEDS_OWNER_MESSAGE, code: 'SUPERSEDE_NEEDS_OWNER' };
+      }
     }
 
-    statements.push(
-      env.DB.prepare(
-        `INSERT INTO memory_edges (
-          id, account_id, project_id, domain, subject_entity, predicate, object_entity,
-          valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at,
-          trust_tier, origin
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?)`,
-      ).bind(
-        newEdgeId, input.accountId, projectId, domain, subjectEntity, predicate, objectEntity,
-        validFrom, confidence, derivation, input.sourceRef || null, now, input.trust.tier, input.trust.origin,
-      ),
-    );
-
-    await env.DB.batch(statements);
+    if (trustWrites && supersededEdgeId) {
+      // Close the old edge and add the new one as one step, guarded by the writer's tier (T4).
+      statements.push(
+        env.DB.prepare(
+          `UPDATE memory_edges SET valid_to = ?, superseded_by = ?
+           WHERE id = ? AND account_id = ? AND valid_to IS NULL AND trust_tier IN (${tierListSql(writer.tier)})`,
+        ).bind(validFrom, newEdgeId, supersededEdgeId, input.accountId),
+        env.DB.prepare(
+          `INSERT INTO memory_edges (${edgeColumns})
+           SELECT ${edgePlaceholders}
+           WHERE EXISTS (SELECT 1 FROM memory_edges WHERE id = ? AND account_id = ? AND superseded_by = ?)`,
+        ).bind(...edgeValues, supersededEdgeId, input.accountId, newEdgeId),
+      );
+      const results = await env.DB.batch(statements);
+      if (Number(results[1]?.meta?.changes ?? 0) === 0) {
+        return { ok: false, error: NEEDS_OWNER_MESSAGE, code: 'SUPERSEDE_NEEDS_OWNER' };
+      }
+    } else {
+      if (supersededEdgeId) {
+        statements.push(
+          env.DB.prepare(
+            `UPDATE memory_edges SET valid_to = ?, superseded_by = ? WHERE id = ? AND account_id = ?`,
+          ).bind(validFrom, newEdgeId, supersededEdgeId, input.accountId),
+        );
+      }
+      statements.push(
+        env.DB.prepare(`INSERT INTO memory_edges (${edgeColumns}) VALUES (${edgePlaceholders})`).bind(...edgeValues),
+      );
+      await env.DB.batch(statements);
+    }
 
     return {
       ok: true,

@@ -20,12 +20,18 @@ import {
   normalizeMemoryDomain,
   rememberScopedFact,
   upsertTemporalEdge,
+  type MemoryEdgeDerivation,
   type MemoryFactKind,
   type ScopedMemoryFact,
   type TemporalMemoryEdge,
 } from './unifiedMemoryRouter';
 import { sanitizePii } from '../services/trust/piiSanitizer';
-import { SYSTEM_STAMPS, chatStamp } from './memoryTrust';
+import { SYSTEM_STAMPS, chatStamp, trustWritesEnabled } from './memoryTrust';
+
+/** Finding and weekly-decision text comes from the client, so with trust writes on it is not called verified. */
+function findingDerivation(env: Env): MemoryEdgeDerivation {
+  return trustWritesEnabled(env) ? 'rule' : 'verified';
+}
 
 export interface ChatMemoryExtractionInput {
   accountId: string;
@@ -393,7 +399,7 @@ export async function ingestAuditFindingsToGraph(
         predicate: `resolved_finding_${f.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24).toLowerCase()}`,
         objectEntity: `[${f.status.toUpperCase()}] (${f.category}) ${f.title}`.slice(0, 180),
         confidence: 0.98,
-        derivation: 'verified',
+        derivation: findingDerivation(env),
         sourceRef: `finding:${f.id}`,
         trust: SYSTEM_STAMPS.finding,
       });
@@ -419,7 +425,7 @@ export async function ingestAuditFindingsToGraph(
         predicate: openPredicate,
         objectEntity: `[${f.severity.toUpperCase()}] (${f.category}) ${f.title}`.slice(0, 180),
         confidence: 0.95,
-        derivation: 'verified',
+        derivation: findingDerivation(env),
         sourceRef: `finding:${f.id}`,
         trust: SYSTEM_STAMPS.finding,
       });
@@ -457,7 +463,7 @@ export async function ingestWeeklyDecisionToGraph(
     predicate: 'active_weekly_decision',
     objectEntity: `[${input.weekStart}] ${input.headline} -> ${input.actionText}`.slice(0, 200),
     confidence: 0.95,
-    derivation: 'verified',
+    derivation: findingDerivation(env),
     sourceRef: input.decisionId ? `weekly_decision:${input.decisionId}` : `weekly_decision:${input.weekStart}`,
     trust: SYSTEM_STAMPS.weeklyDecision,
   });

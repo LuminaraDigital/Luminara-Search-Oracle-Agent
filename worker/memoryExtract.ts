@@ -22,7 +22,17 @@ import { billingId, json } from './workerUtils';
 import { checkHostedQuota, QUOTA_CAPACITY_ERROR, refundMeteredQuota } from './quotaMiddleware';
 import { UNTRUSTED_CONTENT_RULE, wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
-import { chatStamp, type ChatChannel } from './memoryTrust';
+import { chatMessageStamp, chatStamp, trustWritesEnabled, type ChatChannel } from './memoryTrust';
+
+async function ownedProjectId(env: Env, accountId: string, raw: string | null | undefined): Promise<string | null> {
+  const id = raw?.trim() || null;
+  if (!id || !env.DB) return null;
+  const owned = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND account_id = ?`)
+    .bind(id, accountId)
+    .first<{ id: string }>()
+    .catch(() => null);
+  return owned ? id : null;
+}
 
 export const EXTRACTED_FACT_KINDS = ['preference', 'profile', 'instruction', 'event'] as const;
 export type ExtractedFactKind = (typeof EXTRACTED_FACT_KINDS)[number];
@@ -205,6 +215,10 @@ type ExtractOpts = {
   message: string;
   /** Where the message was typed; decides the stored facts' trust stamp. */
   channel: ChatChannel;
+  /** The composer saw most of the message pasted in. */
+  pasted?: boolean;
+  /** A Telegram message forwarded from someone else. */
+  forwarded?: boolean;
   sessionId?: string;
   turnId?: string;
   projectId?: string | null;
@@ -241,8 +255,12 @@ export async function extractChatFacts(
   const fromModel = useModel ? await modelCandidates(env, message, fetcher) : null;
   const extractor = fromModel ? 'model' : 'regex';
   const candidates = fromModel ?? regexFactCandidates(message);
-  const { channel, ...storeOpts } = opts;
-  const saved = await storeChatFacts(env, accountId, candidates, { ...storeOpts, extractor, trust: chatStamp(channel) });
+  const { channel, pasted, forwarded, ...storeOpts } = opts;
+  const trustWrites = trustWritesEnabled(env);
+  const trust = trustWrites ? chatMessageStamp(channel, message, { pasted, forwarded }) : chatStamp(channel);
+  // With trust writes on, a project id the account does not own is dropped, as rememberScopedFact does.
+  const projectId = trustWrites ? await ownedProjectId(env, accountId, storeOpts.projectId) : storeOpts.projectId;
+  const saved = await storeChatFacts(env, accountId, candidates, { ...storeOpts, projectId, extractor, trust });
   // Success counts, so logs show memory filling as well as failing (no text, no account id).
   console.log(JSON.stringify({ event: 'memory_extract', extractor, candidates: candidates.length, stored: saved.stored, duplicates: saved.duplicates }));
   return { ok: true, extractor, candidates: candidates.length, ...saved };
@@ -255,7 +273,13 @@ function hasHostedExtractModel(env: Env): boolean {
 /** POST /api/memory/extract for a signed-in caller. */
 export async function handleMemoryExtractRoute(request: Request, env: Env, user: HostedIdentity): Promise<Response> {
   if (!env.DB) return json({ ok: false, error: 'Database unavailable' }, 503);
-  const body = (await request.json().catch(() => ({}))) as { message?: string; sessionId?: string; turnId?: string; autoStore?: boolean };
+  const body = (await request.json().catch(() => ({}))) as {
+    message?: string;
+    sessionId?: string;
+    turnId?: string;
+    autoStore?: boolean;
+    pasted?: boolean;
+  };
   if (!body.message?.trim()) return json({ ok: false, error: 'message required' }, 400);
 
   const quota = hasHostedExtractModel(env) ? await checkHostedQuota(env, user, { bucket: 'ask' }) : null;
@@ -276,6 +300,7 @@ export async function handleMemoryExtractRoute(request: Request, env: Env, user:
     const result = await extractChatFacts(env, billingId(user), {
       message: body.message,
       channel: 'app:extract',
+      pasted: body.pasted === true,
       sessionId: body.sessionId,
       turnId: body.turnId,
       autoStore: Boolean(body.autoStore),

@@ -19,7 +19,7 @@ import {
   verifySnapshotLeaf,
 } from './memoryVaultService';
 import { normalizeMemoryDomain } from './scopedMemory';
-import { stampForMcp } from './memoryTrust';
+import { stampForMcp, trustWritesEnabled } from './memoryTrust';
 
 /**
  * Owner rules (constraint facts and never_bring_up edges) are saved by the owner in Luminara.
@@ -136,7 +136,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
           predicate,
           objectEntity,
           confidence: typeof args.confidence === 'number' ? args.confidence : 0.85,
-          derivation: 'user',
+          derivation: trustWritesEnabled(ctx.env) ? 'model' : 'user',
           sourceRef: 'mcp',
           trust: stampForMcp(ctx.credential?.kind),
         });
@@ -269,6 +269,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         reason,
         false,
         isHabitat ? boundProjectId : undefined,
+        stampForMcp(ctx.credential?.kind),
       );
       if (!res.ok) {
         return toTextResult(

@@ -8,7 +8,7 @@ import {
   type CreateVaultSnapshotResponse,
 } from '../../services/memory/unifiedMemoryClient';
 import { formatAuDate } from '../../utils/formatAuDate';
-import { trustSourceLabel } from '../../services/memory/memoryTrustLabels';
+import { needsOwnerConfirm, trustSourceLabel } from '../../services/memory/memoryTrustLabels';
 
 interface UnifiedAgentMemoryPanelProps {
   domain: string;
@@ -160,6 +160,17 @@ export const UnifiedAgentMemoryPanel: React.FC<UnifiedAgentMemoryPanelProps> = (
       onRefreshParent?.();
     } else {
       setStatusMsg({ text: res.error || 'Could not forget fact.', type: 'error' });
+    }
+  };
+
+  const handleConfirmFact = async (factId: string) => {
+    setStatusMsg(null);
+    const res = await unifiedMemoryClient.confirmFact(factId);
+    if (res.ok) {
+      setStatusMsg({ text: 'Confirmed as yours.', type: 'success' });
+      await loadAll();
+    } else {
+      setStatusMsg({ text: res.error || 'Could not confirm this fact.', type: 'error' });
     }
   };
 
@@ -516,9 +527,19 @@ export const UnifiedAgentMemoryPanel: React.FC<UnifiedAgentMemoryPanelProps> = (
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[10px]">
                     <span className="text-gray-400 font-mono">
-                      {fact.domain || 'account'} · {fact.trustTier ? trustSourceLabel(fact.trustTier, fact.origin) : fact.id.slice(0, 12)}
+                      {fact.domain || 'account'} · {fact.trustTier ? `${trustSourceLabel(fact.trustTier, fact.origin)} · ` : ''}{fact.id.slice(0, 12)}
                     </span>
                     <div className="flex gap-3">
+                      {needsOwnerConfirm(fact.trustTier) && (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmFact(fact.id)}
+                          aria-label={`Confirm as yours: ${fact.text}`}
+                          className="text-green-400 hover:text-green-300 font-bold uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                        >
+                          Confirm
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

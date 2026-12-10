@@ -7,7 +7,8 @@ import { draftPersistenceService, DRAFT_KEYS } from '../services/state/draftPers
 import { productTelemetry } from '../services/analytics/productTelemetry';
 
 interface InputBarProps {
-  onSendMessage: (text: string) => void;
+  /** `pasted` is true when at least half of the sent text came from paste events. */
+  onSendMessage: (text: string, opts?: { pasted?: boolean }) => void;
   onVoiceToggle: () => void;
   isVoiceActive: boolean;
   isThinking: boolean;
@@ -17,6 +18,7 @@ interface InputBarProps {
 const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoiceActive, isThinking, mode }) => {
   const [inputValue, setInputValue] = useState(() => draftPersistenceService.getDraft(DRAFT_KEYS.CHAT_INPUT));
   const [showDraftNotice, setShowDraftNotice] = useState(() => draftPersistenceService.hasDraft(DRAFT_KEYS.CHAT_INPUT));
+  const [pastedChars, setPastedChars] = useState(0);
 
   useEffect(() => {
     if (showDraftNotice) {
@@ -38,8 +40,9 @@ const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoi
       const text = inputValue.trim();
       draftPersistenceService.clearDraft(DRAFT_KEYS.CHAT_INPUT);
       productTelemetry.recordFirstValue('chat');
-      onSendMessage(text);
+      onSendMessage(text, { pasted: pastedChars > 0 && pastedChars * 2 >= text.length });
       setInputValue('');
+      setPastedChars(0);
       setShowDraftNotice(false);
     }
   };
@@ -88,6 +91,10 @@ const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoi
             type="text"
             value={inputValue}
             onChange={handleInputChange}
+            onPaste={(e) => {
+              const pastedText = e.clipboardData.getData('text');
+              setPastedChars((n) => n + pastedText.length);
+            }}
             disabled={isThinking}
             placeholder={
               isThinking 
