@@ -17,6 +17,7 @@ import com.luminarasuite.app.core.model.AuditHistoryUpsertRequest
 import com.luminarasuite.app.core.model.AuditRunRequest
 import com.luminarasuite.app.core.model.AuditRunResponse
 import com.luminarasuite.app.core.model.AuthCredentialsRequest
+import com.luminarasuite.app.core.model.BrowserRenderedAuditResult
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerEvaluationResult
 import com.luminarasuite.app.core.model.CrewPrompts
@@ -181,6 +182,7 @@ class DefaultLuminaraRepository(
     private val vault: VaultStorage,
     private val firebase: FirebaseAccount = PassthroughFirebaseAccount,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val browserMesh: BrowserMeshGateway? = null,
 ) : LuminaraRepository {
     companion object {
         private val CRAWLER_CHECK_IDS =
@@ -299,7 +301,11 @@ class DefaultLuminaraRepository(
             }
         val result =
             try {
-                AuditCrew(api).run(domain, run, evaluation.checks, onStage)
+                val renderedFallback: (suspend (String) -> BrowserRenderedAuditResult?)? =
+                    browserMesh
+                        ?.takeIf { it.statusFlow.value?.online == true }
+                        ?.let { mesh -> { pageUrl -> mesh.runRenderedAudit(pageUrl).getOrNull() } }
+                AuditCrew(api, renderedPage = renderedFallback).run(domain, run, evaluation.checks, onStage)
             } catch (err: CancellationException) {
                 withContext(NonCancellable) { refundRun(run) }
                 throw err
@@ -919,6 +925,7 @@ class DefaultLuminaraRepository(
 
     override suspend fun signOut() {
         quotaState.value = null
+        browserMesh?.clearLocalState()
         dao.wipeLocalWorkspace()
         firebase.signOut()
         vault.clearSession()
