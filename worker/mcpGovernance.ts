@@ -68,7 +68,6 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   classify_cms_remediation: { risk: 'read', status: 'active' },
   prepare_cms_mcp_call: { risk: 'destructive', status: 'active' },
   create_dev_ticket_from_finding: { risk: 'write', status: 'active' },
-  compile_review_to_skill: { risk: 'write', status: 'active' },
   mint_habitat_token: { risk: 'write', status: 'active' },
   draft_fix: { risk: 'read', status: 'active' },
   // Named agents (spec 0031): each reads stored rows for one project

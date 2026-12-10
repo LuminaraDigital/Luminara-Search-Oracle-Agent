@@ -283,7 +283,7 @@ export async function rememberScopedFact(
         .first<{ id: string; kind: string | null; project_id: string | null }>();
       if (oldRow?.id) {
         if (!allowConstraintMutation && oldRow.kind === 'constraint') {
-          return { ok: false, error: 'Constraint rules cannot be superseded by a delegated agent credential.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
+          return { ok: false, error: 'Owner rules can be replaced only by the account owner in Luminara.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
         }
         if (input.restrictSupersedeProjectId && oldRow.project_id !== input.restrictSupersedeProjectId) {
           return { ok: false, error: 'Habitat token cannot supersede a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
@@ -389,7 +389,7 @@ export async function forgetScopedFact(
 
     if (!row) return { ok: false, deleted: false, error: 'Memory fact not found' };
     if (!allowConstraintDelete && row.kind === 'constraint') {
-      return { ok: false, deleted: false, error: 'Constraint rules cannot be deleted by a delegated agent credential.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
+      return { ok: false, deleted: false, error: 'Owner rules can be deleted only by the account owner in Luminara.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
     }
     if (restrictProjectId && row.project_id !== restrictProjectId) {
       return { ok: false, deleted: false, error: 'Habitat token cannot delete a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
