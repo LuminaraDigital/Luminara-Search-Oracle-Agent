@@ -7,6 +7,7 @@ import { billingId, json } from './workerUtils';
 import { putCounterBestEffort } from './securityHardening';
 import { randomId } from '../services/projects/projectUtils';
 import { OWNER_STAMPS, toTrustTier, trustWritesEnabled } from './memoryTrust';
+import { appendMemoryHistory } from './memoryRag';
 import { rememberScopedFact } from './unifiedMemoryRouter';
 
 const DAILY_INSERT_CAP = 100;
@@ -182,7 +183,7 @@ export async function confirmMemoryFact(env: Env, user: HostedIdentity, factId: 
   const now = Date.now();
   const statements = [
     env.DB.prepare(
-      `UPDATE memory_facts SET trust_tier = ?, origin = ?, updated_at = ? WHERE id = ? AND account_id = ?`,
+      `UPDATE memory_facts SET trust_tier = ?, origin = ?, updated_at = ? WHERE id = ? AND account_id = ? AND status = 'active'`,
     ).bind(tier, origin, now, row.id, accountId),
   ];
   if (row.kind === 'constraint') {
@@ -194,8 +195,8 @@ export async function confirmMemoryFact(env: Env, user: HostedIdentity, factId: 
       ).bind(tier, origin, accountId, row.domain, row.text.replace(/^\[[^\]]*\] /, '').slice(0, 200)),
     );
   }
-  await env.DB.batch(statements);
-  const { appendMemoryHistory } = await import('./memoryRag');
+  const [confirmed] = await env.DB.batch(statements);
+  if (Number(confirmed?.meta?.changes ?? 0) === 0) return json({ ok: false, error: 'Memory fact not found', code: 'NOT_FOUND' }, 404);
   await appendMemoryHistory(env, {
     accountId,
     memoryFactId: row.id,

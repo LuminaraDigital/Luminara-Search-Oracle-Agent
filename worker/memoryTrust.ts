@@ -49,7 +49,7 @@ export function chatStamp(channel: ChatChannel): TrustStamp {
   return trustStamp('chat_extracted', channel);
 }
 
-export const PASTED_CHAT_STAMP = trustStamp('agent_written', 'chat:paste');
+const PASTED_CHAT_STAMP = trustStamp('agent_written', 'chat:paste');
 
 /** Shape of a pasted web page: a link inside a long message. */
 const PASTED_PAGE_MIN_CHARS = 280;
@@ -99,10 +99,13 @@ export function tiersAtOrBelow(tier: TrustTier): TrustTier[] {
   return TRUST_TIERS.filter((t) => TRUST_RANK[t] <= TRUST_RANK[tier]);
 }
 
-/** Tiers whose facts count as the owner's own words or chat. */
+/** Tiers whose facts count as the owner's own words or chat (wider than the rule tiers below). */
 export function isOwnerTier(tier: TrustTier): boolean {
   return TRUST_RANK[tier] >= TRUST_RANK.chat_extracted;
 }
+
+/** SQL list of the tiers `isOwnerTier` accepts, derived from the same ranks so the two cannot drift. */
+export const OWNER_TIERS_SQL = TRUST_TIERS.filter(isOwnerTier).map((t) => `'${t}'`).join(', ');
 
 /** Label words shown to the AI next to each recalled fact. */
 export function recallLabel(tier: TrustTier, origin?: string | null): string {

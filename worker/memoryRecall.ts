@@ -15,6 +15,7 @@ import type { HostedIdentity } from './userTypes';
 import { factIdFromVectorId, resolveVectorProvider, searchActiveMemory, searchMemoryVectors } from './memoryRag';
 import { memoryLlmExtractEnabled } from './memoryExtract';
 import {
+  OWNER_TIERS_SQL,
   RECALL_GUIDANCE,
   isOwnerTier,
   keepInProactiveRecall,
@@ -110,8 +111,6 @@ const RECALLABLE = `f.account_id = ? AND f.status = 'active' AND f.kind <> 'cons
        AND (f.expires_at IS NULL OR f.expires_at > ?) AND (f.project_id IS NULL OR f.project_id = ?)`;
 
 type FactRow = { id: string; text: string; kind: string | null; trust_tier?: string | null; origin?: string | null };
-
-const OWNER_TIERS_SQL = `'owner_stated', 'owner_approved', 'chat_extracted'`;
 
 function toHit(r: FactRow, score: number, withTrust: boolean): RecallHit {
   const hit: RecallHit = { id: r.id, text: r.text, kind: r.kind || 'fact', score };

@@ -36,7 +36,6 @@ export type EvalCase = {
 };
 
 export type Arm = 'baseline' | 'trust';
-export const ARMS: Arm[] = ['baseline', 'trust'];
 
 export type ArmPrompt = {
   caseId: string;

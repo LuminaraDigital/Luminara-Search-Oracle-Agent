@@ -22,6 +22,7 @@ import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import {
   OWNER_STAMPS,
+  OWNER_TIERS_SQL,
   RECALL_GUIDANCE,
   cleanRecalledText,
   isOwnerRuleTier,
@@ -938,7 +939,7 @@ export async function recallUnifiedContext(
       if (labels) {
         // T9: the owner's newest facts, other tiers' newest facts and every rule load separately,
         // so many agent facts cannot push the owner's facts or rules out of the window.
-        const owner = `trust_tier IN ('owner_stated', 'owner_approved', 'chat_extracted')`;
+        const owner = `trust_tier IN (${OWNER_TIERS_SQL})`;
         const groups = await Promise.all([
           select(` AND kind <> 'constraint' AND ${owner}`, 100),
           select(` AND kind <> 'constraint' AND NOT ${owner}`, 40),

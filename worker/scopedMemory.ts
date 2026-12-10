@@ -72,10 +72,13 @@ export async function rememberConstraint(
       .bind(accountId, contentSha256)
       .first<{ id: string; kind: string | null; trust_tier: string | null }>();
     if (existing) {
-      // Only ever raises: a rule already at this writer's tier or above is left as it is.
-      const raises = TRUST_RANK[trust.tier] > TRUST_RANK[toTrustTier(existing.trust_tier)];
-      const becomesRule = existing.kind !== 'constraint' && TRUST_RANK[trust.tier] >= TRUST_RANK[toTrustTier(existing.trust_tier)];
-      if (trustWritesEnabled(env) && (raises || becomesRule)) {
+      // Only ever raises. A row above this writer is left as it is; a fact at the writer's tier or
+      // below becomes the rule, because the owner saving a rule outranks the same text as a fact.
+      const writerRank = TRUST_RANK[trust.tier];
+      const existingRank = TRUST_RANK[toTrustTier(existing.trust_tier)];
+      const upgrade =
+        trustWritesEnabled(env) && (writerRank > existingRank || (existing.kind !== 'constraint' && writerRank >= existingRank));
+      if (upgrade) {
         await env.DB.prepare(
           `UPDATE memory_facts
            SET kind = 'constraint', importance = 0.95, confidence = 0.95, trust_tier = ?, origin = ?, updated_at = ?
