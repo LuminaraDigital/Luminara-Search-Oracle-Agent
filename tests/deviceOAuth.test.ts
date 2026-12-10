@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
@@ -372,7 +373,7 @@ describe('RFC 8628 Device OAuth flow', () => {
   });
 
   it('keeps KV TTL >= 60 in final 59s, blocks erased accounts, preserves CORS & DEVICE_APPROVE routing, and retries 429', async () => {
-    const { env, DB } = makeEnv();
+    const { env } = makeEnv();
     const baseNow = Date.now();
     vi.useFakeTimers({ now: baseNow, toFake: ['Date'] });
 
@@ -489,6 +490,30 @@ describe('RFC 8628 Device OAuth flow', () => {
       expect(sleeps).toEqual([2000, 6000]);
       const loaded = defaultReadCredentials(credPath);
       expect(loaded?.accessToken).toBe('lm_live_disk_token_9999');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('spawns standaloneCli.ts status --json cleanly without crashing on TS imports', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'luminara-cli-bin-'));
+    const credPath = path.join(tmpDir, 'creds.json');
+    try {
+      const stdout = execFileSync(
+        process.execPath,
+        ['--experimental-strip-types', 'services/harness/standaloneCli.ts', 'status', '--json'],
+        {
+          cwd: process.cwd(),
+          env: { ...process.env, LUMINARA_CREDENTIALS_PATH: credPath },
+          encoding: 'utf8',
+        },
+      );
+      const parsed = JSON.parse(stdout.trim()) as {
+        authenticated: boolean;
+        credentialsPath: string;
+      };
+      expect(parsed.authenticated).toBe(false);
+      expect(parsed.credentialsPath).toBe(credPath);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

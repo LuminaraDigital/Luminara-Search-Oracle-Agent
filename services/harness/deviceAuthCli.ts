@@ -29,6 +29,8 @@ export type DeviceLoginOptions = {
 };
 
 export function defaultCredentialsPath(): string {
+  const override = process.env.LUMINARA_CREDENTIALS_PATH?.trim();
+  if (override) return path.resolve(override);
   return path.join(os.homedir(), '.luminara', 'credentials.json');
 }
 

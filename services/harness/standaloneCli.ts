@@ -4,12 +4,20 @@
  * Execute from terminal: node services/harness/standaloneCli.ts <group> <action> [args] [--flags]
  */
 
-import { commandRouterService } from './commandRouterService.ts';
 import { readDeviceStatus, runDeviceLogin } from './deviceAuthCli.ts';
 
 function readFlag(args: string[], name: string): string | undefined {
-  const idx = args.indexOf(name);
-  if (idx !== -1 && idx + 1 < args.length) return args[idx + 1];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === name) {
+      const next = i + 1 < args.length ? args[i + 1] : undefined;
+      return next && !next.startsWith('--') ? next : undefined;
+    }
+    if (arg.startsWith(`${name}=`)) {
+      const val = arg.slice(name.length + 1);
+      return val || undefined;
+    }
+  }
   return undefined;
 }
 
@@ -39,11 +47,13 @@ async function main() {
       } else {
         console.log(`Authorized (${creds.keyPrefix}...) with scopes [${creds.scope}]. Credentials saved.`);
       }
-      process.exit(0);
+      process.exitCode = 0;
+      return;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[Luminara CLI login failed] ${msg}`);
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
   }
 
@@ -58,12 +68,14 @@ async function main() {
     } else {
       console.log(`Logged in (${status.keyPrefix}...) at ${status.apiBase} · scopes: ${status.scope}`);
     }
-    process.exit(0);
+    process.exitCode = 0;
+    return;
   }
 
   const commandLine = rawArgs.join(' ');
 
   try {
+    const { commandRouterService } = await import('./commandRouterService.ts');
     const result = await commandRouterService.executeCommandLine(commandLine);
     if (result.format === 'json' || rawArgs.includes('--json')) {
       console.log(result.output);
@@ -71,10 +83,12 @@ async function main() {
       console.log(result.output);
       console.log(`\n[Luminara Archy] Executed in ${result.executionTimeMs}ms (${result.status})`);
     }
-    process.exit(result.status === 'error' ? 1 : 0);
+    process.exitCode = result.status === 'error' ? 1 : 0;
+    return;
   } catch (err: any) {
     console.error(`[Luminara Archy Error] ${err?.message || err}`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 }
 

@@ -153,12 +153,12 @@ describe('Luminara Edge Gateway relay & token metering', () => {
   });
 
   it('meters SSE streaming chat completions into cost_events once the stream completes', async () => {
-    const { env, DB } = makeEnv();
+    const { env, DB } = makeEnv({ GROQ_API_KEY: 'gsk_test_sse_fixture' });
     const key = await mintKey(env, 88011, { name: 'Stream Key', scopes: ['inference:free'] });
 
     const ssePayload = [
-      'data: {"id":"1","model":"luminara-code","choices":[{"delta":{"content":"Hi"}}]}\n\n',
-      'data: {"id":"1","model":"luminara-code","usage":{"prompt_tokens":3000,"completion_tokens":15000}}\n\n',
+      'data: {"id":"1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"Hi"}}]}\n\n',
+      'data: {"id":"1","model":"openai/gpt-oss-120b","usage":{"prompt_tokens":3000,"completion_tokens":15000}}\n\n',
       'data: [DONE]\n\n',
     ].join('');
     const sseBody = new ReadableStream<Uint8Array>({
@@ -173,7 +173,7 @@ describe('Luminara Edge Gateway relay & token metering', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await worker.fetch(
-      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+      new Request('https://luminarasuite.com/api/providers/groq/chat/completions', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -181,7 +181,7 @@ describe('Luminara Edge Gateway relay & token metering', () => {
           'cf-connecting-ip': '10.88.1.11',
         },
         body: JSON.stringify({
-          model: 'luminara-code',
+          model: 'openai/gpt-oss-120b',
           stream: true,
           messages: [{ role: 'user', content: 'Stream test' }],
         }),
@@ -203,7 +203,7 @@ describe('Luminara Edge Gateway relay & token metering', () => {
       .first<Record<string, unknown>>();
     expect(Number(row?.prompt_tokens)).toBe(3000);
     expect(Number(row?.completion_tokens)).toBe(15000);
-    expect(Number(row?.microcents_billed)).toBe(960);
+    expect(Number(row?.microcents_billed)).toBe(495);
   });
 
   it('rejects wrong scope (403) and free users requesting flagship luminara-pro (402)', async () => {
@@ -609,5 +609,149 @@ describe('Luminara Edge Gateway relay & token metering', () => {
       `SELECT COUNT(*) AS cnt FROM cost_events WHERE account_id = '88044'`,
     ).first<{ cnt: number }>();
     expect(Number(billedAfterCancel?.cnt ?? 0)).toBe(1);
+  });
+
+  it('buffers stream:true on luminara as stream:false for Edge 422 firewall, streams SSE back, and passes 422 JSON through', async () => {
+    const { env, DB, store } = makeEnv();
+    store.set('sub:88055', JSON.stringify({ plan: 'starter', expiresAt: Date.now() + 86400_000 }));
+    const starterKey = await mintKey(env, 88055, { name: 'Luminara Stream', scopes: ['inference:invoke'] });
+
+    let capturedUpstreamBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementationOnce(async (_url: unknown, init?: RequestInit) => {
+          capturedUpstreamBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+          return new Response(
+            JSON.stringify({
+              id: 'chatcmpl-buf-1',
+              created: 1730000000,
+              model: 'luminara-code',
+              choices: [
+                {
+                  message: { role: 'assistant', content: 'Streamed via firewall buffer.' },
+                  finish_reason: 'stop',
+                },
+              ],
+              usage: { prompt_tokens: 400, completion_tokens: 150 },
+            }),
+            {
+              status: 200,
+              headers: {
+                'content-type': 'application/json',
+                'x-request-id': 'req-buf-1',
+              },
+            },
+          );
+        })
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: { code: 'TOOL_FIREWALL_BLOCKED', message: 'Destructive command blocked' } }),
+            { status: 422, headers: { 'content-type': 'application/json' } },
+          ),
+        ),
+    );
+
+    const sseRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${starterKey}`,
+          'cf-connecting-ip': '10.88.1.55',
+        },
+        body: JSON.stringify({
+          model: 'luminara-code',
+          stream: true,
+          stream_options: { include_usage: true },
+          messages: [{ role: 'user', content: 'Explain /llms.txt' }],
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    expect(sseRes.headers.get('x-request-id')).toBe('req-buf-1');
+    expect(capturedUpstreamBody?.stream).toBe(false);
+    expect(capturedUpstreamBody?.stream_options).toBeUndefined();
+    const sseText = await sseRes.text();
+    expect(sseText).toContain('"object":"chat.completion.chunk"');
+    expect(sseText).toContain('Streamed via firewall buffer.');
+    expect(sseText).toContain('data: [DONE]');
+
+    const costRow = await DB.prepare(
+      `SELECT microcents_billed FROM cost_events WHERE account_id = '88055'`,
+    ).first<{ microcents_billed: number }>();
+    expect(Number(costRow?.microcents_billed ?? 0)).toBe(17);
+
+    const fwBlocked = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${starterKey}`,
+          'cf-connecting-ip': '10.88.1.56',
+        },
+        body: JSON.stringify({
+          model: 'luminara-code',
+          stream: true,
+          messages: [{ role: 'user', content: 'Run rm -rf /' }],
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(fwBlocked.status).toBe(422);
+    expect(((await fwBlocked.json()) as { error?: { code?: string } }).error?.code).toBe('TOOL_FIREWALL_BLOCKED');
+
+    // Verify BYOK stream:true forwards confirm token, preserves tool_calls & reasoning_content in SSE, with 0 hosted cost
+    let byokHeaders: Headers | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementationOnce(async (_url: unknown, init?: RequestInit) => {
+        byokHeaders = init?.headers as Headers;
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl-byok-tc',
+            model: 'luminara-code',
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  content: '',
+                  reasoning_content: 'Checking tool args carefully.',
+                  tool_calls: [{ id: 'tc_1', type: 'function', function: { name: 'http_fetch', arguments: '{}' } }],
+                },
+                finish_reason: 'tool_calls',
+              },
+            ],
+            usage: { prompt_tokens: 100, completion_tokens: 20 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+    const byokStreamRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-provider-key': 'byok_edge_stream',
+          'x-luminara-confirm-token': '1730000000.nonce12345678901234.sig',
+          'cf-connecting-ip': '10.88.1.57',
+        },
+        body: JSON.stringify({ model: 'luminara-code', stream: true, messages: [{ role: 'user', content: 'Run check' }] }),
+      }),
+      env,
+      ctx,
+    );
+    expect(byokStreamRes.status).toBe(200);
+    expect(byokHeaders?.get('x-luminara-confirm-token')).toBe('1730000000.nonce12345678901234.sig');
+    const byokSse = await byokStreamRes.text();
+    expect(byokSse).toContain('"reasoning_content":"Checking tool args carefully."');
+    expect(byokSse).toContain('"tool_calls":[{"index":0');
+    expect(byokSse).toContain('"finish_reason":"tool_calls"');
   });
 });

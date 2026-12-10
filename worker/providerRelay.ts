@@ -149,6 +149,57 @@ export function upstreamErrorExcerpt(bodyText: string): { code: string | null; t
   };
 }
 
+/**
+ * Synthesize OpenAI-compatible SSE frames from a firewall-buffered JSON completion
+ * so callers requesting stream:true on luminara still flow through the Edge 422 firewall.
+ */
+export function jsonCompletionToOpenAiSse(payload: Record<string, unknown>): string {
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  const id = typeof safePayload.id === 'string' && safePayload.id ? safePayload.id : `chatcmpl-${crypto.randomUUID()}`;
+  const created = typeof safePayload.created === 'number' && Number.isFinite(safePayload.created)
+    ? safePayload.created
+    : Math.floor(Date.now() / 1000);
+  const model = typeof safePayload.model === 'string' && safePayload.model ? safePayload.model : 'luminara-code';
+  const choicesRaw = Array.isArray(safePayload.choices) ? safePayload.choices : [];
+  const first = (choicesRaw[0] && typeof choicesRaw[0] === 'object' ? choicesRaw[0] : {}) as {
+    message?: { content?: unknown; tool_calls?: unknown; reasoning_content?: unknown };
+    finish_reason?: unknown;
+  };
+  const msg = first.message ?? {};
+  const content = typeof msg.content === 'string' ? msg.content : '';
+  const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
+  const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : undefined;
+  const finishReason = typeof first.finish_reason === 'string' && first.finish_reason ? first.finish_reason : 'stop';
+
+  const delta: Record<string, unknown> = { role: 'assistant', content };
+  if (reasoning) delta.reasoning_content = reasoning;
+  if (toolCalls && toolCalls.length > 0) {
+    delta.tool_calls = toolCalls.map((tc, idx) => ({
+      index: idx,
+      ...(tc && typeof tc === 'object' ? (tc as Record<string, unknown>) : {}),
+    }));
+  }
+
+  return [
+    `data: ${JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    })}\n\n`,
+    `data: ${JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model,
+      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+      ...(safePayload.usage ? { usage: safePayload.usage } : {}),
+    })}\n\n`,
+    'data: [DONE]\n\n',
+  ].join('');
+}
+
 export const PROVIDERS: Record<string, ProviderSpec> = {
   groq: {
     base: 'https://api.groq.com/openai/v1',
@@ -714,16 +765,23 @@ export async function proxyProvider(
 
   const deliver = async (response: Response): Promise<Response> => {
     if (auditCoveredToken && response.ok) await noteAuditRunSuccess(env, auditCoveredToken);
-    if (!userKey && response.ok && scoutAccountId) {
-      const ct = (response.headers.get('content-type') || '').toLowerCase();
-      if (isChatCompletionsPath(providerId, subPath) && ct.includes('application/json')) {
-        try {
-          const parsed = (await response.clone().json()) as {
-            model?: unknown;
-            x_fallback?: unknown;
-            choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown } }>;
-            usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
-          };
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    const luminaraBufferedSse =
+      providerId === 'luminara' &&
+      isChatCompletionsPath(providerId, subPath) &&
+      Boolean(body && typeof body === 'object' && !Array.isArray(body) && (body as { stream?: unknown }).stream === true) &&
+      response.ok &&
+      ct.includes('application/json');
+
+    if (response.ok && isChatCompletionsPath(providerId, subPath) && ct.includes('application/json') && (luminaraBufferedSse || (!userKey && scoutAccountId))) {
+      try {
+        const parsed = (await response.clone().json()) as Record<string, unknown> & {
+          model?: unknown;
+          x_fallback?: unknown;
+          choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown } }>;
+          usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+        };
+        if (!userKey && scoutAccountId) {
           const responseModel = typeof parsed?.model === 'string' && parsed.model.trim() ? parsed.model.trim() : null;
           const isFallbackResponse = response.headers.has('x-provider-fallback') || Boolean(parsed?.x_fallback);
           const resolvedModel = responseModel ?? requestedModel();
@@ -760,10 +818,27 @@ export async function proxyProvider(
               byok: false,
             }).catch(() => undefined);
           }
-        } catch {
-          /* usage metering must never break a completed response */
         }
-      } else if (isChatCompletionsPath(providerId, subPath) && ct.includes('text/event-stream') && response.body) {
+        if (luminaraBufferedSse) {
+          await response.body?.cancel?.().catch(() => undefined);
+          const sseHeaders = new Headers(response.headers);
+          sseHeaders.set('content-type', 'text/event-stream; charset=utf-8');
+          sseHeaders.set('cache-control', 'no-cache');
+          sseHeaders.delete('content-length');
+          const sseRes = new Response(jsonCompletionToOpenAiSse(parsed), {
+            status: 200,
+            headers: sseHeaders,
+          });
+          return apiKeyRateHeaders ? withRateLimitHeaders(sseRes, apiKeyRateHeaders) : sseRes;
+        }
+      } catch {
+        /* usage metering must never break a completed response */
+      }
+      if (!userKey && scoutAccountId) {
+        return apiKeyRateHeaders ? withRateLimitHeaders(response, apiKeyRateHeaders) : response;
+      }
+    } else if (!userKey && response.ok && scoutAccountId) {
+      if (isChatCompletionsPath(providerId, subPath) && ct.includes('text/event-stream') && response.body) {
         const accountForStream = scoutAccountId;
         const keyForStream = apiKeyIdentity?.keyId;
         const fallbackModel = requestedModel();
@@ -968,6 +1043,12 @@ export async function proxyProvider(
   headers.set('content-type', request.headers.get('content-type') || 'application/json');
   const accept = request.headers.get('accept');
   if (accept) headers.set('accept', accept);
+  if (providerId === 'luminara') {
+    for (const hdr of ['x-luminara-confirm-token', 'x-luminara-model', 'x-request-id']) {
+      const val = request.headers.get(hdr)?.trim();
+      if (val) headers.set(hdr, val);
+    }
+  }
 
   let body: unknown = undefined;
   if (request.method !== 'GET') {
@@ -1091,24 +1172,34 @@ export async function proxyProvider(
     }
   }
 
-  const upstreamPayload =
+  const luminaraBufferedRequest =
+    providerId === 'luminara' &&
+    isChatCompletionsPath(providerId, subPath) &&
+    Boolean(body && typeof body === 'object' && !Array.isArray(body) && (body as { stream?: unknown }).stream === true);
+  let upstreamPayload: unknown = body;
+  if (luminaraBufferedRequest && body && typeof body === 'object' && !Array.isArray(body)) {
+    const cloned: Record<string, unknown> = { ...(body as Record<string, unknown>), stream: false };
+    delete cloned.stream_options;
+    upstreamPayload = cloned;
+  } else if (
     !userKey &&
     isChatCompletionsPath(providerId, subPath) &&
     body &&
     typeof body === 'object' &&
     !Array.isArray(body) &&
     (body as { stream?: unknown }).stream === true
-      ? {
-          ...(body as Record<string, unknown>),
-          stream_options: {
-            include_usage: true,
-            ...(typeof (body as { stream_options?: unknown }).stream_options === 'object' &&
-            (body as { stream_options?: unknown }).stream_options !== null
-              ? ((body as { stream_options: Record<string, unknown> }).stream_options)
-              : {}),
-          },
-        }
-      : body;
+  ) {
+    upstreamPayload = {
+      ...(body as Record<string, unknown>),
+      stream_options: {
+        include_usage: true,
+        ...(typeof (body as { stream_options?: unknown }).stream_options === 'object' &&
+        (body as { stream_options?: unknown }).stream_options !== null
+          ? ((body as { stream_options: Record<string, unknown> }).stream_options)
+          : {}),
+      },
+    };
+  }
   const upstreamBody =
     request.method === 'GET' ? undefined : typeof upstreamPayload === 'string' ? upstreamPayload : JSON.stringify(upstreamPayload);
   const callUpstream = (hdrs: Headers) => {
