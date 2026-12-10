@@ -9,7 +9,7 @@ export const telegramApi = async (
   env: Pick<Env, 'BOT_TOKEN'>,
   method: string,
   payload: Record<string, unknown>,
-): Promise<{ ok: boolean; result?: any; description?: string }> => {
+): Promise<{ ok: boolean; result?: any; description?: string; error_code?: number }> => {
   if (!env.BOT_TOKEN) return { ok: false, description: 'BOT_TOKEN is not configured' };
   try {
     const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -21,6 +21,7 @@ export const telegramApi = async (
       ok: boolean;
       result?: any;
       description?: string;
+      error_code?: number;
     };
     return data;
   } catch (err: any) {

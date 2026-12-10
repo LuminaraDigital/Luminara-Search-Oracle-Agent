@@ -8,11 +8,14 @@ import { VALID_CARDS } from '../shared/cards/fixtures';
 import type { ApprovalCard, OrbitCard, ProgressCard, ResultCard } from '../shared/cards/types';
 import {
   CALLBACK_DATA_MAX_BYTES,
+  TELEGRAM_TEXT_MAX,
   approvalPushMessage,
   cardToTelegramMessage,
+  clampMessageText,
   declineCallbackData,
   declineOutcomeMessage,
   escapeHtml,
+  noAutoLink,
   parseCallbackData,
   type TelegramButton,
 } from '../worker/telegramCards';
@@ -30,7 +33,8 @@ describe('cardToTelegramMessage: one message per card kind', () => {
     const msg = cardToTelegramMessage(approval, { appUrl: APP });
     expect(msg.parse_mode).toBe('HTML');
     expect(msg.text).toContain('<b>Fixer asks for your OK</b>');
-    expect(msg.text).toContain('publish a title change on example.com/services');
+    // A zero-width space after the dot keeps the host from turning into a link.
+    expect(msg.text).toContain('publish a title change on example.\u200Bcom/services');
     expect(msg.text).toContain('Risk: medium');
     expect(msg.text).toContain('Cost: $1.50');
     expect(labels(approval)).toEqual(['Show me', 'Not this one']);
@@ -187,5 +191,85 @@ describe('approvalPushMessage: the lock-screen text names the teammate and the a
     expect(m.text).not.toContain(UUID);
     expect(m.text).not.toMatch(/Why|Cost|Risk|Expires/);
     expect(m.reply_markup?.inline_keyboard[0].map((b) => b.text)).toEqual(['Show me', 'Not this one']);
+  });
+});
+
+describe('noAutoLink: card text never becomes a link, a mention, a hashtag or a command', () => {
+  const Z = '\u200B';
+  it('breaks a web address, a mention, a hashtag and a command', () => {
+    expect(noAutoLink('see evil.com/login now')).toBe(`see evil.${Z}com/login now`);
+    expect(noAutoLink('@someone')).toBe(`@${Z}someone`);
+    expect(noAutoLink('#tag')).toBe(`#${Z}tag`);
+    expect(noAutoLink('/start')).toBe(`/${Z}start`);
+    expect(noAutoLink('try /start or /help')).toBe(`try /${Z}start or /${Z}help`);
+  });
+  it('leaves a normal sentence, with its full stop at the end, byte for byte', () => {
+    for (const text of ['Nothing runs until you approve it in the app.', 'I checked it. It is fine.', 'Done. Then it stops...', 'a/b and 3/4']) {
+      expect(noAutoLink(text)).toBe(text);
+    }
+  });
+  it('is applied to every dynamic field of a message, and not to the button labels or URLs', () => {
+    const hostile: ApprovalCard = {
+      ...approval,
+      teammate: 'Fixer',
+      action: 'open evil.com/login',
+      target: 'www.evil.com',
+      why: 'ask @someone about #tag, then /start',
+    };
+    const msg = cardToTelegramMessage(hostile, { appUrl: APP });
+    expect(msg.text).toContain(`evil.${Z}com/login`);
+    expect(msg.text).toContain(`www.${Z}evil.${Z}com`);
+    expect(msg.text).toContain(`@${Z}someone`);
+    expect(msg.text).toContain(`#${Z}tag`);
+    expect(msg.text).toContain(`/${Z}start`);
+    expect(msg.text).not.toMatch(/evil\.com|@someone|#tag|\/start/);
+    // The real buttons are untouched.
+    expect(labels(hostile)).toEqual(['Show me', 'Not this one']);
+    expect(webAppUrl(buttons(hostile)[0])).toBe(`https://www.luminarasuite.com/?mcp_approval=${UUID}`);
+    expect(JSON.stringify(msg.reply_markup)).not.toContain(Z);
+    // The cost line keeps its decimal point: it is a number, not an address.
+    expect(msg.text).toContain('Cost: $1.50');
+  });
+  it('covers the other card kinds and the push', () => {
+    const sentence = cardToTelegramMessage(VALID_CARDS.question, { appUrl: APP }).text;
+    expect(sentence).not.toMatch(/[a-z]\.[a-z]/);
+    expect(approvalPushMessage({ teammate: 'Fixer', action: 'run evil.com', requestId: UUID }).text).toContain(`evil.${Z}com`);
+    expect(declineOutcomeMessage({ teammate: 'Fixer', action: 'run evil.com', outcome: 'declined' }).text).toContain(`evil.${Z}com`);
+  });
+});
+
+describe('clampMessageText: a message never exceeds what Telegram accepts', () => {
+  it('leaves a short message alone', () => {
+    expect(clampMessageText('hello')).toBe('hello');
+    expect(clampMessageText('x'.repeat(TELEGRAM_TEXT_MAX))).toHaveLength(TELEGRAM_TEXT_MAX);
+  });
+  it('cuts to the limit with an ellipsis', () => {
+    const out = clampMessageText('x'.repeat(TELEGRAM_TEXT_MAX + 500));
+    expect(out.length).toBeLessThanOrEqual(TELEGRAM_TEXT_MAX);
+    expect(out.endsWith('\u2026')).toBe(true);
+  });
+  it('never cuts a character in half', () => {
+    const out = clampMessageText('a'.repeat(TELEGRAM_TEXT_MAX - 2) + '\u{1F600}\u{1F600}\u{1F600}');
+    expect(out.length).toBeLessThanOrEqual(TELEGRAM_TEXT_MAX);
+    expect(out).not.toMatch(/[\uD800-\uDBFF]$/);
+    expect(out).not.toMatch(/[\uD800-\uDBFF][^\uDC00-\uDFFF]/);
+  });
+  it('does not leave half a tag, half an entity or an open <b> behind', () => {
+    const tail = clampMessageText(`<b>${'y'.repeat(TELEGRAM_TEXT_MAX + 50)}</b>`);
+    expect(tail.length).toBeLessThanOrEqual(TELEGRAM_TEXT_MAX);
+    expect(tail.endsWith('\u2026</b>')).toBe(true);
+    // The cut lands inside an entity ("&a") and inside a tag ("<b"): both are dropped, not sent broken.
+    const entity = clampMessageText('x'.repeat(TELEGRAM_TEXT_MAX - 7) + '&amp;&amp;&amp;');
+    expect(entity).not.toMatch(/&[a-z]*\u2026?$/);
+    expect(entity.endsWith('x\u2026')).toBe(true);
+    const tag = clampMessageText('x'.repeat(TELEGRAM_TEXT_MAX - 7) + '<b>bold</b>');
+    expect(tag).not.toMatch(/<[^>]*\u2026?$/);
+    expect(tag.endsWith('x\u2026')).toBe(true);
+  });
+  it('is applied to every card message', () => {
+    const huge: ApprovalCard = { ...approval, why: 'w'.repeat(9000), action: 'a'.repeat(9000) };
+    const msg = cardToTelegramMessage(huge, { appUrl: APP });
+    expect(msg.text.length).toBeLessThanOrEqual(TELEGRAM_TEXT_MAX);
+    expect(msg.reply_markup?.inline_keyboard[0]).toHaveLength(2);
   });
 });

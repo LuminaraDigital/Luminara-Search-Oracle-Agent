@@ -45,7 +45,48 @@ export function escapeHtml(value: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-const bold = (s: string) => `<b>${escapeHtml(s)}</b>`;
+const ZWSP = '\u200B';
+
+/**
+ * Telegram turns text that looks like a link, a mention, a hashtag or a command into a tappable one.
+ * Card text is data, so every dynamic string loses that: a zero-width space goes after a full stop between
+ * two letters or digits, after @ and #, and after a / that starts a word. Ordinary sentences, with their
+ * full stops at the end of a word, are untouched. Applied here only, never in the shared card or the feed.
+ * Button labels and real button URLs do not pass through it.
+ */
+export function noAutoLink(value: string): string {
+  return value
+    .replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, `.${ZWSP}`)
+    .replace(/[@#]/g, (m) => `${m}${ZWSP}`)
+    .replace(/(?<!\S)\/(?=\S)/g, `/${ZWSP}`);
+}
+
+/** Dynamic text for a message: no auto-links, then escaped. */
+const safe = (value: unknown) => escapeHtml(noAutoLink(String(value ?? '')));
+
+const bold = (s: string) => `<b>${safe(s)}</b>`;
+
+/** Telegram refuses a message longer than this many characters. */
+export const TELEGRAM_TEXT_MAX = 4096;
+
+/**
+ * Cuts HTML message text to the limit at a code-point boundary, adds an ellipsis, and repairs what the cut
+ * may have broken: half a tag, half an entity, an unclosed <b>.
+ */
+export function clampMessageText(text: string, max = TELEGRAM_TEXT_MAX): string {
+  if (text.length <= max) return text;
+  const points = Array.from(text);
+  let out = '';
+  for (const p of points) {
+    // Room for the ellipsis and a closing </b> the cut may need.
+    if (out.length + p.length > max - 5) break;
+    out += p;
+  }
+  out = out.replace(/<[^>]*$/, '').replace(/&[a-z]{0,5}$/, '');
+  const open = (out.match(/<b>/g) ?? []).length - (out.match(/<\/b>/g) ?? []).length;
+  const closing = open > 0 ? '</b>'.repeat(open) : '';
+  return `${out}\u2026${closing}`;
+}
 
 /** The Mini App address with a query. Always the site root, so a stray path in WEBAPP_URL cannot leak into a button. */
 export function miniAppUrl(appUrl: string | undefined, params: Record<string, string>): string {
@@ -122,8 +163,8 @@ function approvalMessage(card: ApprovalCard, appUrl?: string): TelegramMessage {
   return {
     text: lines(
       bold(`${card.teammate} asks for your OK`),
-      escapeHtml(`${card.action} on ${card.target}`),
-      escapeHtml(`Why: ${card.why}`),
+      safe(`${card.action} on ${card.target}`),
+      safe(`Why: ${card.why}`),
       cost === null ? null : escapeHtml(cost),
       escapeHtml(`Risk: ${card.risk}`),
       escapeHtml(`Expires: ${day(card.expires)}`),
@@ -139,7 +180,7 @@ function progressMessage(card: ProgressCard, appUrl?: string): TelegramMessage {
   return {
     text: lines(
       bold(`${card.teammate} is working on ${card.project}`),
-      escapeHtml(`Now: ${card.step}`),
+      safe(`Now: ${card.step}`),
       escapeHtml(progressText(card.done, card.total)),
       escapeHtml(`Started: ${day(card.started)}`),
     ),
@@ -164,7 +205,7 @@ function resultMessage(card: ResultCard, appUrl?: string): TelegramMessage {
   return {
     text: lines(
       bold(`${card.teammate} reports`),
-      escapeHtml(card.verdict),
+      safe(card.verdict),
       escapeHtml(`Checked: ${day(card.checked)}`),
       escapeHtml(`Evidence links: ${n}`),
     ),
@@ -176,7 +217,7 @@ function resultMessage(card: ResultCard, appUrl?: string): TelegramMessage {
 
 function suggestionMessage(card: SuggestionCard, appUrl?: string): TelegramMessage {
   return {
-    text: lines(bold(`${card.teammate} suggests`), escapeHtml(card.action), escapeHtml(`Why: ${card.reason}`)),
+    text: lines(bold(`${card.teammate} suggests`), safe(card.action), safe(`Why: ${card.reason}`)),
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
     reply_markup: {
@@ -192,7 +233,7 @@ function suggestionMessage(card: SuggestionCard, appUrl?: string): TelegramMessa
 /** No answer route exists yet, so a question is a sentence with no buttons. */
 function questionMessage(card: QuestionCard): TelegramMessage {
   return {
-    text: escapeHtml(cardToSentence(card)),
+    text: safe(cardToSentence(card)),
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
   };
@@ -200,6 +241,11 @@ function questionMessage(card: QuestionCard): TelegramMessage {
 
 /** Assumes a card that already passed validateCard; every string is escaped either way. */
 export function cardToTelegramMessage(card: OrbitCard, options: CardMessageOptions = {}): TelegramMessage {
+  const message = buildCardMessage(card, options);
+  return { ...message, text: clampMessageText(message.text) };
+}
+
+function buildCardMessage(card: OrbitCard, options: CardMessageOptions): TelegramMessage {
   switch (card.kind) {
     case 'approval':
       return approvalMessage(card, options.appUrl);
@@ -223,7 +269,7 @@ export function approvalPushMessage(input: { teammate: string; action: string; r
   const keyboard: TelegramButton[] = [{ text: 'Show me', web_app: { url: approvalAppUrl(input.appUrl, input.requestId) } }];
   if (decline) keyboard.push({ text: 'Not this one', callback_data: decline });
   return {
-    text: lines(bold(`${input.teammate} asks for your OK`), escapeHtml(`Wants to ${input.action}.`), escapeHtml('Tap Show me for the details.')),
+    text: lines(bold(`${input.teammate} asks for your OK`), safe(`Wants to ${input.action}.`), escapeHtml('Tap Show me for the details.')),
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
     reply_markup: { inline_keyboard: [keyboard] },

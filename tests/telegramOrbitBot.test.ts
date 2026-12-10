@@ -7,23 +7,48 @@ import worker from '../worker/index';
 import type { Env } from '../worker/env';
 import { approveActionRequest, createActionRequest, getOwnedToolRequest } from '../worker/mcpGovernance';
 import { handleTelegramUpdate } from '../worker/telegramBot';
-import { readApprovalPush, sendApprovalPush } from '../worker/telegramApprovalPush';
+import { cardToTelegramMessage } from '../worker/telegramCards';
+import { readActivityCards } from '../worker/orbitActivity';
+import { compileDenialRule } from '../worker/denialRule';
+import { enforceDualRateLimit } from '../worker/securityHardening';
+import { OPT_IN_TTL_SECONDS, readApprovalPush, sendApprovalPush } from '../worker/telegramApprovalPush';
 import { upsertAppUser } from '../worker/userStore';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
+
+// A pass-through wrapper, so one test can make a single card fail to build.
+vi.mock('../worker/telegramCards', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../worker/telegramCards')>();
+  return { ...actual, cardToTelegramMessage: vi.fn(actual.cardToTelegramMessage) };
+});
+vi.mock('../worker/denialRule', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../worker/denialRule')>();
+  return { ...actual, compileDenialRule: vi.fn(actual.compileDenialRule) };
+});
+vi.mock('../worker/orbitActivity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../worker/orbitActivity')>();
+  return { ...actual, readActivityCards: vi.fn(actual.readActivityCards) };
+});
+const realReadActivityCards = (await vi.importActual<typeof import('../worker/orbitActivity')>('../worker/orbitActivity')).readActivityCards;
+const realCardToTelegramMessage = (await vi.importActual<typeof import('../worker/telegramCards')>('../worker/telegramCards')).cardToTelegramMessage;
 
 type Call = { method: string; body: Record<string, any> };
 
 let calls: Call[] = [];
-let telegramFails: 'no' | 'throw' | 'not_ok' = 'no';
+let telegramFails: 'no' | 'throw' | 'not_ok' | 'blocked' | 'chat_gone' | 'busy' = 'no';
+const kvTtl = new Map<string, number | undefined>();
 
 function installTelegram() {
   calls = [];
   telegramFails = 'no';
+  kvTtl.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = String(url).split('/').pop() as string;
     calls.push({ method, body: JSON.parse(String(init?.body ?? '{}')) });
     if (telegramFails === 'throw') throw new Error('network down');
     if (telegramFails === 'not_ok') return new Response(JSON.stringify({ ok: false, description: 'Forbidden: bot was blocked by the user' }));
+    if (telegramFails === 'blocked') return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
+    if (telegramFails === 'chat_gone') return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: chat not found' }));
+    if (telegramFails === 'busy') return new Response(JSON.stringify({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 5' }));
     return new Response(JSON.stringify({ ok: true, result: {} }));
   }));
 }
@@ -37,7 +62,10 @@ function mockKv(store = new Map<string, string>()): KVNamespace {
       if (v === undefined) return null;
       return type === 'json' ? JSON.parse(v) : v;
     },
-    put: async (key: string, value: string) => { store.set(key, value); },
+    put: async (key: string, value: string, opts?: { expirationTtl?: number }) => {
+      store.set(key, value);
+      kvTtl.set(key, opts?.expirationTtl);
+    },
     delete: async (key: string) => { store.delete(key); },
   } as unknown as KVNamespace;
 }
@@ -86,6 +114,9 @@ const tap = (from: number, data: string, over: Record<string, unknown> = {}) => 
 
 let env: Env;
 beforeEach(async () => {
+  vi.mocked(cardToTelegramMessage).mockImplementation(realCardToTelegramMessage);
+  vi.mocked(readActivityCards).mockImplementation(realReadActivityCards);
+  vi.mocked(compileDenialRule).mockClear();
   installTelegram();
   env = makeEnv();
   await seedUsers(env);
@@ -272,9 +303,18 @@ describe('/home', () => {
 
   it('answers plainly when the cards cannot be read', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    (env.DB as SqliteD1).sqlite.exec('DROP TABLE audit_runs');
+    vi.mocked(readActivityCards).mockRejectedValueOnce(new Error('db down'));
     await home();
     expect(texts()[0]).toMatch(/could not read your activity/);
+  });
+
+  it('shows what it can read when one source fails (the feed counts it as empty)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await pending(env);
+    (env.DB as SqliteD1).sqlite.exec('DROP TABLE audit_runs');
+    await home();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toContain('asks for your OK');
   });
 });
 
@@ -467,5 +507,176 @@ describe('ownership helper', () => {
     const id = await pending(env);
     expect(await getOwnedToolRequest(env, id, 'acc_other')).toBeNull();
     expect((await getOwnedToolRequest(env, id, ACCOUNT))?.id).toBe(id);
+  });
+});
+
+describe('decline callback: only a private chat counts', () => {
+  it('a tap with no message attached changes nothing', async () => {
+    const id = await pending(env);
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`, { message: undefined }), env);
+    expect(status(env, id).status).toBe('pending');
+    expect(sent('answerCallbackQuery')).toHaveLength(1);
+    expect(sent('editMessageText')).toHaveLength(0);
+  });
+
+  it('a tap whose message carries no chat type changes nothing', async () => {
+    const id = await pending(env);
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`, { message: { message_id: 1, chat: { id: OWNER } } }), env);
+    expect(status(env, id).status).toBe('pending');
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`, { message: { message_id: 1 } }), env);
+    expect(status(env, id).status).toBe('pending');
+  });
+
+  it('a tap from a private chat still declines', async () => {
+    const id = await pending(env);
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`), env);
+    expect(status(env, id).status).toBe('denied');
+  });
+});
+
+describe('/home: one bad card does not hide the rest', () => {
+  it('sends the other cards when one cannot be built', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 3; i++) await pending(env, 'prepare_cms_mcp_call', { i });
+    vi.mocked(cardToTelegramMessage).mockImplementationOnce(() => { throw new Error('bad card'); });
+    await handleTelegramUpdate(message(OWNER, '/home'), env);
+    expect(sent()).toHaveLength(2);
+    expect(sent().every((c) => String(c.body.text).includes('asks for your OK'))).toBe(true);
+  });
+
+  it('shares the activity feed\'s per-account limit and counts once', async () => {
+    // 59 reads of GET /api/activity from the same account, then /home is the 60th and the next is refused.
+    for (let i = 0; i < 59; i++) await enforceDualRateLimit(env, { action: 'orbit_activity', accountId: ACCOUNT, ip: '203.0.113.7', limitPerKey: 60, windowSec: 60 });
+    await handleTelegramUpdate(message(OWNER, '/home'), env);
+    expect(String(sent()[0].body.text)).toMatch(/Nothing needs you/);
+    calls.length = 0;
+    await handleTelegramUpdate(message(OWNER, '/home'), env);
+    expect(sent().map((c) => c.body.text)).toEqual(['Too many /home requests. Try again in a few minutes.']);
+  });
+});
+
+describe('approval push: the hourly cap', () => {
+  const OTHER_LOGIN = 88004;
+  const OTHER_ACCOUNT = 'acc_other';
+  const input = (n: number, accountId = ACCOUNT) => ({ requestId: `req${n}`, accountId, toolName: 'browse_goal' });
+  const optIn = (from = OWNER) => handleTelegramUpdate(message(from, '/approvals on'), env).then(() => { calls.length = 0; });
+
+  it('sends five, then one note, then nothing', async () => {
+    await optIn();
+    const results: string[] = [];
+    for (let n = 1; n <= 7; n++) results.push(await sendApprovalPush(env, input(n)));
+    expect(results).toEqual(['sent', 'sent', 'sent', 'sent', 'sent', 'noted', 'capped']);
+    expect(sent()).toHaveLength(6);
+    expect(sent()[5].body.text).toBe('More requests are waiting. Open the app to see them.');
+    expect(sent()[5].body.reply_markup.inline_keyboard[0][0].web_app.url).toBe('https://luminarasuite.com/?orbit_open=home');
+    // Nothing else was sent, and the note carries no request detail.
+    expect(sent().slice(0, 5).every((c) => String(c.body.text).includes('asks for your OK'))).toBe(true);
+  });
+
+  it('counts per account: another account is not held back', async () => {
+    await upsertAppUser(env, { id: String(OTHER_LOGIN), source: 'telegram' });
+    (env.DB as SqliteD1).sqlite.prepare('UPDATE users SET account_id = ? WHERE id = ?').run(OTHER_ACCOUNT, String(OTHER_LOGIN));
+    await optIn();
+    await optIn(OTHER_LOGIN);
+    for (let n = 1; n <= 7; n++) await sendApprovalPush(env, input(n));
+    calls.length = 0;
+    expect(await sendApprovalPush(env, input(1, OTHER_ACCOUNT))).toBe('sent');
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0].body.chat_id).toBe(OTHER_LOGIN);
+  });
+
+  it('creating a request is never held back by the cap, and the request is stored', async () => {
+    await optIn();
+    for (let n = 1; n <= 7; n++) await sendApprovalPush(env, input(n));
+    calls.length = 0;
+    const created = await Promise.race([
+      createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { over: 'cap' } }),
+      new Promise<'waited'>((r) => setTimeout(() => r('waited'), 1500)),
+    ]);
+    expect(created).not.toBe('waited');
+    const row = created as Awaited<ReturnType<typeof createActionRequest>>;
+    expect(status(env, row.id).status).toBe('pending');
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('the six requests an hour from real creates send five pushes and one note', async () => {
+    await optIn();
+    for (let n = 0; n < 7; n++) {
+      await createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { n } });
+      await settle();
+    }
+    expect(sent()).toHaveLength(6);
+    expect(sent().filter((c) => String(c.body.text).startsWith('More requests are waiting'))).toHaveLength(1);
+  });
+});
+
+describe('approval push: the opt-in is cleaned up and expires', () => {
+  const key = `orbit:tgpush:${ACCOUNT}`;
+  const optIn = () => handleTelegramUpdate(message(OWNER, '/approvals on'), env).then(() => { calls.length = 0; });
+
+  it('"on" stores the opt-in for 90 days', async () => {
+    await optIn();
+    expect(OPT_IN_TTL_SECONDS).toBe(90 * 24 * 60 * 60);
+    expect(kvTtl.get(key)).toBe(7776000);
+  });
+
+  it('a delivered push renews the 90 days', async () => {
+    await optIn();
+    kvTtl.delete(key);
+    expect(await sendApprovalPush(env, { requestId: 'r1', accountId: ACCOUNT, toolName: 'browse_goal' })).toBe('sent');
+    expect(kvTtl.get(key)).toBe(7776000);
+  });
+
+  it('removes the opt-in when the bot was blocked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await optIn();
+    telegramFails = 'blocked';
+    expect(await sendApprovalPush(env, { requestId: 'r1', accountId: ACCOUNT, toolName: 'browse_goal' })).toBe('failed');
+    expect(await readApprovalPush(env, ACCOUNT)).toBeNull();
+  });
+
+  it('removes the opt-in when the chat is not found', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await optIn();
+    telegramFails = 'chat_gone';
+    expect(await sendApprovalPush(env, { requestId: 'r1', accountId: ACCOUNT, toolName: 'browse_goal' })).toBe('failed');
+    expect(await readApprovalPush(env, ACCOUNT)).toBeNull();
+  });
+
+  it('keeps the opt-in on any other failure', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await optIn();
+    for (const mode of ['busy', 'not_ok'] as const) {
+      telegramFails = mode;
+      expect(await sendApprovalPush(env, { requestId: `r${mode}`, accountId: ACCOUNT, toolName: 'browse_goal' })).toBe('failed');
+    }
+    expect(await readApprovalPush(env, ACCOUNT)).toEqual({ chatId: OWNER, userId: OWNER });
+  });
+
+  it('a second login turning it on replaces the first', async () => {
+    await optIn();
+    await handleTelegramUpdate(message(LINKED_SECOND_LOGIN, '/approvals on'), env);
+    expect(await readApprovalPush(env, ACCOUNT)).toEqual({ chatId: LINKED_SECOND_LOGIN, userId: LINKED_SECOND_LOGIN });
+  });
+});
+
+describe('decline callback: the same denial step as the web', () => {
+  it('goes through the shared denial helper with the request\'s own values, and teaches no rule without a reason', async () => {
+    const id = await pending(env, 'prepare_cms_mcp_call', { domain: 'acme.io', n: 1 });
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`), env);
+    expect(status(env, id).status).toBe('denied');
+    expect(compileDenialRule).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(compileDenialRule).mock.calls[0][1]).toMatchObject({ accountId: ACCOUNT, userId: String(OWNER), requestId: id, toolName: 'prepare_cms_mcp_call', projectId: null });
+    expect(vi.mocked(compileDenialRule).mock.calls[0][1].reason).toBeUndefined();
+  });
+
+  it('a rule that fails to compile never undoes the decline', async () => {
+    vi.mocked(compileDenialRule).mockRejectedValueOnce(new Error('boom'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const id = await pending(env);
+    await handleTelegramUpdate(tap(OWNER, `od:${id}`), env);
+    expect(status(env, id).status).toBe('denied');
+    expect(sent('editMessageText')[0].body.text).toContain('You said not this one');
   });
 });
