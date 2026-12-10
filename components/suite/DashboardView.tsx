@@ -8,6 +8,7 @@ import { VisibilityRetentionCard } from './VisibilityRetentionCard';
 import { auditCountFromStorage, shouldShowHomeCta } from './homeCtaStripLogic';
 import { WeeklyDecisionCard } from '../audit/WeeklyDecisionCard';
 import { ProjectHistoryOutcomes } from './ProjectHistoryOutcomes';
+import { CompetitorGapsPanel } from './CompetitorGapsPanel';
 import { WorkspaceClientsCard } from './WorkspaceClientsCard';
 import { DreamingDashboardCard } from './DreamingDashboardCard';
 import {
@@ -257,6 +258,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
 
       <WorkspaceClientsCard signedIn={signedIn} />
       <ProjectHistoryOutcomes signedIn={signedIn} />
+      <CompetitorGapsPanel signedIn={signedIn} />
 
       {homeDomain && boardFindings.length > 0 && (
         <WeeklyDecisionCard

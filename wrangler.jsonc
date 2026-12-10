@@ -189,7 +189,8 @@
     "ORBIT_SHELL_SINCE": "",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
-    "CRM_BRIDGE_ENABLED": "true"
+    "CRM_BRIDGE_ENABLED": "true",
+    "MK_COMPETITOR_GAPS_ENABLED": "false"
     // Optional secrets (wrangler secret put): SENTRY_DSN, AZURE_AI_SEARCH_KEY, GCP_VERTEX_ACCESS_TOKEN
     // Optional Vectorize: add vectorize binding MEMORY_VECTORS after `wrangler vectorize create luminara-memory`
   },
@@ -345,7 +346,8 @@
         "ORBIT_SHELL_SINCE": "2026-12-10",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     },
     "production": {
@@ -473,7 +475,8 @@
         "ORBIT_SHELL_SINCE": "",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     }
   }

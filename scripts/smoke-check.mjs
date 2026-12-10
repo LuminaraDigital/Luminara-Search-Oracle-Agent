@@ -41,6 +41,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0047_weekly_visibility_email.sql',
   'migrations/0059_agentic_memory_and_vault.sql',
   'migrations/0060_crm_middle_layer_links.sql',
+  'migrations/0068_ai_answer_samples.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -83,6 +84,7 @@ const REQUIRED_D1_TABLES = [
   'agent_trace_spans',
   'suite_crm_links',
   'enquiry_crm_promotions',
+  'ai_answer_samples',
 ];
 
 // 1. Verify build bundle integrity

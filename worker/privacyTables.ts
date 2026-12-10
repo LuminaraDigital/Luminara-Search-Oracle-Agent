@@ -34,6 +34,7 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   { key: 'memoryHistory', table: 'memory_history' },
   { key: 'memoryChatExtractions', table: 'memory_chat_extractions' },
   { key: 'aiAnswerCaptures', table: 'ai_answer_captures' },
+  { key: 'aiAnswerSamples', table: 'ai_answer_samples' },
   { key: 'reputationAlerts', table: 'reputation_alerts' },
   { key: 'thinStackInventory', table: 'thin_stack_inventory' },
   { key: 'productAnalyticsEvents', table: 'product_analytics_events' },
@@ -148,6 +149,7 @@ export const ERASED_TABLES = [
   'run_provenance',
   'weekly_report_sends',
   'weekly_visibility_reads',
+  'ai_answer_samples',
   // One-time key caps live in license_key_claims (no account id), so these rows stop nothing once the
   // account is gone: a new sign-up is a new account id.
   'license_redemptions',

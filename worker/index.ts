@@ -117,6 +117,7 @@ import {
 import { guardApiAccessRoute, resolveMcpUser } from './apiAccess';
 import { handleShareRoute } from './shareService';
 import { handleFindingsRoute } from './findingsService';
+import { handleCompetitorGapRoute } from './competitorGaps';
 import { handleAuditHistoryRoute } from './auditHistoryRoute';
 import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
@@ -2213,6 +2214,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (historyResponse) return withCors(historyResponse);
     const monitorResponse = await handleProjectMonitorRoute(request, env, path, accountId);
     if (monitorResponse) return withCors(monitorResponse);
+    const gapResponse = await handleCompetitorGapRoute(request, env, path);
+    if (gapResponse) return withCors(gapResponse);
 
     if (path === '/projects' && request.method === 'GET') {
       const projects = await listVisibleProjects(env, who.user);
