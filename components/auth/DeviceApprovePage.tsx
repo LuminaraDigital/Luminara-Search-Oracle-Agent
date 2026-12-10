@@ -227,13 +227,24 @@ export const DeviceApprovePage: React.FC<{ onSignInRequest?: () => void }> = ({ 
               </div>
             )}
 
+            {lookup && lookup.requestedScopes.some((s) => !lookup.allowedScopes.includes(s)) && (
+              <p className="text-xs text-amber-200" role="status">
+                One or more requested scopes require a higher plan. Upgrade your plan or deny this request.
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button
                 type="submit"
                 variant="primary"
                 size="sm"
                 loading={submitting === 'approve'}
-                disabled={normalizedLen !== 8 || submitting !== null || !apiBase()}
+                disabled={
+                  normalizedLen !== 8 ||
+                  submitting !== null ||
+                  !apiBase() ||
+                  Boolean(lookup && lookup.requestedScopes.some((s) => !lookup.allowedScopes.includes(s)))
+                }
               >
                 Approve device
               </Button>

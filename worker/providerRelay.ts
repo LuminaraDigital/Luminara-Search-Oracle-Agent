@@ -754,6 +754,7 @@ export async function proxyProvider(
               provider: providerId,
               modelId: responseModel,
               requestMessages: (body as { messages: unknown[] }).messages,
+              requestTools: (body as { tools?: unknown }).tools,
               assistantContent: parsed.choices[0].message.content ?? '',
               assistantToolCalls: parsed.choices[0].message.tool_calls,
               byok: false,
@@ -766,12 +767,21 @@ export async function proxyProvider(
         const accountForStream = scoutAccountId;
         const keyForStream = apiKeyIdentity?.keyId;
         const fallbackModel = requestedModel();
+        const requestBodyObj =
+          body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
         const decoder = new TextDecoder();
         let lineBuf = '';
         let charsSeen = 0;
         let streamModel: string | null = fallbackModel;
         let usagePrompt = 0;
         let usageCompletion = 0;
+        let streamText = '';
+        let isFallbackStream = response.headers.has('x-provider-fallback');
+        const toolCallAcc = new Map<
+          number,
+          { id: string; type: string; function: { name: string; arguments: string } }
+        >();
+        const MAX_STREAM_CAPTURE_CHARS = 32_768;
         const inspectSseLine = (line: string) => {
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) return;
@@ -781,31 +791,61 @@ export async function proxyProvider(
           try {
             const ev = JSON.parse(rawJson) as {
               model?: unknown;
+              x_fallback?: unknown;
               usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+              choices?: Array<{
+                delta?: {
+                  content?: unknown;
+                  tool_calls?: Array<{
+                    index?: unknown;
+                    id?: unknown;
+                    type?: unknown;
+                    function?: { name?: unknown; arguments?: unknown };
+                  }>;
+                };
+              }>;
             };
             if (typeof ev.model === 'string' && ev.model) streamModel = ev.model;
+            if (ev.x_fallback) isFallbackStream = true;
             const pt = Number(ev.usage?.prompt_tokens ?? 0);
             const ctTok = Number(ev.usage?.completion_tokens ?? 0);
             if (Number.isFinite(pt) && pt > 0) usagePrompt = pt;
             if (Number.isFinite(ctTok) && ctTok > 0) usageCompletion = ctTok;
+            const delta = ev.choices?.[0]?.delta;
+            if (typeof delta?.content === 'string' && streamText.length < MAX_STREAM_CAPTURE_CHARS) {
+              streamText += delta.content.slice(0, MAX_STREAM_CAPTURE_CHARS - streamText.length);
+            }
+            if (Array.isArray(delta?.tool_calls)) {
+              for (const tc of delta.tool_calls) {
+                const idx = typeof tc.index === 'number' && tc.index >= 0 ? tc.index : 0;
+                if (toolCallAcc.size >= 16 && !toolCallAcc.has(idx)) continue;
+                const existing = toolCallAcc.get(idx) ?? {
+                  id: '',
+                  type: 'function',
+                  function: { name: '', arguments: '' },
+                };
+                if (typeof tc.id === 'string' && tc.id) existing.id = tc.id;
+                if (typeof tc.type === 'string' && tc.type) existing.type = tc.type;
+                if (typeof tc.function?.name === 'string' && tc.function.name) {
+                  existing.function.name += tc.function.name;
+                }
+                if (typeof tc.function?.arguments === 'string' && existing.function.arguments.length < 8_192) {
+                  existing.function.arguments += tc.function.arguments;
+                }
+                toolCallAcc.set(idx, existing);
+              }
+            }
           } catch {
             /* ignore partial/non-JSON SSE frames */
           }
         };
-        const meterStream = new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, controller) {
-            controller.enqueue(chunk);
-            lineBuf += decoder.decode(chunk, { stream: true });
-            let nl = lineBuf.indexOf('\n');
-            while (nl !== -1) {
-              inspectSseLine(lineBuf.slice(0, nl));
-              lineBuf = lineBuf.slice(nl + 1);
-              nl = lineBuf.indexOf('\n');
-            }
-          },
-          async flush() {
-            lineBuf += decoder.decode();
-            if (lineBuf.trim()) inspectSseLine(lineBuf);
+        let streamFinalized = false;
+        const finalizeStream = async (completedNormally: boolean) => {
+          if (streamFinalized) return;
+          streamFinalized = true;
+          lineBuf += decoder.decode();
+          if (lineBuf.trim()) inspectSseLine(lineBuf);
+          if (usagePrompt > 0 || usageCompletion > 0 || charsSeen > 0) {
             const finalCompletion = usageCompletion > 0 ? usageCompletion : Math.max(1, Math.ceil(charsSeen / 4));
             const finalPrompt = usagePrompt > 0 ? usagePrompt : 100;
             try {
@@ -820,9 +860,67 @@ export async function proxyProvider(
             } catch {
               /* stream meter failures must not fail a delivered stream */
             }
+          }
+          const assistantToolCalls = Array.from(toolCallAcc.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([, v]) => v);
+          if (
+            completedNormally &&
+            !isFallbackStream &&
+            (streamText.trim().length > 0 || assistantToolCalls.length > 0) &&
+            streamModel &&
+            isCleanRoomTrainingEligible(providerId, streamModel) &&
+            requestBodyObj &&
+            Array.isArray(requestBodyObj.messages)
+          ) {
+            await captureOptInTrajectory(env, {
+              accountId: accountForStream,
+              provider: providerId,
+              modelId: streamModel,
+              requestMessages: requestBodyObj.messages,
+              requestTools: requestBodyObj.tools,
+              assistantContent: streamText,
+              ...(assistantToolCalls.length > 0 ? { assistantToolCalls } : {}),
+              byok: false,
+            }).catch(() => undefined);
+          }
+        };
+        const meterStream = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            controller.enqueue(chunk);
+            lineBuf += decoder.decode(chunk, { stream: true });
+            let nl = lineBuf.indexOf('\n');
+            while (nl !== -1) {
+              inspectSseLine(lineBuf.slice(0, nl));
+              lineBuf = lineBuf.slice(nl + 1);
+              nl = lineBuf.indexOf('\n');
+            }
+          },
+          async flush() {
+            await finalizeStream(true);
           },
         });
-        const wrapped = new Response(response.body.pipeThrough(meterStream), {
+        const reader = response.body.pipeThrough(meterStream).getReader();
+        const readableWithCancel = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(value);
+            } catch (err) {
+              await finalizeStream(false);
+              controller.error(err);
+            }
+          },
+          async cancel(reason) {
+            await reader.cancel(reason).catch(() => undefined);
+            await finalizeStream(false);
+          },
+        });
+        const wrapped = new Response(readableWithCancel, {
           status: response.status,
           statusText: response.statusText,
           headers: response.headers,

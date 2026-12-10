@@ -24,9 +24,10 @@ import { checkPlanMonthlyCap } from './budgets';
 export const STRIPE_API_VERSION = '2024-06-20';
 
 /**
- * Card checkout opens only when env.STRIPE_CHECKOUT_LIVE === 'true'.
- * Secrets alone must not light the Card rail. Staging sets "true" once test
- * keys are in place. Production and the default vars stay "false".
+ * Card checkout opens only when env.STRIPE_CHECKOUT_LIVE === 'true' AND live/test
+ * Stripe secrets match ENVIRONMENT (enforced by diagnoseStripeConfig + isStripeCheckoutLive).
+ * Staging and production set STRIPE_CHECKOUT_LIVE = 'true' while keeping live checkout gated
+ * until sk_live_/rk_live_ and STRIPE_WEBHOOK_SECRET are configured; default vars stay 'false'.
  */
 
 /** True when both Stripe secrets are present (Worker can create sessions / verify webhooks). */

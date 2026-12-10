@@ -26,15 +26,20 @@ the owner's release.
   `allow_promotion_codes`, `invoice_creation[enabled]`, `GET /api/stripe/session-status`, and
   `GET /api/billing/summary` (protected in `PROTECTED_API_ROUTES`), plus Plan & Monthly Runway visualization,
   scope/expiry/cap controls, and reveal-once `curl` snippets in `ApiKeysTab.tsx`.
-- **RFC 8628 Device Flow & CLI login (`worker/deviceOAuth.ts`, `DeviceApprovePage.tsx`, `deviceAuthCli.ts`):**
+- **RFC 8628 Device Flow & CLI login (`migrations/0064_device_oauth_redemptions.sql`, `worker/deviceOAuth.ts`, `DeviceApprovePage.tsx`, `deviceAuthCli.ts`):**
   Added `/api/oauth/device/{code,lookup,approve,token}` (`XXXX-XXXX` user code, SHA-256 hashed KV records with
-  `>=60s` TTL and single-use `devredeemed:` marker, App Check exemptions on headless `code`/`token` endpoints),
-  `/device` React approval UI (`AppView.DEVICE_APPROVE`), and `node services/harness/standaloneCli.ts login|status`.
+  `>=60s` TTL and atomic D1 single-use claim in `device_oauth_redemptions` + full grant-lifetime KV lock, App Check
+  exemptions on headless `code`/`token` endpoints), `/device` React approval UI (`AppView.DEVICE_APPROVE` with
+  disallowed-scope submit blocking), and `node services/harness/standaloneCli.ts login|status`.
 - **Opt-in clean-room trajectory flywheel (`migrations/0063_training_consent_and_trace_refs.sql`, `worker/trainingFlywheel.ts`, `TrainingConsentCard.tsx`):**
   Strictly OFF by default (`GET`/`PUT /api/privacy/training-consent`). Blocks BYOK calls, provider fallbacks, and
-  closed third-party models; applies 2-pass PII + Bearer JWT + nested JSON (`<tool_call>`, `function.arguments`)
-  redaction; emits `data_policy_v5.py`-compatible `provenance` rows; and cascades GDPR export & deletion across
-  D1 and `TRAINING_TRACES_R2`.
+  closed third-party models; canonicalizes open-teacher casing (`microsoft/Phi-4-reasoning*`), forwards redacted
+  tool definitions, strips Qwen control tokens recursively across messages/tools, applies 2-pass PII + Bearer JWT +
+  nested JSON (`<tool_call>`, `function.arguments`) redaction across JSON and SSE completions; emits
+  `data_policy_v5.py`-compatible `provenance` rows; cascades GDPR export & deletion across D1 and
+  `TRAINING_TRACES_R2` (preserving D1 refs if R2 deletion is unavailable); and hardens `/api/mcp` tiered RPM
+  (`api_key` bypass of fixed 60 RPM ceiling, `mcp:free` requirement, cross-credential `checkPlanMonthlyCap`) and
+  sub-cent `microcents_billed` budget reservation checks.
 
 ### Orbit app shell, first slice (Track TM1)
 

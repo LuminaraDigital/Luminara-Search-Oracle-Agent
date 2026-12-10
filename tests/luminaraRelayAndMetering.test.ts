@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
-import { recordCostEvent } from '../worker/budgets';
+import { recordCostEvent, recordTokenUsageCost, reserveBudgetForCall, upsertBudgetPolicy } from '../worker/budgets';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { memoryDailyQuotaNamespace } from './helpers/memoryDailyQuota';
 
@@ -494,5 +494,120 @@ describe('Luminara Edge Gateway relay & token metering', () => {
     expect(hdrs.get('authorization')).toBe('Bearer byok_edge_secret');
     const row = await DB.prepare(`SELECT COUNT(*) AS cnt FROM cost_events`).first<{ cnt: number }>();
     expect(Number(row?.cnt ?? 0)).toBe(0);
+  });
+
+  it('rejects seo:audit-only keys on /api/mcp and avoids synthetic token billing on empty SSE streams', async () => {
+    const { env, DB, store } = makeEnv();
+    store.set('sub:88044', JSON.stringify({ plan: 'agency', expiresAt: Date.now() + 86400_000 }));
+    const seoOnlyKey = await mintKey(env, 88044, { name: 'SEO Audit Only', scopes: ['seo:audit'] });
+
+    const mcpDenied = await worker.fetch(
+      new Request('https://luminarasuite.com/api/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${seoOnlyKey}`,
+          'cf-connecting-ip': '10.88.1.44',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      }),
+      env,
+      ctx,
+    );
+    expect(mcpDenied.status).toBe(403);
+    expect(((await mcpDenied.json()) as { code?: string }).code).toBe('SCOPE_INSUFFICIENT');
+
+    const emptySse = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(emptySse, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+      ),
+    );
+    const sseRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${await mintKey(env, 88044, { name: 'Infer', scopes: ['inference:invoke'] })}`,
+          'cf-connecting-ip': '10.88.1.45',
+        },
+        body: JSON.stringify({ model: 'luminara-code', stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+      }),
+      env,
+      ctx,
+    );
+    expect(sseRes.status).toBe(200);
+    await sseRes.text();
+    const billed = await DB.prepare(`SELECT COUNT(*) AS cnt FROM cost_events WHERE account_id = '88044'`).first<{ cnt: number }>();
+    expect(Number(billed?.cnt ?? 0)).toBe(0);
+
+    // Sub-cent microcents_billed accumulation must count toward reserveBudgetForCall hard stop
+    await upsertBudgetPolicy(env, {
+      accountId: '88045',
+      monthlyBudgetCents: 1,
+      hardStopEnabled: true,
+    });
+    // Two 600-microcent calls sum to 1,200 microcents (> 1 cent = 1,000 microcents), even though billed_cents = 0 each
+    await recordTokenUsageCost(env, {
+      accountId: '88045',
+      provider: 'luminara',
+      modelId: 'luminara-code',
+      promptTokens: 30_000,
+      completionTokens: 0,
+    });
+    await recordTokenUsageCost(env, {
+      accountId: '88045',
+      provider: 'luminara',
+      modelId: 'luminara-code',
+      promptTokens: 30_000,
+      completionTokens: 0,
+    });
+    const blockedReservation = await reserveBudgetForCall(env, {
+      accountId: '88045',
+      estimatedCents: 1,
+      toolName: 'serp_overview',
+    });
+    expect(blockedReservation.ok).toBe(false);
+
+    // Partial SSE read + downstream cancel() must still meter observed bytes without crashing
+    const enc = new TextEncoder();
+    const partialSse = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"First chunk only"}}]}\n\n'));
+        controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"Second chunk skipped"}}]}\n\n'));
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(partialSse, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+      ),
+    );
+    const cancelRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${await mintKey(env, 88044, { name: 'CancelStream', scopes: ['inference:invoke'] })}`,
+          'cf-connecting-ip': '10.88.1.46',
+        },
+        body: JSON.stringify({ model: 'luminara-code', stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+      }),
+      env,
+      ctx,
+    );
+    expect(cancelRes.status).toBe(200);
+    const streamReader = cancelRes.body!.getReader();
+    await streamReader.read();
+    await streamReader.cancel('client aborted');
+    const billedAfterCancel = await DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM cost_events WHERE account_id = '88044'`,
+    ).first<{ cnt: number }>();
+    expect(Number(billedAfterCancel?.cnt ?? 0)).toBe(1);
   });
 });

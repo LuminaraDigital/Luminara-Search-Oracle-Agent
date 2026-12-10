@@ -410,5 +410,96 @@ describe('Clean-room opt-in trajectory flywheel', () => {
       .bind('92005')
       .first<{ cnt: number }>();
     expect(Number(kept?.cnt ?? 0)).toBe(1);
+
+    // Unbound R2 when refs exist must also preserve D1 refs and throw (no orphan blobs)
+    const unboundEnv = { ...env, TRAINING_TRACES_R2: undefined } as unknown as Env;
+    await expect(deleteAccountTrainingTraces(unboundEnv, '92005')).rejects.toThrow('TRAINING_TRACES_R2 binding unavailable');
+    const keptUnbound = await DB.prepare(`SELECT COUNT(*) AS cnt FROM training_trace_refs WHERE account_id = ?`)
+      .bind('92005')
+      .first<{ cnt: number }>();
+    expect(Number(keptUnbound?.cnt ?? 0)).toBe(1);
+  });
+
+  it('canonicalizes teacher casing, persists tools, strips Qwen control tokens, and captures SSE streams', async () => {
+    const { env, R2 } = makeEnv();
+    const initHeader = signInitData(92009, 'SseOptUser');
+    await worker.fetch(
+      new Request('https://luminarasuite.com/api/privacy/training-consent', {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-telegram-init-data': initHeader,
+          'cf-connecting-ip': '10.14.0.19',
+        },
+        body: JSON.stringify({ optIn: true }),
+      }),
+      env,
+      ctx,
+    );
+
+    const direct = await captureOptInTrajectory(env, {
+      accountId: '92009',
+      provider: 'nim',
+      modelId: 'microsoft/phi-4-reasoning',
+      requestTools: [
+        { type: 'function', function: { name: 'http_fetch', description: 'Fetch URL', parameters: { type: 'object' } } },
+      ],
+      requestMessages: [{ role: 'user', content: 'Audit <|think_high|> example.com' }],
+      assistantContent: 'Done <|fim_prefix|>',
+      assistantToolCalls: [
+        { id: 'call_1', type: 'function', function: { name: 'http_fetch', arguments: '{"url":"https://example.com"}' } },
+      ],
+    });
+    expect(direct.captured).toBe(true);
+    const directRow = JSON.parse(R2.objects.get(direct.r2Key!)!.trim()) as {
+      tools?: unknown[];
+      messages: Array<{ content: string }>;
+      provenance: { author: string; teacher: string; license: string };
+    };
+    expect(directRow.provenance.author).toBe('teacher:microsoft/Phi-4-reasoning');
+    expect(directRow.provenance.teacher).toBe('microsoft/Phi-4-reasoning');
+    expect(directRow.provenance.license).toBe('mit');
+    expect(directRow.tools).toHaveLength(1);
+    expect(directRow.messages[0].content).toBe('Audit  example.com');
+    expect(directRow.messages[1].content).toBe('Done');
+
+    const enc = new TextEncoder();
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"SEO "}}]}\n\n'));
+        controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"checked."}}],"usage":{"prompt_tokens":40,"completion_tokens":8}}\n\n'));
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(sseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+      ),
+    );
+    const sseRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-telegram-init-data': initHeader,
+          'cf-connecting-ip': '10.14.0.19',
+        },
+        body: JSON.stringify({
+          model: 'luminara-code',
+          stream: true,
+          messages: [{ role: 'user', content: 'Stream SEO check' }],
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(sseRes.status).toBe(200);
+    await sseRes.text();
+    expect(R2.objects.size).toBe(2);
+    const sseKey = Array.from(R2.objects.keys()).find((k) => k !== direct.r2Key)!;
+    const sseRow = JSON.parse(R2.objects.get(sseKey)!.trim()) as { messages: Array<{ content: string }> };
+    expect(sseRow.messages[1].content).toBe('SEO checked.');
   });
 });

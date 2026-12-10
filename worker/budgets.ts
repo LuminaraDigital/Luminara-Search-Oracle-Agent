@@ -622,38 +622,58 @@ export async function reserveBudgetForCall(
   }
 
   const id = crypto.randomUUID();
+  const bindArgs = [
+    id,
+    params.accountId,
+    params.projectId ?? null,
+    params.toolName ?? 'unknown',
+    params.provider ?? 'dataforseo',
+    estimated,
+    params.creditClass ?? 'paid',
+    params.source ?? 'rate_card',
+    params.runId ?? null,
+    params.credentialKind ?? null,
+    params.credentialId ?? null,
+    at,
+    params.accountId,
+    window.startMs,
+    windowEnd,
+    estimated,
+    policy.amount_cents,
+  ];
   try {
-    const inserted = await env.DB.prepare(
-      `INSERT INTO cost_events
-         (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
-          credential_kind, credential_id, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (
-         SELECT COALESCE(SUM(billed_cents), 0)
-         FROM cost_events
-         WHERE account_id = ? AND created_at >= ? AND created_at < ?
-       ) + ? <= ?`,
-    )
-      .bind(
-        id,
-        params.accountId,
-        params.projectId ?? null,
-        params.toolName ?? 'unknown',
-        params.provider ?? 'dataforseo',
-        estimated,
-        params.creditClass ?? 'paid',
-        params.source ?? 'rate_card',
-        params.runId ?? null,
-        params.credentialKind ?? null,
-        params.credentialId ?? null,
-        at,
-        params.accountId,
-        window.startMs,
-        windowEnd,
-        estimated,
-        policy.amount_cents,
+    let inserted: D1Result<unknown>;
+    try {
+      inserted = await env.DB.prepare(
+        `INSERT INTO cost_events
+           (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+            credential_kind, credential_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COALESCE(SUM(COALESCE(microcents_billed, billed_cents * 1000)), 0)
+           FROM cost_events
+           WHERE account_id = ? AND created_at >= ? AND created_at < ?
+         ) + (? * 1000) <= (? * 1000)`,
       )
-      .run();
+        .bind(...bindArgs)
+        .run();
+    } catch (colErr) {
+      const msg = errorText(colErr);
+      if (!/no such column/i.test(msg)) throw colErr;
+      inserted = await env.DB.prepare(
+        `INSERT INTO cost_events
+           (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+            credential_kind, credential_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COALESCE(SUM(billed_cents), 0)
+           FROM cost_events
+           WHERE account_id = ? AND created_at >= ? AND created_at < ?
+         ) + ? <= ?`,
+      )
+        .bind(...bindArgs)
+        .run();
+    }
     if (inserted.meta?.changes === 1) {
       return { ok: true, reservationId: id };
     }
@@ -926,8 +946,8 @@ export type PlanMonthlyCapResult =
     };
 
 /**
- * Enforce tier monthly hosted cost caps (Starter A$15 / Growth A$50 / Agency A$150) plus optional
- * per-key monthly_budget_cents ceilings, mapping exhaustion to HTTP 402 at the caller boundary.
+ * Enforce tier monthly hosted cost caps (Starter USD 15 / Growth USD 50 / Agency USD 150) plus
+ * optional per-key monthly_budget_cents ceilings, mapping exhaustion to HTTP 402 at the caller.
  */
 export async function checkPlanMonthlyCap(
   env: UserStoreEnv,

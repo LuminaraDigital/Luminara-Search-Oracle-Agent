@@ -2238,14 +2238,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (path === '/mcp' || path.startsWith('/mcp/')) {
     const resolved = await resolveMcpUser(request, env);
     if ('response' in resolved) return withCors(resolved.response);
-    const dual = await enforceDualRateLimit(env, {
-      action: 'mcp',
-      accountId: billingId(resolved.user),
-      ip,
-      limitPerKey: RATE_MCP_PER_MIN,
-      windowSec: 60,
-    });
-    if (!dual.ok) return withCors(dual.response);
+    // API keys already enforce plan-tiered/custom RPM (20/60/180/600) in resolveMcpUser;
+    // keep the fixed RATE_MCP_PER_MIN ceiling for cookie/OAuth credentials.
+    if (resolved.credential.kind !== 'api_key') {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'mcp',
+        accountId: billingId(resolved.user),
+        ip,
+        limitPerKey: RATE_MCP_PER_MIN,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
     return withCors(handleMcpRequest(request, env, resolved.user, resolved.credential));
   }
 
@@ -2470,7 +2474,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (!caps.mcpAccess) {
         return withCors(
           json(
-            { ok: false, error: 'API keys require Growth or Agency', code: 'MCP_ACCESS_REQUIRED' },
+            { ok: false, error: 'API key creation is not enabled on your current plan.', code: 'MCP_ACCESS_REQUIRED' },
             403,
           ),
         );

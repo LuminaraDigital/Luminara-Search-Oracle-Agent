@@ -66,7 +66,7 @@ export async function requireMcpAccess(env: Env, user: HostedIdentity): Promise<
     return json(
       {
         ok: false,
-        error: 'MCP access requires Growth or Agency. Upgrade, or use the web app.',
+        error: 'MCP access is not enabled on your current plan. Upgrade, or use the web app.',
         code: 'MCP_ACCESS_REQUIRED',
         requiredPlan: 'growth',
       },
@@ -121,10 +121,7 @@ export async function resolveMcpUser(
   if (apiIdentity) {
     const denied = await requireMcpAccess(env, apiIdentity.user);
     if (denied) return { response: denied };
-    if (
-      !apiIdentity.scopes.includes('mcp:free') &&
-      !apiIdentity.scopes.includes('seo:audit')
-    ) {
+    if (!apiIdentity.scopes.includes('mcp:free')) {
       return {
         response: json(
           {

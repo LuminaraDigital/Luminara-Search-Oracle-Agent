@@ -40,13 +40,32 @@ export type TrajectoryMessage = {
   [k: string]: unknown;
 };
 
-const ALLOWLISTED_OPEN_TEACHERS = new Set([
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b',
-  'microsoft/phi-4',
-  'microsoft/phi-4-reasoning',
-  'microsoft/phi-4-reasoning-plus',
-]);
+const ALLOWLISTED_OPEN_TEACHER_MAP: Record<string, string> = {
+  'openai/gpt-oss-120b': 'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b': 'openai/gpt-oss-20b',
+  'microsoft/phi-4': 'microsoft/phi-4',
+  'microsoft/phi-4-reasoning': 'microsoft/Phi-4-reasoning',
+  'microsoft/phi-4-reasoning-plus': 'microsoft/Phi-4-reasoning-plus',
+};
+
+const QWEN_SPECIAL_TOKENS_RE =
+  /<\|(?:im_start|im_end|endoftext|vision_start|vision_end|vision_pad|image_pad|video_pad|object_ref_start|object_ref_end|box_start|box_end|quad_start|quad_end|fim_prefix|fim_middle|fim_suffix|fim_pad|repo_name|file_sep|audio_start|audio_end|audio_pad|think_off|think_low|think_medium|think_high|think_xhigh|\/?tool_call|\/?tool_response)\|>|<\/?(?:think|tool_call|tool_response)>/g;
+
+export function stripQwenControlTokens(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.replace(QWEN_SPECIAL_TOKENS_RE, '').trim();
+  if (depth >= 8 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => stripQwenControlTokens(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = stripQwenControlTokens(v, depth + 1);
+  }
+  return out;
+}
+
+export function canonicalizeOpenTeacherId(modelId: string | null | undefined): string {
+  const raw = String(modelId || '').trim();
+  return ALLOWLISTED_OPEN_TEACHER_MAP[raw.toLowerCase()] ?? raw;
+}
 
 /**
  * Clean-room license firewall: only Luminara first-party Apache-2.0 models or explicitly
@@ -68,7 +87,7 @@ export function isCleanRoomTrainingEligible(
     );
   }
   if (prov === 'groq' || prov === 'nim') {
-    return ALLOWLISTED_OPEN_TEACHERS.has(model);
+    return Object.prototype.hasOwnProperty.call(ALLOWLISTED_OPEN_TEACHER_MAP, model);
   }
   return false;
 }
@@ -221,6 +240,7 @@ export async function captureOptInTrajectory(
     provider: string;
     modelId: string | null | undefined;
     requestMessages: unknown;
+    requestTools?: unknown;
     assistantContent: unknown;
     assistantToolCalls?: unknown;
     byok?: boolean;
@@ -240,22 +260,27 @@ export async function captureOptInTrajectory(
   }
 
   const now = input.now ?? Date.now();
+  const redactedTools = Array.isArray(input.requestTools)
+    ? (redactJsonNode(input.requestTools) as Array<Record<string, unknown>>)
+        .filter((t) => Boolean(t && typeof t === 'object' && !Array.isArray(t)))
+        .map((t) => stripQwenControlTokens(t) as Record<string, unknown>)
+    : [];
   const baseMessages = redactTrajectoryMessages(input.requestMessages);
   const assistantMsg: TrajectoryMessage = {
     role: 'assistant',
     content: redactTrajectoryValue(input.assistantContent ?? ''),
-    ...(Array.isArray(input.assistantToolCalls)
+    ...(Array.isArray(input.assistantToolCalls) && input.assistantToolCalls.length > 0
       ? { tool_calls: redactJsonNode(input.assistantToolCalls) }
       : {}),
   };
-  const allMessages = [...baseMessages, assistantMsg];
+  const allMessages = [...baseMessages, assistantMsg].map((msg) => stripQwenControlTokens(msg) as TrajectoryMessage);
   if (allMessages.length < 2) return { captured: false, reason: 'empty_conversation' };
 
   const id = randomId('tr');
   const day = new Date(now).toISOString().slice(0, 10);
   const r2Key = `trajectories/optin/${day}/${id}.jsonl`;
   const provLower = String(input.provider || '').trim().toLowerCase();
-  const modelStr = String(input.modelId || 'luminara-code').trim();
+  const modelStr = canonicalizeOpenTeacherId(input.modelId || 'luminara-code') || 'luminara-code';
   const modelLower = modelStr.toLowerCase();
   const license = modelLower.startsWith('microsoft/phi-4') ? 'mit' : 'apache-2.0';
   const author =
@@ -265,6 +290,7 @@ export async function captureOptInTrajectory(
 
   const row = {
     id,
+    ...(redactedTools.length > 0 ? { tools: redactedTools } : {}),
     messages: allMessages,
     provenance: {
       author,
@@ -317,6 +343,9 @@ export async function deleteAccountTrainingTraces(env: Env, accountId: string): 
 
   const succeededIds: string[] = [];
   const failedKeys: string[] = [];
+  if (refs.length > 0 && !env.TRAINING_TRACES_R2) {
+    throw new Error('TRAINING_TRACES_R2 binding unavailable; preserving training_trace_refs for GDPR retry.');
+  }
   if (env.TRAINING_TRACES_R2 && refs.length > 0) {
     for (const r of refs) {
       try {
@@ -326,8 +355,6 @@ export async function deleteAccountTrainingTraces(env: Env, accountId: string): 
         failedKeys.push(r.r2_key);
       }
     }
-  } else {
-    for (const r of refs) succeededIds.push(r.id);
   }
 
   for (const id of succeededIds) {

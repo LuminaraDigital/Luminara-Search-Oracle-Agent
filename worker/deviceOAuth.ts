@@ -356,14 +356,34 @@ async function handleDeviceTokenExchange(request: Request, env: Env): Promise<Re
     return json({ error: 'authorization_pending', interval: rec.intervalSec }, 400);
   }
 
-  // Single-use marker + erasure re-check before minting the permanent lm_live_* key.
+  // Atomic D1 single-use claim + full-lifetime KV replay lock before minting lm_live_*.
+  const redemptionTtl = remainingTtlSec(rec.expiresAt, now);
+  if (env.DB) {
+    try {
+      const claim = await env.DB.prepare(
+        `INSERT INTO device_oauth_redemptions (device_hash, redeemed_at, expires_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(device_hash) DO NOTHING`,
+      )
+        .bind(deviceHash, now, rec.expiresAt)
+        .run();
+      if (Number(claim.meta?.changes ?? 0) !== 1) {
+        await env.LUMINARA_KV.delete(kvKey);
+        return json({ error: 'expired_token' }, 400);
+      }
+    } catch (err) {
+      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) {
+        throw err;
+      }
+    }
+  }
   const redeemedKey = redeemedKvKey(deviceHash);
   if (await env.LUMINARA_KV.get(redeemedKey)) {
     await env.LUMINARA_KV.delete(kvKey);
     return json({ error: 'expired_token' }, 400);
   }
   await Promise.all([
-    env.LUMINARA_KV.put(redeemedKey, '1', { expirationTtl: 60 }),
+    env.LUMINARA_KV.put(redeemedKey, '1', { expirationTtl: redemptionTtl }),
     env.LUMINARA_KV.delete(kvKey),
   ]);
 
