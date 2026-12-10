@@ -13,13 +13,14 @@
  */
 import type { Env } from './index';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
+import { compileDenialRule } from './denialRule';
 import { denyActionRequest, getOwnedToolRequest } from './mcpGovernance';
 import { readActivityCards } from './orbitActivity';
 import { cardText, teammateForTool } from './orbitActivityFeed';
 import { orbitTelegramOn, readApprovalPush, writeApprovalPush } from './telegramApprovalPush';
 import { telegramApi } from './telegramApi';
 import { cardToTelegramMessage, declineOutcomeMessage, miniAppUrl, parseCallbackData, type DeclineOutcome, type TelegramMessage } from './telegramCards';
-import { enforceKvSlidingWindow } from './securityHardening';
+import { enforceDualRateLimit, enforceKvSlidingWindow } from './securityHardening';
 import { resolveAccountId } from './userStore';
 
 /** Telegram messages one /home reply may send, the note about more included. */
@@ -72,8 +73,15 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
       return true;
     }
     const accountId = await resolveAccountId(env, loginId);
+    // The same per-account bucket GET /api/activity spends from. readActivityCards counts nothing itself, so this is the one count.
+    // A bot update has no client address, so the address half of the key is the Telegram user.
+    const shared = await enforceDualRateLimit(env, { action: 'orbit_activity', accountId, ip: `tg:${loginId}`, limitPerKey: 60, windowSec: 60 });
+    if (!shared.ok) {
+      await send('sendMessage', { chat_id: chatId, text: 'Too many /home requests. Try again in a few minutes.' });
+      return true;
+    }
     // One more than the cap tells us whether there is more than we show.
-    const { cards } = await readActivityCards(env.DB, { accountId, projectId: null, domains: null }, HOME_MAX_MESSAGES + 1);
+    const { cards } = await readActivityCards(env.DB, { accountId, project: null }, HOME_MAX_MESSAGES + 1);
     if (cards.length === 0) {
       await send('sendMessage', { chat_id: chatId, text: 'Nothing needs you right now, and nothing is running.', reply_markup: openAppButton(env) });
       return true;
@@ -81,8 +89,13 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
     const more = cards.length > HOME_MAX_MESSAGES;
     const shown = more ? cards.slice(0, HOME_MAX_MESSAGES - 1) : cards;
     for (const card of shown) {
-      const message: TelegramMessage = cardToTelegramMessage(card, { appUrl: env.WEBAPP_URL });
-      await send('sendMessage', { chat_id: chatId, ...message });
+      // One card that cannot be built or sent must not hide the ones after it.
+      try {
+        const message: TelegramMessage = cardToTelegramMessage(card, { appUrl: env.WEBAPP_URL });
+        await send('sendMessage', { chat_id: chatId, ...message });
+      } catch {
+        console.warn(JSON.stringify({ event: 'orbit_tg_home_card_failed', kind: card.kind }));
+      }
     }
     if (more) {
       await send('sendMessage', {
@@ -119,6 +132,7 @@ export async function handleApprovalsCommand(
     const accountId = await resolveAccountId(env, loginId);
     const choice = arg?.toLowerCase();
     if (choice === 'on') {
+      // One account has one opted-in Telegram login at a time: this replaces any earlier one and restarts the 90 days.
       const stored = await writeApprovalPush(env, accountId, { chatId, userId });
       await say(
         stored
@@ -179,7 +193,8 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
     }
 
     const tgUserId = cq.from?.id;
-    if (typeof tgUserId !== 'number' || (cq.message?.chat?.type && cq.message.chat.type !== 'private')) {
+    // Only a private chat counts. A tap with no message attached (or no chat type) is refused, not assumed private.
+    if (typeof tgUserId !== 'number' || cq.message?.chat?.type !== 'private') {
       await answer('Nothing changed.');
       return true;
     }
@@ -216,12 +231,21 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
       else await answer('I could not update that just now. Nothing changed.');
       return true;
     }
+    // The same step the web's deny route takes. A tap carries no reason, so it teaches no rule; if one is ever offered here it lands in the same place.
+    const compiledRule = await compileDenialRule(env, {
+      accountId,
+      userId: String(tgUserId),
+      requestId: row.id,
+      toolName: row.tool_name,
+      projectId: row.project_id,
+      argsJson: row.args_json,
+    }).catch(() => null);
     await recordAuditLogBestEffort(env, {
       org_id: auditOrgIdFor(accountId),
       actor_id: String(tgUserId),
       action: 'mcp_action_deny',
       target_id: row.id,
-      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram' },
+      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram', ...(compiledRule ? { compiled_rule_fact_id: compiledRule.factId } : {}) },
     });
     await settle('declined', 'Declined.');
   } catch {
