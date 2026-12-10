@@ -1,11 +1,44 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-import { needsYouState, sendNeedsYou, teammateFor } from '../services/orbit/desktopBridge';
+// A tiny hook runner (the repo has no DOM test library): enough of useRef and useEffect to run
+// the bridge hook through renders, dependency changes and unmount.
+const harness = vi.hoisted(() => {
+  const h = {
+    slots: [] as { ref?: { current: unknown }; deps?: unknown[]; cleanup?: (() => void) | void }[],
+    idx: 0,
+    queue: [] as (() => void)[],
+  };
+  return h;
+});
+vi.mock('react', () => ({
+  useRef: (init: unknown) => {
+    const slot = (harness.slots[harness.idx] ??= { ref: { current: init } });
+    harness.idx += 1;
+    return slot.ref;
+  },
+  useEffect: (fn: () => (() => void) | void, deps: unknown[]) => {
+    const i = harness.idx++;
+    const prev = harness.slots[i];
+    const changed = !prev || !prev.deps || deps.length !== prev.deps.length || deps.some((d, k) => !Object.is(d, prev.deps![k]));
+    if (!changed) return;
+    harness.queue.push(() => {
+      const slot = (harness.slots[i] ??= {});
+      if (typeof slot.cleanup === 'function') slot.cleanup();
+      slot.deps = deps;
+      slot.cleanup = fn();
+    });
+  },
+}));
+
+import { clearNeedsYou, needsYouState, sendNeedsYou, teammateFor, useDesktopNeedsYou } from '../services/orbit/desktopBridge';
 import type { ActionRequestRow } from '../components/orbit/useActionRequests';
+
+// Called by the runner above, not by React: an alias keeps the hooks lint rule out of the harness.
+const runHook = useDesktopNeedsYou;
 
 const require = createRequire(import.meta.url);
 const needs = require('../electron/needsYou.cjs');
@@ -13,7 +46,13 @@ const integration = require('../electron/desktopIntegration.cjs');
 const { readDesktopPrefs, writeDesktopPrefs, DEFAULTS } = require('../electron/desktopPrefs.cjs');
 const { createShellPolicy } = require('../electron/security.cjs');
 
-const item = (id = 'req-1') => ({ id, teammate: 'Fixer', actionType: 'prepare cms mcp call' });
+const item = (id = 'req-1') => ({ id, teammate: 'Fixer', actionType: 'Prepare a change to your website?' });
+const stateOf = (ids: string[], extra: Record<string, unknown> = {}) => ({
+  count: ids.length,
+  items: ids.slice(0, 20).map((id) => item(id)),
+  ids,
+  ...extra,
+});
 
 describe('validateNeedsYou', () => {
   it('accepts a good payload and drops unknown fields', () => {
@@ -22,11 +61,11 @@ describe('validateNeedsYou', () => {
       extra: 'x',
       items: [{ ...item(), args: { secret: 'never' } }],
     });
-    expect(out).toEqual({ count: 1, items: [item()] });
+    expect(out).toEqual({ count: 1, items: [item()], ids: [] });
   });
 
   it('accepts the bounds: 0 and 999, 20 items', () => {
-    expect(needs.validateNeedsYou({ count: 0, items: [] })).toEqual({ count: 0, items: [] });
+    expect(needs.validateNeedsYou({ count: 0, items: [] })).toEqual({ count: 0, items: [], ids: [] });
     expect(needs.validateNeedsYou({ count: 999, items: Array.from({ length: 20 }, (_, i) => item(`r${i}`)) })).not.toBeNull();
   });
 
@@ -42,6 +81,20 @@ describe('validateNeedsYou', () => {
     expect(needs.validateNeedsYou({ count: 21, items })).toBeNull();
   });
 
+  it('accepts a count larger than the items (the 20 item cut)', () => {
+    const out = needs.validateNeedsYou(stateOf(Array.from({ length: 30 }, (_, i) => `r${i}`)));
+    expect(out.count).toBe(30);
+    expect(out.items).toHaveLength(20);
+    expect(out.ids).toHaveLength(30);
+  });
+
+  it('rejects more items or ids than the count', () => {
+    expect(needs.validateNeedsYou({ count: 1, items: [item('a'), item('b')] })).toBeNull();
+    expect(needs.validateNeedsYou({ count: 1, items: [], ids: ['a', 'b'] })).toBeNull();
+    expect(needs.validateNeedsYou({ count: 1, items: [], ids: [5] })).toBeNull();
+    expect(needs.validateNeedsYou({ count: 1, items: [], ids: 'a' })).toBeNull();
+  });
+
   it('caps long strings and strips markup and control characters', () => {
     const out = needs.validateNeedsYou({
       count: 1,
@@ -51,6 +104,13 @@ describe('validateNeedsYou', () => {
     expect(out.items[0].actionType).toHaveLength(needs.MAX_LABEL_LENGTH);
     expect(out.items[0].teammate).toBe('b Fixer /b');
     expect(out.items[0].teammate).not.toMatch(/[<>\u0000]/);
+  });
+
+  it('cuts on code points, never in the middle of a character', () => {
+    const emoji = '\u{1F600}'.repeat(200);
+    const out = needs.validateNeedsYou({ count: 1, items: [{ id: 'a', teammate: emoji, actionType: 'b' }] });
+    expect(Array.from(out.items[0].teammate)).toHaveLength(needs.MAX_LABEL_LENGTH);
+    expect(out.items[0].teammate).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   it('rejects wrong types and empty strings', () => {
@@ -86,7 +146,7 @@ describe('isMainWindowAppSender', () => {
   });
 });
 
-describe('notification de-duplication', () => {
+describe('notification tracker', () => {
   it('stays silent for what existed on first load', () => {
     const t = needs.createNotificationTracker();
     expect(t.update([item('a'), item('b')])).toEqual([]);
@@ -101,6 +161,15 @@ describe('notification de-duplication', () => {
     expect(t.update([item('a'), item('b')])).toEqual([]);
   });
 
+  it('does not announce an older request that slides into the 20 item window', () => {
+    const t = needs.createNotificationTracker();
+    const all = Array.from({ length: 25 }, (_, i) => `r${i}`);
+    t.update(all.slice(0, 20).map((id) => item(id)), all);
+    // r0 is answered: r20 (older, previously beyond the cut) slides into the labelled items.
+    const rest = all.slice(1);
+    expect(t.update(rest.slice(0, 20).map((id) => item(id)), rest)).toEqual([]);
+  });
+
   it('treats the first state after reset as existing again', () => {
     const t = needs.createNotificationTracker();
     t.update([]);
@@ -108,10 +177,142 @@ describe('notification de-duplication', () => {
     expect(t.update([item('z')])).toEqual([]);
   });
 
-  it('names only the teammate and the action type', () => {
+  it('names only the teammate and the action wording', () => {
     const content = needs.notificationContent({ ...item(), args: { url: 'https://secret.example' } });
-    expect(content).toEqual({ title: 'Fixer needs you', body: 'Approval waiting: prepare cms mcp call' });
+    expect(content).toEqual({ title: 'Fixer needs you', body: 'Prepare a change to your website?' });
     expect(JSON.stringify(content)).not.toContain('secret');
+  });
+});
+
+describe('needs-you controller (the real wiring, with fakes)', () => {
+  class FakeNotification {
+    static shown: FakeNotification[] = [];
+    static supported = true;
+    handlers: Record<string, () => void> = {};
+    constructor(public opts: { title: string; body: string }) {}
+    on(name: string, cb: () => void) { this.handlers[name] = cb; }
+    show() { FakeNotification.shown.push(this); }
+  }
+  const make = () => {
+    const calls = { display: [] as number[], window: 0, page: [] as string[] };
+    const controller = needs.createNeedsYouController({
+      Notification: FakeNotification,
+      isNotificationSupported: () => FakeNotification.supported,
+      onDisplay: ({ count }: { count: number }) => calls.display.push(count),
+      showWindow: () => { calls.window += 1; },
+      sendToPage: (id: string) => calls.page.push(id),
+    });
+    return { controller, calls };
+  };
+  beforeEach(() => {
+    FakeNotification.shown = [];
+    FakeNotification.supported = true;
+    needs.liveNotifications.clear();
+  });
+
+  it('does not notify on first load, notifies once for a new request, shows the count', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf(['a', 'b']));
+    expect(FakeNotification.shown).toHaveLength(0);
+    controller.apply(stateOf(['c', 'a', 'b']));
+    controller.apply(stateOf(['c', 'a', 'b']));
+    expect(FakeNotification.shown).toHaveLength(1);
+    expect(FakeNotification.shown[0].opts).toEqual({ title: 'Fixer needs you', body: 'Prepare a change to your website?', silent: false });
+    expect(calls.display).toEqual([2, 3, 3]);
+  });
+
+  it('shows at most 3 individual notifications then one summary, and marks every id seen', () => {
+    const { controller } = make();
+    controller.apply(stateOf([]));
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    controller.apply(stateOf(ids));
+    expect(FakeNotification.shown).toHaveLength(4);
+    expect(FakeNotification.shown[3].opts.body).toBe('3 more approvals need you');
+    controller.apply(stateOf(ids));
+    expect(FakeNotification.shown).toHaveLength(4);
+  });
+
+  it('is silent when notifications are not supported', () => {
+    FakeNotification.supported = false;
+    const { controller } = make();
+    controller.apply(stateOf([]));
+    controller.apply(stateOf(['a']));
+    expect(FakeNotification.shown).toHaveLength(0);
+  });
+
+  it('keeps notifications referenced until clicked, closed or failed', () => {
+    const { controller } = make();
+    controller.apply(stateOf([]));
+    controller.apply(stateOf(['a', 'b', 'c']));
+    expect(needs.liveNotifications.size).toBe(3);
+    const [first, second, third] = FakeNotification.shown;
+    first.handlers.click();
+    second.handlers.close();
+    third.handlers.failed();
+    expect(needs.liveNotifications.size).toBe(0);
+  });
+
+  it('a click shows the window and delivers the approval id once the page is up', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf([]));
+    controller.apply(stateOf(['a']));
+    FakeNotification.shown[0].handlers.click();
+    expect(calls.window).toBe(1);
+    expect(calls.page).toEqual(['a']);
+  });
+
+  it('queues the id while the page is not loaded and delivers it once, after the page reports', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf([]));
+    controller.apply(stateOf(['a']));
+    const click = FakeNotification.shown[0].handlers.click;
+    controller.clear(); // the window was closed and is being recreated
+    click();
+    expect(calls.window).toBe(1);
+    expect(calls.page).toEqual([]);
+    controller.apply(stateOf(['a']));
+    expect(calls.page).toEqual(['a']);
+    controller.apply(stateOf(['a']));
+    expect(calls.page).toEqual(['a']);
+  });
+
+  it('a summary click opens the window without an approval', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf([]));
+    controller.apply(stateOf(['a', 'b', 'c', 'd', 'e']));
+    FakeNotification.shown[3].handlers.click();
+    expect(calls.window).toBe(1);
+    expect(calls.page).toEqual([]);
+  });
+
+  it('a route change inside the page does not reset; a real load clears the tray and starts over', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf(['a']));
+    expect(controller.navigated({ isMainFrame: true, isInPlace: true })).toBe(false);
+    expect(controller.navigated({ isMainFrame: false, isInPlace: false })).toBe(false);
+    controller.apply(stateOf(['a', 'b']));
+    expect(FakeNotification.shown).toHaveLength(1);
+    expect(controller.navigated({ isMainFrame: true, isInPlace: false })).toBe(true);
+    expect(calls.display.at(-1)).toBe(0);
+    expect(controller.getState().count).toBe(0);
+    controller.apply(stateOf(['a', 'b']));
+    expect(FakeNotification.shown).toHaveLength(1);
+  });
+
+  it('sign-out empties the tray, and a second account does not get its approvals announced', () => {
+    const { controller, calls } = make();
+    controller.apply(stateOf(['a', 'b', 'c']));
+    controller.clear();
+    expect(calls.display.at(-1)).toBe(0);
+    controller.apply(stateOf(['x', 'y']));
+    expect(FakeNotification.shown).toHaveLength(0);
+    expect(calls.display.at(-1)).toBe(2);
+  });
+
+  it('shouldResetOnNavigation only for a real main-frame load', () => {
+    expect(needs.shouldResetOnNavigation({ isMainFrame: true, isInPlace: false })).toBe(true);
+    expect(needs.shouldResetOnNavigation({ isMainFrame: true, isInPlace: true })).toBe(false);
+    expect(needs.shouldResetOnNavigation({ isMainFrame: false, isInPlace: false })).toBe(false);
   });
 });
 
@@ -171,27 +372,45 @@ describe('launch at login', () => {
     expect(integration.applyLaunchAtLogin({ app, enabled: true, packaged: true, log })).toBe(false);
     expect(log).toHaveBeenCalled();
   });
+
+  it('a toggle saves then applies and returns the new value', () => {
+    const save = vi.fn();
+    const apply = vi.fn();
+    expect(integration.toggleLaunchAtLogin({ enabled: true, current: false, save, apply })).toBe(true);
+    expect(save).toHaveBeenCalledWith(true);
+    expect(apply).toHaveBeenCalledWith(true);
+  });
+
+  it('a failed save changes nothing and keeps showing what is stored', () => {
+    const apply = vi.fn();
+    const log = vi.fn();
+    const save = () => { throw new Error('disk full'); };
+    expect(integration.toggleLaunchAtLogin({ enabled: true, current: false, save, apply, log })).toBe(false);
+    expect(integration.toggleLaunchAtLogin({ enabled: false, current: true, save, apply, log })).toBe(true);
+    expect(apply).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('global shortcut', () => {
   it('registers the constant accelerator and runs the handler', () => {
     const onTrigger = vi.fn();
-    const globalShortcut = { register: vi.fn((_a: string, cb: () => void) => { cb(); return true; }), unregister: vi.fn() };
+    const globalShortcut = { register: vi.fn((_a: string, cb: () => void) => { cb(); return true; }), unregisterAll: vi.fn() };
     expect(integration.registerAskShortcut({ globalShortcut, onTrigger })).toBe(true);
     expect(globalShortcut.register).toHaveBeenCalledWith(integration.ASK_SHORTCUT, onTrigger);
     expect(onTrigger).toHaveBeenCalled();
-    integration.unregisterAskShortcut({ globalShortcut });
-    expect(globalShortcut.unregister).toHaveBeenCalledWith(integration.ASK_SHORTCUT);
+    integration.unregisterAllShortcuts({ globalShortcut });
+    expect(globalShortcut.unregisterAll).toHaveBeenCalled();
   });
 
   it('logs quietly when the shortcut is taken or registration throws', () => {
     const log = vi.fn();
-    const taken = { register: () => false, unregister: vi.fn() };
+    const taken = { register: () => false };
     expect(integration.registerAskShortcut({ globalShortcut: taken, onTrigger: vi.fn(), log })).toBe(false);
-    const broken = { register: () => { throw new Error('boom'); }, unregister: vi.fn() };
+    const broken = { register: () => { throw new Error('boom'); } };
     expect(integration.registerAskShortcut({ globalShortcut: broken, onTrigger: vi.fn(), log })).toBe(false);
     expect(log).toHaveBeenCalledTimes(2);
-    expect(() => integration.unregisterAskShortcut({ globalShortcut: { unregister: () => { throw new Error('x'); } } })).not.toThrow();
+    expect(() => integration.unregisterAllShortcuts({ globalShortcut: { unregisterAll: () => { throw new Error('x'); } } })).not.toThrow();
   });
 });
 
@@ -207,6 +426,7 @@ describe('web desktop bridge', () => {
   it('is a no-op without window.luminaraDesktop', () => {
     vi.stubGlobal('window', {});
     expect(() => sendNeedsYou([row('a')])).not.toThrow();
+    expect(() => clearNeedsYou()).not.toThrow();
   });
 
   it('is a no-op outside a browser', () => {
@@ -214,16 +434,17 @@ describe('web desktop bridge', () => {
     expect(() => sendNeedsYou([row('a')])).not.toThrow();
   });
 
-  it('sends only id, teammate and action type', () => {
+  it('sends only ids, teammate and the Orbit action wording', () => {
     const setNeedsYou = vi.fn(() => Promise.resolve());
     vi.stubGlobal('window', { luminaraDesktop: { setNeedsYou } });
     sendNeedsYou([row('a'), row('b', 'browse_goal')]);
     expect(setNeedsYou).toHaveBeenCalledWith({
       count: 2,
       items: [
-        { id: 'a', teammate: 'Fixer', actionType: 'prepare cms mcp call' },
-        { id: 'b', teammate: 'Luminara', actionType: 'browse goal' },
+        { id: 'a', teammate: 'Fixer', actionType: 'Prepare a change to your website?' },
+        { id: 'b', teammate: 'Luminara', actionType: 'Let the hosted browser carry out a goal on your site?' },
       ],
+      ids: ['a', 'b'],
     });
   });
 
@@ -234,11 +455,96 @@ describe('web desktop bridge', () => {
     expect(() => sendNeedsYou([row('a')])).not.toThrow();
   });
 
-  it('caps what it sends to the limits the desktop accepts', () => {
+  it('sends what the desktop accepts: 20 labels, every id, a valid payload', () => {
     const many = Array.from({ length: 30 }, (_, i) => row(`r${i}`));
     const state = needsYouState(many);
     expect(state.items).toHaveLength(20);
+    expect(state.ids).toHaveLength(30);
     expect(state.count).toBe(30);
+    expect(needs.validateNeedsYou(state)).not.toBeNull();
     expect(teammateFor({ tool_name: 'other' })).toBe('Luminara');
+  });
+});
+
+describe('useDesktopNeedsYou', () => {
+  const row = (id: string): ActionRequestRow => ({
+    id, project_id: 'p', tool_name: 'prepare_cms_mcp_call', status: 'pending', kind: 'tool', expires_at: Date.now() + 1e6, created_at: 0,
+  });
+  let api: { setNeedsYou: ReturnType<typeof vi.fn>; clearNeedsYou: ReturnType<typeof vi.fn>; onOpenApproval: ReturnType<typeof vi.fn> };
+  let openHandler: ((id: string) => void) | null;
+
+  const render = (inbox: { open: ActionRequestRow[]; state: string }, onOpen: (id: string) => void = () => undefined) => {
+    harness.idx = 0;
+    harness.queue = [];
+    runHook(inbox, onOpen);
+    for (const run of harness.queue) run();
+  };
+  const unmount = () => {
+    for (const slot of harness.slots) if (typeof slot?.cleanup === 'function') slot.cleanup();
+  };
+
+  beforeEach(() => {
+    harness.slots = [];
+    openHandler = null;
+    api = {
+      setNeedsYou: vi.fn(() => Promise.resolve()),
+      clearNeedsYou: vi.fn(() => Promise.resolve()),
+      onOpenApproval: vi.fn((cb: (id: string) => void) => { openHandler = cb; return () => { openHandler = null; }; }),
+    };
+    vi.stubGlobal('window', { luminaraDesktop: api });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends nothing until the Inbox has loaded', () => {
+    render({ open: [], state: 'loading' });
+    expect(api.setNeedsYou).not.toHaveBeenCalled();
+  });
+
+  it('sends once when re-rendered with equal data in a fresh array', () => {
+    render({ open: [row('a')], state: 'ready' });
+    render({ open: [row('a')], state: 'ready' });
+    render({ open: [row('a')], state: 'ready' });
+    expect(api.setNeedsYou).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends again when the data changes', () => {
+    render({ open: [row('a')], state: 'ready' });
+    render({ open: [row('a'), row('b')], state: 'ready' });
+    expect(api.setNeedsYou).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears when the Inbox stops being ready and sends again when it is back', () => {
+    render({ open: [row('a')], state: 'ready' });
+    render({ open: [], state: 'idle' });
+    expect(api.clearNeedsYou).toHaveBeenCalledTimes(1);
+    render({ open: [row('z')], state: 'ready' });
+    expect(api.setNeedsYou).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not clear on unmount when it never reported', () => {
+    render({ open: [], state: 'loading' });
+    unmount();
+    expect(api.clearNeedsYou).not.toHaveBeenCalled();
+  });
+
+  it('clears on unmount', () => {
+    render({ open: [row('a')], state: 'ready' });
+    unmount();
+    expect(api.clearNeedsYou).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a notification click to the latest callback, and stops listening on unmount', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render({ open: [], state: 'ready' }, first);
+    render({ open: [], state: 'ready' }, second);
+    expect(api.onOpenApproval).toHaveBeenCalledTimes(1);
+    openHandler?.('a');
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith('a');
+    unmount();
+    expect(openHandler).toBeNull();
   });
 });

@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('luminaraDesktop', {
   hasSecret: (key) => ipcRenderer.invoke('desktop:coordinator:has-secret', key),
   // Waiting approvals for the tray, badge and notifications: teammate and action type only.
   setNeedsYou: (state) => ipcRenderer.invoke('desktop:set-needs-you', state),
+  clearNeedsYou: () => ipcRenderer.invoke('desktop:clear-needs-you'),
   onOpenApproval: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, id) => {

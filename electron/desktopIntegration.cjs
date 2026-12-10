@@ -24,9 +24,10 @@ function registerAskShortcut({ globalShortcut, onTrigger, log = console.warn, ac
   }
 }
 
-function unregisterAskShortcut({ globalShortcut, accelerator = ASK_SHORTCUT }) {
+/** On quit: release every global shortcut the app holds. */
+function unregisterAllShortcuts({ globalShortcut }) {
   try {
-    globalShortcut.unregister(accelerator);
+    globalShortcut.unregisterAll();
   } catch {
     /* nothing to undo */
   }
@@ -44,4 +45,20 @@ function applyLaunchAtLogin({ app, enabled, packaged, log = console.warn }) {
   }
 }
 
-module.exports = { ASK_SHORTCUT, registerAskShortcut, unregisterAskShortcut, applyLaunchAtLogin };
+/**
+ * The user ticked or cleared "Launch at login". Saves the choice, then applies it. If the save
+ * fails nothing changes and the previous value is returned, so the menu keeps showing what is stored.
+ * @returns {boolean} the value now in effect
+ */
+function toggleLaunchAtLogin({ enabled, current, save, apply, log = console.warn }) {
+  try {
+    save(Boolean(enabled));
+  } catch (err) {
+    log('[desktop] saving launch at login failed:', err?.message || err);
+    return Boolean(current);
+  }
+  apply(Boolean(enabled));
+  return Boolean(enabled);
+}
+
+module.exports = { ASK_SHORTCUT, registerAskShortcut, unregisterAllShortcuts, applyLaunchAtLogin, toggleLaunchAtLogin };

@@ -9,25 +9,34 @@
 const MAX_COUNT = 999;
 const MAX_ITEMS = 20;
 const MAX_ID_LENGTH = 64;
-const MAX_LABEL_LENGTH = 40;
+const MAX_LABEL_LENGTH = 80;
+/** At most this many individual notifications per update; the rest become one summary line. */
+const MAX_INDIVIDUAL_NOTIFICATIONS = 3;
 
-/** Plain text only: control characters and markup characters out, whitespace collapsed, capped. */
+const EMPTY_STATE = Object.freeze({ count: 0, items: [], ids: [] });
+
+/** Plain text only: control and markup characters out, whitespace collapsed, capped by code points. */
 function cleanText(value, max) {
   if (typeof value !== 'string') return null;
-  const text = value.replace(/[\u0000-\u001f\u007f-\u009f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-  return text || null;
+  const text = value.replace(/[\u0000-\u001f\u007f-\u009f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const capped = Array.from(text).slice(0, max).join('').trim();
+  return capped || null;
 }
 
 /**
  * @param {unknown} payload
- * @returns {{ count: number, items: { id: string, teammate: string, actionType: string }[] } | null}
- *   null when the payload is not acceptable; unknown fields are dropped.
+ * @returns {{ count: number, items: { id: string, teammate: string, actionType: string }[], ids: string[] } | null}
+ *   null when the payload is not acceptable; unknown fields are dropped. `items` carries the labels
+ *   of the newest requests; `ids` lists every open request so older ones sliding into view are
+ *   never announced as new.
  */
 function validateNeedsYou(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const { count, items } = payload;
+  const rawIds = payload.ids === undefined ? [] : payload.ids;
   if (!Number.isInteger(count) || count < 0 || count > MAX_COUNT) return null;
-  if (!Array.isArray(items) || items.length > MAX_ITEMS) return null;
+  if (!Array.isArray(items) || items.length > MAX_ITEMS || items.length > count) return null;
+  if (!Array.isArray(rawIds) || rawIds.length > MAX_COUNT || rawIds.length > count) return null;
   const clean = [];
   for (const item of items) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
@@ -37,7 +46,13 @@ function validateNeedsYou(payload) {
     if (!id || !teammate || !actionType) return null;
     clean.push({ id, teammate, actionType });
   }
-  return { count, items: clean };
+  const ids = [];
+  for (const raw of rawIds) {
+    const id = cleanText(raw, MAX_ID_LENGTH);
+    if (!id) return null;
+    ids.push(id);
+  }
+  return { count, items: clean, ids };
 }
 
 /**
@@ -53,6 +68,11 @@ function isMainWindowAppSender(event, mainContents, policy) {
   return typeof url === 'string' && policy.isAllowedNavigation(url);
 }
 
+/** A route or hash change inside the page keeps the page; only a real main-frame load starts over. */
+function shouldResetOnNavigation({ isMainFrame, isInPlace }) {
+  return Boolean(isMainFrame) && !isInPlace;
+}
+
 /**
  * One notification per request id. The first state after a page load only records what already
  * exists, so reopening the app never replays old approvals.
@@ -61,10 +81,15 @@ function createNotificationTracker() {
   const seen = new Set();
   let primed = false;
   return {
-    /** @returns {{ id: string, teammate: string, actionType: string }[]} items to notify about now */
-    update(items) {
+    /**
+     * @param {{ id: string }[]} items labelled requests (newest first)
+     * @param {string[]} [ids] every open request id, labelled or not
+     * @returns items to notify about now; every id passed in counts as seen afterwards
+     */
+    update(items, ids = []) {
       const fresh = primed ? items.filter((item) => !seen.has(item.id)) : [];
       for (const item of items) seen.add(item.id);
+      for (const id of ids) seen.add(id);
       primed = true;
       return fresh;
     },
@@ -77,7 +102,11 @@ function createNotificationTracker() {
 
 /** Teammate and action type only; never the arguments or content of the request. */
 function notificationContent(item) {
-  return { title: `${item.teammate} needs you`, body: `Approval waiting: ${item.actionType}` };
+  return { title: `${item.teammate} needs you`, body: item.actionType };
+}
+
+function summaryContent(more) {
+  return { title: 'Luminara needs you', body: `${more} more ${more === 1 ? 'approval needs' : 'approvals need'} you` };
 }
 
 function needsYouLabel(count) {
@@ -87,6 +116,86 @@ function needsYouLabel(count) {
 
 function trayTooltip(count) {
   return `Luminara Suite: ${needsYouLabel(count)}`;
+}
+
+/** Live notifications stay referenced until they are clicked, closed or fail, so a click is never lost to GC. */
+const liveNotifications = new Set();
+
+function showNotification(NotificationCtor, content, onClick) {
+  const notification = new NotificationCtor({ title: content.title, body: content.body, silent: false });
+  liveNotifications.add(notification);
+  const release = () => liveNotifications.delete(notification);
+  notification.on('click', () => {
+    release();
+    onClick();
+  });
+  notification.on('close', release);
+  notification.on('failed', release);
+  notification.show();
+}
+
+/**
+ * Ties the pieces together so the wiring runs under test with fakes.
+ * @param {{
+ *   Notification: new (opts: object) => { on: Function, show: Function },
+ *   isNotificationSupported: () => boolean,
+ *   onDisplay: (state: { count: number }) => void,
+ *   showWindow: () => void,
+ *   sendToPage: (approvalId: string) => void,
+ * }} deps
+ */
+function createNeedsYouController(deps) {
+  const tracker = createNotificationTracker();
+  let state = EMPTY_STATE;
+  let pageReady = false;
+  let pendingApproval = null;
+
+  function deliver() {
+    if (pageReady && pendingApproval) {
+      const id = pendingApproval;
+      pendingApproval = null;
+      deps.sendToPage(id);
+    }
+  }
+
+  /** A notification click: bring the window forward; the approval id is delivered once the page is up. */
+  function openApproval(id) {
+    deps.showWindow();
+    if (id) pendingApproval = id;
+    deliver();
+  }
+
+  return {
+    getState: () => state,
+    apply(next) {
+      state = next;
+      pageReady = true;
+      deps.onDisplay(next);
+      const fresh = tracker.update(next.items, next.ids);
+      if (deps.isNotificationSupported()) {
+        for (const item of fresh.slice(0, MAX_INDIVIDUAL_NOTIFICATIONS)) {
+          showNotification(deps.Notification, notificationContent(item), () => openApproval(item.id));
+        }
+        const more = fresh.length - MAX_INDIVIDUAL_NOTIFICATIONS;
+        if (more > 0) showNotification(deps.Notification, summaryContent(more), () => openApproval(null));
+      }
+      deliver();
+    },
+    /** The page has nothing to report (signed out, reloading, offline): empty tray and badge, start over. */
+    clear() {
+      tracker.reset();
+      state = EMPTY_STATE;
+      pageReady = false;
+      deps.onDisplay(EMPTY_STATE);
+    },
+    /** @returns whether the navigation started over */
+    navigated(details) {
+      if (!shouldResetOnNavigation(details)) return false;
+      this.clear();
+      return true;
+    },
+    openApproval,
+  };
 }
 
 /**
@@ -117,10 +226,16 @@ module.exports = {
   MAX_ITEMS,
   MAX_ID_LENGTH,
   MAX_LABEL_LENGTH,
+  MAX_INDIVIDUAL_NOTIFICATIONS,
+  EMPTY_STATE,
   validateNeedsYou,
   isMainWindowAppSender,
+  shouldResetOnNavigation,
   createNotificationTracker,
+  createNeedsYouController,
+  liveNotifications,
   notificationContent,
+  summaryContent,
   needsYouLabel,
   trayTooltip,
   buildTrayTemplate,

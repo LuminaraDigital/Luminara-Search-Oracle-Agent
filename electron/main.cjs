@@ -21,12 +21,11 @@ const { desktopLinks: DESKTOP_EXTERNAL_LINKS } = require('./externalLinks.json')
 const { setupAutoUpdater } = require('./updater.cjs');
 const { setupCrashReporting, installProcessErrorHandlers } = require('./crashReporting.cjs');
 const { readDesktopPrefs, writeDesktopPrefs } = require('./desktopPrefs.cjs');
-const { registerAskShortcut, unregisterAskShortcut, applyLaunchAtLogin } = require('./desktopIntegration.cjs');
+const { registerAskShortcut, unregisterAllShortcuts, applyLaunchAtLogin, toggleLaunchAtLogin } = require('./desktopIntegration.cjs');
 const {
   validateNeedsYou,
   isMainWindowAppSender,
-  createNotificationTracker,
-  notificationContent,
+  createNeedsYouController,
   trayTooltip,
   buildTrayTemplate,
 } = require('./needsYou.cjs');
@@ -153,7 +152,11 @@ function openInSystem(url) {
 }
 
 function showMainWindow() {
-  if (!mainWindow) return;
+  // On macOS closing the window leaves the app running with no window: open a fresh one.
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -227,9 +230,13 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', guardNavigation);
   mainWindow.webContents.on('will-redirect', guardNavigation);
 
-  // A new page load starts from nothing: approvals that already exist are not announced again.
-  mainWindow.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
-    if (isMainFrame) notificationTracker.reset();
+  // A real page load starts from nothing (empty tray and badge, approvals that already exist are not
+  // announced again); a route or hash change inside the page does not.
+  mainWindow.webContents.on('did-start-navigation', (event, _url, inPlaceArg, mainFrameArg) => {
+    needsYouController.navigated({
+      isMainFrame: event.isMainFrame ?? mainFrameArg,
+      isInPlace: event.isSameDocument ?? inPlaceArg,
+    });
   });
 
   mainWindow.once('ready-to-show', () => {
@@ -336,9 +343,9 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-/** Waiting approvals as last reported by the web app (teammate and action type only). */
-let needsYou = { count: 0, items: [] };
-const notificationTracker = createNotificationTracker();
+/** Waiting approvals count as last shown; read once at startup, kept in memory. */
+let displayedCount = 0;
+let launchAtLogin = false;
 
 function trayImage() {
   const image = nativeImage.createFromPath(iconPath('icon.png'));
@@ -347,19 +354,23 @@ function trayImage() {
 
 function updateTray() {
   if (!tray) return;
-  tray.setToolTip(trayTooltip(needsYou.count));
+  tray.setToolTip(trayTooltip(displayedCount));
   tray.setContextMenu(
     Menu.buildFromTemplate(
       buildTrayTemplate({
-        count: needsYou.count,
-        launchAtLogin: readDesktopPrefs(app.getPath('userData')).launchAtLogin,
+        count: displayedCount,
+        launchAtLogin,
         extra: EXTERNAL_MENU_ITEMS.tray,
         handlers: {
           show: showMainWindow,
           ask: showMainWindow,
           setLaunchAtLogin: (enabled) => {
-            writeDesktopPrefs(app.getPath('userData'), { launchAtLogin: enabled });
-            applyLaunchAtLogin({ app, enabled, packaged: app.isPackaged });
+            launchAtLogin = toggleLaunchAtLogin({
+              enabled,
+              current: launchAtLogin,
+              save: (value) => writeDesktopPrefs(app.getPath('userData'), { launchAtLogin: value }),
+              apply: (value) => applyLaunchAtLogin({ app, enabled: value, packaged: app.isPackaged }),
+            });
             updateTray();
           },
           quit: () => {
@@ -378,22 +389,23 @@ function createTray() {
   tray.on('double-click', showMainWindow);
 }
 
-function applyNeedsYou(next) {
-  needsYou = next;
+function displayNeedsYou({ count }) {
+  displayedCount = count;
   updateTray();
   // macOS dock badge; the Windows tray shows the count in its tooltip and menu.
-  if (process.platform === 'darwin') app.setBadgeCount(next.count);
-  if (!Notification.isSupported()) return;
-  for (const item of notificationTracker.update(next.items)) {
-    const { title, body } = notificationContent(item);
-    const notification = new Notification({ title, body, silent: false });
-    notification.on('click', () => {
-      showMainWindow();
-      mainWindow?.webContents.send('desktop:open-approval', item.id);
-    });
-    notification.show();
-  }
+  if (process.platform === 'darwin') app.setBadgeCount(count);
 }
+
+const needsYouController = createNeedsYouController({
+  Notification,
+  isNotificationSupported: () => Notification.isSupported(),
+  onDisplay: displayNeedsYou,
+  showWindow: showMainWindow,
+  sendToPage: (approvalId) => {
+    const contents = mainWindow?.webContents;
+    if (contents && !contents.isDestroyed()) contents.send('desktop:open-approval', approvalId);
+  },
+});
 
 let mainUpdaterApi = null;
 
@@ -438,7 +450,15 @@ function registerIpc(coordinator) {
     }
     const state = validateNeedsYou(payload);
     if (!state) throw new Error('Invalid needs-you state');
-    applyNeedsYou(state);
+    needsYouController.apply(state);
+  });
+
+  // Signed out, reloading or unmounted: the page has nothing to report.
+  handleTrusted('desktop:clear-needs-you', (event) => {
+    if (!isMainWindowAppSender(event, mainWindow?.webContents ?? null, shellPolicy)) {
+      throw new Error('Refused desktop:clear-needs-you from outside the main window');
+    }
+    needsYouController.clear();
   });
 
   handleTrusted('desktop:retry-connection', () => {
@@ -494,8 +514,10 @@ if (!gotLock) {
     registerIpc(coordinator);
     buildMenu();
     createWindow();
+    launchAtLogin = readDesktopPrefs(app.getPath('userData')).launchAtLogin;
     if (IS_WINDOWS || process.platform === 'darwin') createTray();
-    applyLaunchAtLogin({ app, enabled: readDesktopPrefs(app.getPath('userData')).launchAtLogin, packaged: app.isPackaged });
+    // Only an enabled setting is re-applied here; the OS entry is otherwise written when the user toggles it.
+    if (launchAtLogin) applyLaunchAtLogin({ app, enabled: true, packaged: app.isPackaged });
     registerAskShortcut({ globalShortcut, onTrigger: showMainWindow });
   });
 
@@ -504,7 +526,8 @@ if (!gotLock) {
   });
 
   app.on('will-quit', () => {
-    unregisterAskShortcut({ globalShortcut });
+    unregisterAllShortcuts({ globalShortcut });
+    tray?.destroy();
   });
 
   app.on('window-all-closed', () => {

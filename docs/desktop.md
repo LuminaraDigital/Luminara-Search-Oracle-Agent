@@ -50,11 +50,12 @@ Output lands in `release/` (NSIS one-click setup). CI builds the same artifact o
 
 The desktop app stays a wrapper around the web app and adds what an agent app needs:
 
-- **Tray (Windows and macOS).** The tooltip and menu show how many approvals wait ("Needs you"), with Open Luminara, Ask Luminara, a "Launch at login" checkbox and Quit. macOS also shows the count as the dock badge.
-- **Notifications.** One native notification per new approval request, naming only the teammate and the action type (never the request's arguments or content). Approvals that already exist when the app loads are not announced. Clicking one opens the app on that approval.
-- **Global shortcut.** `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) shows and focuses the window from any app. If another app holds it, the shortcut is skipped quietly and Ask Luminara stays in the tray menu.
-- **Launch at login.** Off by default; stored in `desktop-prefs.json` and applied only by a packaged app.
-- **Bridge.** Orbit calls `window.luminaraDesktop.setNeedsYou({ count, items: [{ id, teammate, actionType }] })` (`services/orbit/desktopBridge.ts`; a no-op in a browser). The main process accepts it only from the main window on the app's origin and re-validates it: count an integer 0 to 999, at most 20 items, short plain-text strings, unknown fields dropped.
+- **Tray (Windows and macOS).** The tooltip and menu show how many approvals wait ("Needs you"), with Open Luminara, Ask Luminara, a "Launch at login" checkbox and Quit. macOS also shows the count as the dock badge. On macOS, closing the window leaves the app running; the tray, the shortcut or a notification click opens a fresh window.
+- **Notifications.** One native notification per new approval request, naming only the teammate and the action in Orbit's own wording (never the request's arguments or content). At most three per update; any more become one line ("N more approvals need you"). Approvals that already exist when the app loads, or that slide into view later, are not announced. Clicking one opens the app on that approval (queued until the page has loaded if the window had to be reopened).
+- **Reset.** A real page load, sign-out or the Inbox leaving its loaded state empties the tray and badge and starts notifications over, so a stale count never lingers and a second account's existing approvals are not announced. A route change inside the page does not reset anything.
+- **Global shortcut.** `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) shows and focuses the window from any app. If another app holds it, the shortcut is skipped quietly and Ask Luminara stays in the tray menu. Released on quit.
+- **Launch at login.** Off by default; stored in `desktop-prefs.json` and read once at startup. The OS login item is written only when the user toggles the checkbox (or re-asserted at start when it is on), and only by a packaged app. If saving fails the checkbox keeps showing what is stored.
+- **Bridge.** Orbit calls `window.luminaraDesktop.setNeedsYou({ count, items, ids })` and `clearNeedsYou()` (`services/orbit/desktopBridge.ts`; no-ops in a browser). `items` carries labels for the newest 20 requests (id, teammate, action) and `ids` every open id. The main process accepts these only from the main window on the app's origin and re-validates them: count an integer 0 to 999, at most 20 items and no more items or ids than the count, short plain-text strings, unknown fields dropped.
 
 ## Why not a separate repo?
 

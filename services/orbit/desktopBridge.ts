@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ActionRequestRow } from '../../components/orbit/useActionRequests';
+import { actionQuestion, type ActionRequestRow } from '../../components/orbit/useActionRequests';
 
 /**
  * Orbit's link to the desktop app's tray, badge and notifications. In a normal browser
@@ -13,43 +13,64 @@ export interface NeedsYouItem {
   actionType: string;
 }
 
+export interface NeedsYouState {
+  count: number;
+  /** Labels for the newest requests (at most 20). */
+  items: NeedsYouItem[];
+  /** Every open request id, so older requests sliding into view are not announced as new. */
+  ids: string[];
+}
+
 interface DesktopNeedsYouApi {
-  setNeedsYou?: (state: { count: number; items: NeedsYouItem[] }) => Promise<unknown>;
+  setNeedsYou?: (state: NeedsYouState) => Promise<unknown>;
+  clearNeedsYou?: () => Promise<unknown>;
   onOpenApproval?: (callback: (id: string) => void) => () => void;
 }
 
 const MAX_ITEMS = 20;
+const MAX_COUNT = 999;
 
 function desktopApi(): DesktopNeedsYouApi | null {
   if (typeof window === 'undefined') return null;
   return (window as unknown as { luminaraDesktop?: DesktopNeedsYouApi }).luminaraDesktop ?? null;
 }
 
-/** Fixer prepares changes to the site; everything else a teammate asks for is Auditor's or Coach's, shown under the team name. */
+/** Only Fixer is known by name today (it prepares changes to the site); every other request shows under "Luminara". */
 export function teammateFor(row: Pick<ActionRequestRow, 'tool_name'>): string {
   return row.tool_name === 'prepare_cms_mcp_call' ? 'Fixer' : 'Luminara';
 }
 
-export function needsYouState(open: ActionRequestRow[]): { count: number; items: NeedsYouItem[] } {
+export function needsYouState(open: ActionRequestRow[]): NeedsYouState {
   return {
-    count: Math.min(open.length, 999),
+    count: Math.min(open.length, MAX_COUNT),
     items: open.slice(0, MAX_ITEMS).map((row) => ({
       id: row.id,
       teammate: teammateFor(row),
-      actionType: row.tool_name.replace(/_/g, ' ').trim() || 'action',
+      // The Orbit wording of the action ("Prepare a change to your website?"), never its arguments.
+      actionType: actionQuestion(row),
     })),
+    ids: open.slice(0, MAX_COUNT).map((row) => row.id),
   };
+}
+
+function callBridge(call: (api: DesktopNeedsYouApi) => Promise<unknown> | undefined): void {
+  const api = desktopApi();
+  if (!api) return;
+  try {
+    void Promise.resolve(call(api)).catch(() => undefined);
+  } catch {
+    /* the tray is a nicety; the app works without it */
+  }
 }
 
 /** Tell the desktop app what is waiting. A no-op without the desktop bridge. Never throws. */
 export function sendNeedsYou(open: ActionRequestRow[]): void {
-  const api = desktopApi();
-  if (!api?.setNeedsYou) return;
-  try {
-    void Promise.resolve(api.setNeedsYou(needsYouState(open))).catch(() => undefined);
-  } catch {
-    /* the tray is a nicety; the app works without it */
-  }
+  callBridge((api) => api.setNeedsYou?.(needsYouState(open)));
+}
+
+/** Nothing to report (signed out, not loaded, leaving): empties the tray and starts notifications over. */
+export function clearNeedsYou(): void {
+  callBridge((api) => api.clearNeedsYou?.());
 }
 
 /**
@@ -63,10 +84,20 @@ export function useDesktopNeedsYou(
   const openRef = useRef(onOpenApproval);
   openRef.current = onOpenApproval;
   const ready = inbox.state === 'ready';
+  // useActionRequests returns a new array every render; only a change in what is sent should send.
+  const latest = useRef(inbox.open);
+  latest.current = inbox.open;
+  const key = JSON.stringify(needsYouState(inbox.open));
 
   useEffect(() => {
-    if (ready) sendNeedsYou(inbox.open);
-  }, [ready, inbox.open]);
+    if (ready) sendNeedsYou(latest.current);
+  }, [ready, key]);
+
+  // Runs when the Inbox stops being ready (signed out, reloading) and when Orbit unmounts.
+  useEffect(() => {
+    if (!ready) return undefined;
+    return () => clearNeedsYou();
+  }, [ready]);
 
   useEffect(() => {
     const api = desktopApi();
