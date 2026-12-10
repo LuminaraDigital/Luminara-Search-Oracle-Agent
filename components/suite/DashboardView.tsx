@@ -9,6 +9,7 @@ import { auditCountFromStorage, shouldShowHomeCta } from './homeCtaStripLogic';
 import { WeeklyDecisionCard } from '../audit/WeeklyDecisionCard';
 import { ProjectHistoryOutcomes } from './ProjectHistoryOutcomes';
 import { WorkspaceClientsCard } from './WorkspaceClientsCard';
+import { AgencyPortfolio } from '../agency/AgencyPortfolio';
 import { DreamingDashboardCard } from './DreamingDashboardCard';
 import {
   listLocalFindings,
@@ -256,6 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
       {shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
 
       <WorkspaceClientsCard signedIn={signedIn} />
+      <AgencyPortfolio signedIn={signedIn} />
       <ProjectHistoryOutcomes signedIn={signedIn} />
 
       {homeDomain && boardFindings.length > 0 && (

@@ -21,13 +21,30 @@ export async function checkOrRecordExternalEffect<T>(
     payload: unknown;
     now?: number;
     staleLeaseMs?: number;
+    /**
+     * Opt-in, for effects that must never run twice (publishing). A pending row older than the lease
+     * is NOT taken over: it becomes `unknown` and needs a read-back at the destination. With no
+     * database the effect is refused, because nothing can record that it ran. Omitted or false keeps
+     * the original behaviour that every other caller relies on.
+     */
+    noTakeover?: boolean;
   },
 ): Promise<
-  | { duplicate: true; effectKey: string; cachedResult: T | null; inProgress?: boolean }
+  | {
+      duplicate: true;
+      effectKey: string;
+      cachedResult: T | null;
+      inProgress?: boolean;
+      /** noTakeover only: a previous run may have reached the destination; check there before retrying. */
+      unknown?: boolean;
+      /** noTakeover only: no database, so the effect must not run. */
+      refused?: 'no_database';
+    }
   | { duplicate: false; effectKey: string; payloadHash: string }
 > {
   const { effectKey, payloadHash } = await computeExternalEffectKey(args);
   if (!env.DB) {
+    if (args.noTakeover) return { duplicate: true, effectKey, cachedResult: null, refused: 'no_database' };
     return { duplicate: false, effectKey, payloadHash };
   }
 
@@ -73,6 +90,27 @@ export async function checkOrRecordExternalEffect<T>(
     return { duplicate: true, effectKey, cachedResult };
   }
 
+  if (args.noTakeover) {
+    if (existing.status === 'unknown') {
+      return { duplicate: true, effectKey, cachedResult: null, unknown: true };
+    }
+    if (existing.status === 'pending' && Number(existing.updated_at) < now - staleLeaseMs) {
+      await markExternalEffect(env, effectKey, args.accountId, 'unknown', { reason: 'stale_lease' }, now, 'pending');
+      return { duplicate: true, effectKey, cachedResult: null, unknown: true };
+    }
+    if (existing.status === 'failed' || existing.status === 'cancelled') {
+      // Refused outright (nothing ran) or cancelled by the owner afterwards. Reopen the same key for a fresh approval.
+      const reopened = await env.DB.prepare(
+        `UPDATE external_effects SET status = 'pending', result_json = NULL, updated_at = ?, payload_hash = ?
+         WHERE effect_key = ? AND account_id = ? AND status IN ('failed', 'cancelled')`,
+      )
+        .bind(now, payloadHash, effectKey, args.accountId)
+        .run();
+      if (Number(reopened.meta?.changes ?? 0) === 1) return { duplicate: false, effectKey, payloadHash };
+    }
+    return { duplicate: true, effectKey, cachedResult: null, inProgress: true };
+  }
+
   if (existing.status === 'pending' && Number(existing.updated_at) < now - staleLeaseMs) {
     const takeover = await env.DB.prepare(
       `UPDATE external_effects
@@ -102,5 +140,28 @@ export async function finalizeExternalEffect(
      WHERE effect_key = ? AND account_id = ?`,
   )
     .bind(JSON.stringify(result), now, effectKey, accountId)
+    .run();
+}
+
+/**
+ * Records a non-success end state for an effect started with `noTakeover`: `failed` (the destination
+ * refused it, safe to reopen) or `unknown` (it may have gone through, read back before any retry).
+ * `onlyFrom` makes the change conditional, so a racing success is never overwritten.
+ */
+export async function markExternalEffect(
+  env: Env,
+  effectKey: string,
+  accountId: string,
+  status: 'failed' | 'unknown' | 'cancelled',
+  detail: unknown,
+  now = Date.now(),
+  onlyFrom: 'pending' | 'completed' | null = 'pending',
+): Promise<void> {
+  if (!env.DB) return;
+  await env.DB.prepare(
+    `UPDATE external_effects SET status = ?, result_json = ?, updated_at = ?
+     WHERE effect_key = ? AND account_id = ? AND (? IS NULL OR status = ?)`,
+  )
+    .bind(status, JSON.stringify(detail), now, effectKey, accountId, onlyFrom, onlyFrom)
     .run();
 }

@@ -480,6 +480,8 @@ async function releaseOrganizations(db: NonNullable<Env['DB']>, accountId: strin
   }
 }
 
+const DECIDED_BY_OWN = `decided_by = ? OR decided_by IN (SELECT id FROM users WHERE account_id = ?)`;
+
 async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDeps): Promise<Record<string, number>> {
   const db = env.DB!;
   const listed = await db.prepare(`SELECT id FROM users WHERE account_id = ? OR id = ?`).bind(accountId, accountId).all<{ id: string }>();
@@ -640,6 +642,18 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   await drop('win_shares', `DELETE FROM win_shares WHERE owner_id = ?`);
   await drop('shared_reports', `DELETE FROM shared_reports WHERE owner_account_id = ?`);
   await drop('mcp_action_requests', `DELETE FROM mcp_action_requests WHERE ${OWN_USER_IDS}`);
+  // Approvals this person gave inside other agencies' accounts (MK-4): the agency keeps its record of
+  // the step, but the name, the note and the id on the publication row are removed.
+  await drop(
+    'publish_approval_steps_decider',
+    `UPDATE publish_approval_steps SET decided_by = 'erased', note = NULL WHERE ${DECIDED_BY_OWN}`,
+  );
+  for (const column of ['approved_by', 'staff_approved_by', 'client_approved_by']) {
+    await drop(
+      `asset_publications_${column}`,
+      `UPDATE asset_publications SET ${column} = 'erased' WHERE ${column} = ? OR ${column} IN (SELECT id FROM users WHERE account_id = ?)`,
+    );
+  }
   await drop('sentinel_target_slots', `DELETE FROM sentinel_target_slots WHERE owner_id = ? OR owner_id IN (SELECT id FROM users WHERE account_id = ?)`);
   await releaseOrganizations(db, accountId, counts).catch((err) => {
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
@@ -665,6 +679,15 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
     'run_provenance_unlinked',
     `UPDATE run_provenance SET parent_run_id = NULL WHERE parent_run_id IN (SELECT run_id FROM run_provenance WHERE account_id = ?)`,
   );
+  // Connected publishing destinations: scheduled posts go back to draft while the credential still
+  // exists, then the stored credential is deleted with the other ERASED_TABLES rows below. WordPress has
+  // no remote revoke we can rely on, so the owner removes the application password on their own site.
+  try {
+    const { cancelScheduledPublications } = await import('./publishService');
+    counts.scheduled_posts_returned_to_draft = (await cancelScheduledPublications(env, {}, accountId)).cancelled;
+  } catch {
+    // Best effort: erasure must not stall on a customer's site being down.
+  }
   const { revokeAllApiKeys } = await import('./apiKeyService');
   counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
   for (const table of ERASED_TABLES) await drop(table, `DELETE FROM ${table} WHERE account_id = ?`);

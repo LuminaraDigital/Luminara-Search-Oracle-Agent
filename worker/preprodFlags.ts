@@ -24,6 +24,8 @@ export const PREPROD_GATED_FLAGS = [
   'REQUEST_SIGNING_REQUIRED',
   'GSC_OAUTH_ENABLED',
   'HERO_AB_ENABLED',
+  'MK_PUBLISH_ENABLED',
+  'MK_AGENCY_ENABLED',
   'CREW_SOCIAL_ENABLED',
   'ORBIT_SHELL',
 ] as const satisfies readonly (keyof Env)[];

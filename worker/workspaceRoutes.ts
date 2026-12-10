@@ -54,6 +54,7 @@ import {
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { getActiveSubscription } from './quotaMiddleware';
 import { inspectLogoUrl } from './logoInspect';
+import { flagEnabled } from './preprodFlags';
 
 function industryPayload() {
   return listIndustryProfiles().map((profile) => ({
@@ -158,10 +159,15 @@ export async function handleIndustryWorkspaceRoute(
     const raw = (body.value || {}) as Record<string, unknown>;
     const role = raw.role === 'staff' || raw.role === 'client_viewer' ? raw.role : null;
     if (!role) return json({ ok: false, error: 'role must be staff or client_viewer.' }, 400);
+    const wantsApprover = role === 'client_viewer' && raw.clientApprover === true;
+    if (wantsApprover && !flagEnabled(env.MK_AGENCY_ENABLED)) {
+      return json({ ok: false, error: 'Client approvers are not enabled.', code: 'AGENCY_DISABLED' }, 403);
+    }
     const invited = await inviteMember(env, workspace, {
       email: typeof raw.email === 'string' ? raw.email : '',
       role,
       clientId: typeof raw.clientId === 'string' ? raw.clientId : undefined,
+      clientApprover: wantsApprover,
     });
     if (!invited.ok) return json({ ok: false, error: invited.error }, invited.status);
     return json({ ok: true, member: invited.member });

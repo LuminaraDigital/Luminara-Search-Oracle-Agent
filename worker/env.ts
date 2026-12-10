@@ -281,6 +281,20 @@ export interface Env extends DataPlaneEnv {
    */
   GSC_OAUTH_ENABLED?: string;
   /**
+   * Track MK-3 approved publish. Absent and "false" both stay off. Off refuses new publishes and
+   * moves handed-off scheduled posts back to draft on the next publish-route hit.
+   */
+  MK_PUBLISH_ENABLED?: string;
+  /**
+   * Track MK-4 agency approvals and portfolio. Absent and "false" both stay off. Off refuses the
+   * /agency routes; a saved client sign-off rule still stops staff approving alone on the publish route.
+   */
+  MK_AGENCY_ENABLED?: string;
+  /** Secret that AES-GCM encrypts connector credentials in D1 (`connector_connections`). Worker secret. */
+  CONNECTOR_ENCRYPTION_KEY?: string;
+  /** Optional previous secret accepted for decryption during key rotation. */
+  CONNECTOR_ENCRYPTION_KEY_PREVIOUS?: string;
+  /**
    * Homepage hero experiment. "true" assigns lx_hero on the first HTML response for /.
    * Anything else serves the employee headline and does not write the cookie.
    * Staging is "true". Production stays "false" until the owner turns it on.
