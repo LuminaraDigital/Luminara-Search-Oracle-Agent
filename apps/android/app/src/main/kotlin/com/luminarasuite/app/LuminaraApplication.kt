@@ -24,6 +24,7 @@ import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.core.network.appCheckHeaderValue
 import com.luminarasuite.app.core.network.chooseSessionRefresh
 import com.luminarasuite.app.core.network.refreshOverHttp
+import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -73,7 +74,10 @@ class LuminaraApplication : Application() {
                 .authenticator(
                     SessionAuthenticator(
                         vault,
-                        onSessionCleared = { runBlocking { database.dao().wipeLocalWorkspace() } },
+                        onSessionCleared = {
+                            runBlocking { database.dao().wipeLocalWorkspace() }
+                            ApprovalNotifications.disable(this@LuminaraApplication)
+                        },
                     ) { refreshToken ->
                         chooseSessionRefresh(
                             refreshToken,

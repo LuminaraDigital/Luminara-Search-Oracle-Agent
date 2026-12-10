@@ -20,7 +20,8 @@ class CrewModelTest {
 
     @Test
     fun onlyOneCharacterAnimatesAndNeedsYouWins() {
-        val states = listOf(CrewState.RESTING, CrewState.WORKING, CrewState.NEEDS_YOU, CrewState.NEEDS_YOU, CrewState.DONE)
+        val states =
+            listOf(CrewState.RESTING, CrewState.WORKING, CrewState.NEEDS_YOU, CrewState.NEEDS_YOU, CrewState.DONE)
         assertEquals(2, animatedCrewIndex(states))
         assertEquals(1, animatedCrewIndex(listOf(CrewState.RESTING, CrewState.WORKING, CrewState.DONE)))
         assertEquals(0, animatedCrewIndex(listOf(CrewState.RESTING, CrewState.RESTING, CrewState.RESTING)))

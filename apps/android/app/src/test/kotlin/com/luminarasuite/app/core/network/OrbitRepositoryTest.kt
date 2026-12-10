@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
@@ -22,11 +23,20 @@ class FakeOrbitApi : OrbitApi {
     var decision: (String, Boolean) -> JsonObject = { _, _ -> buildJsonObject {} }
     val decisions = mutableListOf<Pair<String, Boolean>>()
 
-    override suspend fun health() = health.invoke()
+    /** When set, health runs this suspending call instead, so a test can hold it open. */
+    var healthSuspend: (suspend () -> HealthResponse)? = null
 
-    override suspend fun activity(project: String) = activity.invoke()
+    override suspend fun health() = healthSuspend?.invoke() ?: health.invoke()
 
-    override suspend fun actionRequests(limit: Int) = requests.invoke()
+    override suspend fun activity(project: String?) = activity.invoke()
+
+    /** When set, the list call waits for it, so a test can hold a request in flight. */
+    var requestsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun actionRequests(limit: Int): ActionRequestListResponse {
+        requestsGate?.await()
+        return requests.invoke()
+    }
 
     override suspend fun actionRequest(id: String) = detail.invoke(id)
 
@@ -51,48 +61,88 @@ class OrbitRepositoryTest {
     fun theSwitchIsOffWhenTheAndroidFieldIsAbsent() =
         runTest {
             // What the Worker sends today: no android key.
-            val health = LuminaraWireJson.decodeFromString<HealthResponse>("""{"ok":true,"orbit":{"enabled":true,"since":"2026-12-10"}}""")
+            val health = LuminaraWireJson.decodeFromString<HealthResponse>(
+                """{"ok":true,"orbit":{"enabled":true,"since":"2026-12-10"}}""",
+            )
             assertFalse(health.orbit!!.android)
             api.health = { health }
-            assertFalse(repo.androidEnabled())
+            assertEquals(false, repo.androidEnabled())
         }
 
     @Test
-    fun theSwitchIsOffWhenOrbitIsMissingOrHealthFails() =
+    fun aMissingOrbitFieldIsACleanFalse() =
         runTest {
             api.health = { LuminaraWireJson.decodeFromString("""{"ok":true}""") }
-            assertFalse(repo.androidEnabled())
-            api.health = { throw IOException("offline") }
-            assertFalse(repo.androidEnabled())
-            api.health = { throw httpError(500) }
-            assertFalse(repo.androidEnabled())
+            assertEquals(false, repo.androidEnabled())
             api.health = { LuminaraWireJson.decodeFromString("""{"orbit":{"enabled":true,"android":null}}""") }
-            assertFalse(repo.androidEnabled())
+            assertEquals(false, repo.androidEnabled())
+        }
+
+    @Test
+    fun anErrorIsUnknownNotFalse() =
+        runTest {
+            api.health = { throw IOException("offline") }
+            assertNull(repo.androidEnabled())
+            api.health = { throw httpError(500) }
+            assertNull(repo.androidEnabled())
         }
 
     @Test
     fun theSwitchIsOnOnlyWhenAndroidIsTrue() =
         runTest {
-            api.health = { LuminaraWireJson.decodeFromString("""{"orbit":{"enabled":true,"since":null,"android":true}}""") }
-            assertTrue(repo.androidEnabled())
+            api.health =
+                { LuminaraWireJson.decodeFromString("""{"orbit":{"enabled":true,"since":null,"android":true}}""") }
+            assertEquals(true, repo.androidEnabled())
             api.health = { LuminaraWireJson.decodeFromString("""{"orbit":{"enabled":true,"android":false}}""") }
-            assertFalse(repo.androidEnabled())
+            assertEquals(false, repo.androidEnabled())
         }
+
+    @Test
+    fun errorBodiesAreParsedForMessageAndCode() {
+        assertEquals(
+            OrbitErrorBody("Already decided", "ALREADY_DECIDED"),
+            parseOrbitError("""{"ok":false,"error":"Already decided","code":"ALREADY_DECIDED"}"""),
+        )
+        assertEquals(OrbitErrorBody(null, "X"), parseOrbitError("""{"code":"X"}"""))
+        assertEquals(OrbitErrorBody(null, null), parseOrbitError("<html>bad gateway</html>"))
+        assertEquals(OrbitErrorBody(null, null), parseOrbitError(""))
+        assertEquals(OrbitErrorBody(null, null), parseOrbitError(null))
+        assertEquals(OrbitErrorBody(null, null), parseOrbitError("[1,2]"))
+    }
+
+    @Test
+    fun aFailedDecisionCarriesTheStatusAndCode() =
+        runTest {
+            api.decision = { _, _ -> throw httpError(409, """{"error":"Expired","code":"EXPIRED"}""") }
+            val e = repo.decide("r1", approve = true).exceptionOrNull() as OrbitApiException
+            assertEquals(409, e.status)
+            assertEquals("EXPIRED", e.code)
+            assertTrue(e.requestIsDead)
+        }
+
+    @Test
+    fun onlyGoneOrSettledRequestsAreDead() {
+        assertTrue(OrbitApiException(404, null, "x").requestIsDead)
+        assertTrue(OrbitApiException(409, "ALREADY_DECIDED", "x").requestIsDead)
+        assertFalse("too long stays", OrbitApiException(409, "TOO_LONG_TO_REVIEW", "x").requestIsDead)
+        assertFalse(OrbitApiException(500, null, "x").requestIsDead)
+        assertFalse(OrbitApiException(null, null, "offline").requestIsDead)
+    }
 
     @Test
     fun feed404MeansNotAvailableYet() =
         runTest {
             api.activity = { throw httpError(404) }
-            assertEquals(ActivityResult.NotAvailable, repo.activity("default"))
+            assertEquals(ActivityResult.NotAvailable, repo.activity())
         }
 
     @Test
     fun feedErrorsAreFailuresWithAMessage() =
         runTest {
             api.activity = { throw httpError(500, """{"error":"Feed is down"}""") }
-            assertEquals(ActivityResult.Failed("Feed is down"), repo.activity("default"))
+            assertEquals(ActivityResult.Failed("Feed is down"), repo.activity())
             api.activity = { throw IOException("offline") }
-            assertTrue(repo.activity("default") is ActivityResult.Failed)
+            assertTrue(repo.activity() is ActivityResult.Failed)
         }
 
     @Test
@@ -102,10 +152,15 @@ class OrbitRepositoryTest {
             api.activity = {
                 ActivityResponse(
                     version = 1,
-                    cards = listOf(parse(OrbitFixtures.PROGRESS), parse(OrbitFixtures.UNKNOWN_KIND), parse(OrbitFixtures.FUTURE_VERSION), parse("\"junk\"")),
+                    cards = listOf(
+                        parse(OrbitFixtures.PROGRESS),
+                        parse(OrbitFixtures.UNKNOWN_KIND),
+                        parse(OrbitFixtures.FUTURE_VERSION),
+                        parse("\"junk\""),
+                    ),
                 )
             }
-            val cards = (repo.activity("default") as ActivityResult.Cards).cards
+            val cards = (repo.activity() as ActivityResult.Cards).cards
             assertEquals(1, cards.size)
             assertTrue(cards.single() is OrbitProgressCard)
         }
@@ -128,14 +183,17 @@ class OrbitRepositoryTest {
 
     @Test
     fun detailWithoutTheTruncatedFlagCanOnlyBeDeclined() {
-        val d = LuminaraWireJson.decodeFromString<ActionRequestDetailResponse>("""{"ok":true,"request":{"id":"r","toolName":"t","args":"{}"}}""")
+        val d = LuminaraWireJson.decodeFromString<ActionRequestDetailResponse>(
+            """{"ok":true,"request":{"id":"r","toolName":"t","args":"{}"}}""",
+        )
         assertTrue(d.request!!.argsTruncated)
     }
 
     @Test
     fun aFailedDecisionIsAFailureWithTheServerMessage() =
         runTest {
-            api.decision = { _, _ -> throw httpError(409, """{"ok":false,"error":"Already decided","code":"ALREADY_DECIDED"}""") }
+            api.decision =
+                { _, _ -> throw httpError(409, """{"ok":false,"error":"Already decided","code":"ALREADY_DECIDED"}""") }
             val result = repo.decide("r1", approve = true)
             assertTrue(result.isFailure)
             assertEquals("Already decided", result.exceptionOrNull()?.message)

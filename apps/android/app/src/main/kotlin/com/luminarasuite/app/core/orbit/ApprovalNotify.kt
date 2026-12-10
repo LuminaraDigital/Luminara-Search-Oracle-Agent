@@ -74,5 +74,11 @@ data class NotifySwitchState(
 
     /** The system dialog answered. Denied puts the switch back off and says why. */
     fun permissionResult(granted: Boolean): NotifySwitchState =
-        if (granted) NotifySwitchState(on = true) else NotifySwitchState(on = false, message = NOTIFICATIONS_DENIED_MESSAGE)
+        if (granted) {
+            NotifySwitchState(
+                on = true,
+            )
+        } else {
+            NotifySwitchState(on = false, message = NOTIFICATIONS_DENIED_MESSAGE)
+        }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -48,7 +49,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -67,6 +68,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luminarasuite.app.core.auth.VaultSnapshot
 import com.luminarasuite.app.core.designsystem.LuminaraColors
@@ -79,8 +82,11 @@ import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ShareLink
 import com.luminarasuite.app.core.network.LuminaraRepository
 import com.luminarasuite.app.core.network.OrbitRepository
-import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import com.luminarasuite.app.core.network.WorkspaceGateway
+import com.luminarasuite.app.core.orbit.ApprovalNotifications
+import com.luminarasuite.app.core.orbit.InboxDeepLink
+import com.luminarasuite.app.core.orbit.OrbitModeViewModel
+import com.luminarasuite.app.core.orbit.SharedOrbitPrefs
 import com.luminarasuite.app.feature.ask.AskScreen
 import com.luminarasuite.app.feature.ask.AskViewModel
 import com.luminarasuite.app.feature.audit.AuditScreen
@@ -94,6 +100,7 @@ import com.luminarasuite.app.feature.enquiry.EnquiryDeskViewModel
 import com.luminarasuite.app.feature.memory.MemoryScreen
 import com.luminarasuite.app.feature.onboarding.WelcomeScreen
 import com.luminarasuite.app.feature.orbit.OrbitApp
+import com.luminarasuite.app.feature.orbit.OrbitExtras
 import com.luminarasuite.app.feature.scout.ScoutScreen
 import com.luminarasuite.app.feature.scout.ScoutViewModel
 import com.luminarasuite.app.feature.settings.SettingsScreen
@@ -104,7 +111,7 @@ import com.luminarasuite.app.feature.studio.StudioScreen
 import com.luminarasuite.app.feature.studio.StudioViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
 enum class LuminaraTab(
@@ -127,17 +134,28 @@ private const val KEY_WELCOMED = "welcomed"
 class MainActivity : ComponentActivity() {
     private val sharedLink = MutableStateFlow<ShareLink?>(null)
     private val openInbox = MutableStateFlow(false)
+    private val openInboxReadOnly = openInbox.asStateFlow()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedLink.value = ShareLink.parse(intent.dataString)
-        if (intent.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false)) openInbox.value = true
+        takeInboxRequest(intent, restored = false)
+    }
+
+    /** A tap on an approval notification asks for the Inbox once: the extra is cleared, a restore never reopens it. */
+    private fun takeInboxRequest(
+        from: Intent?,
+        restored: Boolean,
+    ) {
+        val has = from?.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false) == true
+        if (has) from?.removeExtra(ApprovalNotifications.EXTRA_OPEN_INBOX)
+        if (InboxDeepLink.wanted(has, restored)) openInbox.value = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sharedLink.value = ShareLink.parse(intent?.dataString)
-        openInbox.value = intent?.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false) == true
+        takeInboxRequest(intent, restored = savedInstanceState != null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
@@ -151,7 +169,8 @@ class MainActivity : ComponentActivity() {
                     workspace = app.workspace,
                     sharedLinks = sharedLink,
                     orbit = app.orbit,
-                    openInbox = openInbox,
+                    openInbox = openInboxReadOnly,
+                    onInboxOpened = { openInbox.value = false },
                     showWelcome = !prefs.getBoolean(KEY_WELCOMED, false),
                     onWelcomed = { prefs.edit().putBoolean(KEY_WELCOMED, true).apply() },
                 )
@@ -166,7 +185,8 @@ fun LuminaraWorkbenchApp(
     workspace: WorkspaceGateway,
     sharedLinks: StateFlow<ShareLink?> = MutableStateFlow(null),
     orbit: OrbitRepository? = null,
-    openInbox: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    openInbox: StateFlow<Boolean> = MutableStateFlow(false),
+    onInboxOpened: () -> Unit = {},
     showWelcome: Boolean = false,
     onWelcomed: () -> Unit = {},
 ) {
@@ -188,6 +208,15 @@ fun LuminaraWorkbenchApp(
     val quota by repository.quotaFlow.collectAsState()
     val vault by repository.vaultFlow.collectAsState(initial = VaultSnapshot())
     LaunchedEffect(vault.isSignedIn) { repository.refreshQuota() }
+    // Signing out (or losing the session) ends approval checks for this phone.
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(repository) {
+        var wasSignedIn = false
+        repository.vaultFlow.collect {
+            if (wasSignedIn && !it.isSignedIn) ApprovalNotifications.disable(appContext)
+            wasSignedIn = it.isSignedIn
+        }
+    }
 
     // People upgrading with saved audits already know the app, so they skip first-run.
     val hasHistory by remember { repository.auditHistoryFlow.map { it.isNotEmpty() } }
@@ -235,24 +264,73 @@ fun LuminaraWorkbenchApp(
         return
     }
 
-    // Orbit replaces every screen below, but only when the Worker says so. Unknown, absent or an error: today's screens.
-    val orbitOn by produceState(false, orbit, vault.isSignedIn) {
-        value = orbit != null && vault.isSignedIn && orbit.androidEnabled()
+    // Orbit replaces every screen below, but only when the Worker says so and the person has not chosen the
+    // classic app. A signed-in cold start shows a plain black screen until the switch is known (at most
+    // 4 seconds), then uses the last known value. Unknown means today's screens. Once decided, a session
+    // never flips from classic to Orbit by itself.
+    val accountKey = vault.accountId.ifBlank { vault.email }
+    val orbitMode =
+        if (orbit != null && vault.isSignedIn) {
+            viewModel(key = "orbit-mode-$accountKey") { OrbitModeViewModel(orbit, SharedOrbitPrefs(appContext)) }
+        } else {
+            null
+        }
+    if (orbit != null && orbitMode != null) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { orbitMode.onResume() }
+        val serverOn by orbitMode.serverOn.collectAsState()
+        val classic by orbitMode.classic.collectAsState()
+        if (serverOn == null) {
+            Box(Modifier.fillMaxSize().background(Color.Black).testTag("orbit_splash"))
+            return
+        }
+        if (serverOn == true && !classic) {
+            OrbitApp(
+                orbit = orbit,
+                accountKey = accountKey,
+                auditViewModel = auditViewModel,
+                askViewModel = askViewModel,
+                quota = quota,
+                onShareLink = workspace::createShareLink,
+                extras =
+                OrbitExtras(
+                    settings = { onProfile, onEnquiries ->
+                        SettingsScreen(
+                            viewModel = settingsViewModel,
+                            onOpenProfile = onProfile,
+                            onOpenEnquiries = onEnquiries,
+                        )
+                    },
+                    profile = { BusinessProfileScreen(viewModel = profileViewModel) },
+                    enquiries = { EnquiryDeskScreen(viewModel = enquiryViewModel) },
+                    memory = { onRunAudit, onAsk ->
+                        MemoryScreen(
+                            viewModel = dashboardViewModel,
+                            signedIn = true,
+                            onSignIn = {},
+                            onRunAudit = onRunAudit,
+                            onAskAbout = onAsk,
+                        )
+                    },
+                    shared = { SharedReportScreen(viewModel = sharedViewModel) },
+                ),
+                sharedLinkOpen = sharedLink != null,
+                onUseClassic = { orbitMode.useClassic(true) },
+                openInbox = openInbox,
+                onInboxOpened = onInboxOpened,
+            )
+            return
+        }
     }
-    if (orbit != null && orbitOn) {
-        val wantsInbox by openInbox.collectAsState()
-        OrbitApp(
-            orbit = orbit,
-            auditViewModel = auditViewModel,
-            askViewModel = askViewModel,
-            quota = quota,
-            accountKey = { repository.vaultFlow.first().let { it.accountId.ifBlank { it.email } }.takeIf { it.isNotBlank() } },
-            onShareLink = workspace::createShareLink,
-            openInbox = wantsInbox,
-            onInboxOpened = { openInbox.value = false },
-        )
-        return
-    }
+    val tryNewLook =
+        // "Try the new look" is offered only to someone who chose the classic app while the new look is on.
+        if (orbitMode != null &&
+            orbitMode.serverOn.collectAsState().value == true &&
+            orbitMode.classic.collectAsState().value
+        ) {
+            { orbitMode.useClassic(false) }
+        } else {
+            null
+        }
 
     BackHandler(enabled = overlay != null) { overlay = null }
     BackHandler(enabled = overlay == null && selectedTab != LuminaraTab.HOME) { selectedTab = LuminaraTab.HOME }
@@ -272,6 +350,7 @@ fun LuminaraWorkbenchApp(
                     selectedTab = LuminaraTab.HOME
                 },
                 onAccount = { overlay = Overlay.SETTINGS },
+                onTryNewLook = tryNewLook,
             )
             Box(
                 modifier =
@@ -368,6 +447,7 @@ private fun TopBar(
     vault: VaultSnapshot,
     onMark: () -> Unit,
     onAccount: () -> Unit,
+    onTryNewLook: (() -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -390,6 +470,18 @@ private fun TopBar(
         Spacer(modifier = Modifier.width(8.dp))
         Text(text = "Luminara", style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp))
         Spacer(modifier = Modifier.weight(1f))
+        onTryNewLook?.let {
+            Text(
+                text = "Try the new look",
+                style = LuminaraTextStyles.EyebrowMono.copy(color = LuminaraColors.GoldLight),
+                modifier =
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = it)
+                    .padding(horizontal = 8.dp, vertical = 14.dp)
+                    .testTag("try_new_look"),
+            )
+        }
         quotaLabel(quota)?.let { label ->
             Row(
                 modifier =

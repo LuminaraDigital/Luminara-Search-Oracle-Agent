@@ -22,7 +22,8 @@ interface OrbitApi {
 
     @GET("api/activity")
     suspend fun activity(
-        @Query("project") project: String,
+        // Left out when null: the feed is then account-wide.
+        @Query("project") project: String? = null,
     ): ActivityResponse
 
     @GET("api/mcp-action-requests")
@@ -117,46 +118,96 @@ sealed interface ActivityResult {
     ) : ActivityResult
 }
 
-interface OrbitRepository {
-    /** True only when health says `orbit.android` is true. Unknown, absent or any error is false. */
-    suspend fun androidEnabled(): Boolean
+/** A failed call, with the HTTP status and the Worker's error code when it sent them. */
+class OrbitApiException(
+    val status: Int?,
+    val code: String?,
+    message: String,
+) : IllegalStateException(message) {
+    /**
+     * The request is gone or already settled, so its card should leave the deck: not found, or a 409 that
+     * says "already decided" or "expired". A 409 "too long to review" or "could not update" keeps the card.
+     */
+    val requestIsDead: Boolean
+        get() = status == HTTP_NOT_FOUND || (status == HTTP_CONFLICT && code in DEAD_CODES)
 
-    suspend fun activity(project: String): ActivityResult
+    private companion object {
+        const val HTTP_NOT_FOUND = 404
+        const val HTTP_CONFLICT = 409
+        val DEAD_CODES = setOf("ALREADY_DECIDED", "EXPIRED")
+    }
+}
+
+data class OrbitErrorBody(
+    val message: String?,
+    val code: String?,
+)
+
+/** Reads the Worker's `{ "error": "...", "code": "..." }`. Anything else gives nulls. */
+fun parseOrbitError(body: String?): OrbitErrorBody {
+    if (body.isNullOrBlank()) return OrbitErrorBody(null, null)
+    return runCatching {
+        val obj = LuminaraWireJson.parseToJsonElement(body).jsonObject
+        OrbitErrorBody(
+            message = obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+            code = obj["code"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+        )
+    }.getOrDefault(OrbitErrorBody(null, null))
+}
+
+interface OrbitRepository {
+    /**
+     * The server switch. True or false for a clean answer (a missing `android` field is a clean false).
+     * Null when no answer could be read, so the caller keeps what it knew.
+     */
+    suspend fun androidEnabled(): Boolean?
+
+    /** The account-wide activity feed. */
+    suspend fun activity(): ActivityResult
 
     /** Requests the account can still decide, as the server lists them. */
     suspend fun pendingApprovals(now: Long = System.currentTimeMillis()): Result<List<ActionRequestRow>>
 
     suspend fun approvalDetail(id: String): Result<ActionRequestDetail>
 
-    /** The decision itself. A failure leaves the request undecided; the message is safe to show. */
+    /** The decision itself. A failure leaves the request undecided; an [OrbitApiException] carries the status. */
     suspend fun decide(
         id: String,
         approve: Boolean,
     ): Result<Unit>
 }
 
-/** A request is open when it is a pending tool request that has not expired. */
+/**
+ * A request is open when it is a pending tool request that has not expired. Budget overrides are not
+ * listed here: they are decided on the web, where the run asked for them.
+ */
 fun ActionRequestRow.isOpen(now: Long): Boolean = kind == "tool" && status == "pending" && expiresAt > now
 
 class DefaultOrbitRepository(
     private val api: OrbitApi,
 ) : OrbitRepository {
-    override suspend fun androidEnabled(): Boolean =
+    override suspend fun androidEnabled(): Boolean? =
         try {
             api.health().orbit?.android == true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            false
+            null
         }
 
-    override suspend fun activity(project: String): ActivityResult =
+    override suspend fun activity(): ActivityResult =
         try {
-            ActivityResult.Cards(api.activity(project).cards.mapNotNull { decodeOrbitCard(it.toString()) })
+            ActivityResult.Cards(api.activity().cards.mapNotNull { decodeOrbitCard(it.toString()) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            if (e.code() == HTTP_NOT_FOUND) ActivityResult.NotAvailable else ActivityResult.Failed(httpMessage(e))
+            if (e.code() ==
+                HTTP_NOT_FOUND
+            ) {
+                ActivityResult.NotAvailable
+            } else {
+                ActivityResult.Failed(toException(e).message.orEmpty())
+            }
         } catch (_: Exception) {
             ActivityResult.Failed(OFFLINE_MESSAGE)
         }
@@ -182,24 +233,20 @@ class DefaultOrbitRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            Result.failure(IllegalStateException(httpMessage(e)))
+            Result.failure(toException(e))
         } catch (e: IllegalArgumentException) {
-            Result.failure(IllegalStateException(e.message ?: GENERIC_MESSAGE))
+            Result.failure(OrbitApiException(null, null, e.message ?: GENERIC_MESSAGE))
         } catch (_: Exception) {
-            Result.failure(IllegalStateException(OFFLINE_MESSAGE))
+            Result.failure(OrbitApiException(null, null, OFFLINE_MESSAGE))
         }
 
-    private fun httpMessage(e: HttpException): String {
-        val fromServer =
-            runCatching {
-                val body = e.response()?.errorBody()?.string().orEmpty()
-                LuminaraWireJson.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.content
-            }.getOrNull()
-        return when {
-            !fromServer.isNullOrBlank() -> fromServer
-            e.code() == HTTP_UNAUTHORIZED -> "Your session ended. Sign in again."
-            else -> GENERIC_MESSAGE
-        }
+    /** The error body can be read once, so it is parsed here and nowhere else. */
+    private fun toException(e: HttpException): OrbitApiException {
+        val parsed = parseOrbitError(runCatching { e.response()?.errorBody()?.string() }.getOrNull())
+        val message =
+            parsed.message
+                ?: if (e.code() == HTTP_UNAUTHORIZED) "Your session ended. Sign in again." else GENERIC_MESSAGE
+        return OrbitApiException(e.code(), parsed.code, message)
     }
 
     private companion object {

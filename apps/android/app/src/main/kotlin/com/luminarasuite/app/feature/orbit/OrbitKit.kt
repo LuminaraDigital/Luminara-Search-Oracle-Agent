@@ -90,7 +90,10 @@ fun OrbitSurface(
     val shape = RoundedCornerShape(OrbitRadii.OrbitLg)
     val border =
         if (needsYou) {
-            BorderStroke(1.5.dp, Brush.linearGradient(listOf(OrbitColors.Accent2, OrbitColors.Accent, OrbitColors.Accent3)))
+            BorderStroke(
+                1.5.dp,
+                Brush.linearGradient(listOf(OrbitColors.Accent2, OrbitColors.Accent, OrbitColors.Accent3)),
+            )
         } else {
             BorderStroke(1.dp, OrbitColors.Rule)
         }

@@ -41,7 +41,10 @@ fun TeammatesScreen(
         Text("Three teammates, each with one job. They ask before they change anything.", style = OrbitText.Body)
         crew.forEachIndexed { index, teammate ->
             OrbitSurface(modifier = Modifier.testTag("orbit_teammate_${teammate.name.lowercase()}")) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     CrewCharacter(teammate, CrewState.RESTING, size = 56.dp, animate = index == animatedAt)
                     Column(Modifier.weight(1f)) {
                         Text(teammate.displayName, style = OrbitText.Question)
@@ -49,8 +52,16 @@ fun TeammatesScreen(
                     }
                 }
                 when (teammate) {
-                    Teammate.AUDITOR -> GoldButton("Give Auditor your website", onClick = onOpenAudit, modifier = Modifier.testTag("orbit_open_audit"))
-                    Teammate.COACH -> GoldButton("Ask Coach", onClick = onOpenAsk, modifier = Modifier.testTag("orbit_open_ask"))
+                    Teammate.AUDITOR -> GoldButton(
+                        "Give Auditor your website",
+                        onClick = onOpenAudit,
+                        modifier = Modifier.testTag("orbit_open_audit"),
+                    )
+                    Teammate.COACH -> GoldButton(
+                        "Ask Coach",
+                        onClick = onOpenAsk,
+                        modifier = Modifier.testTag("orbit_open_ask"),
+                    )
                     Teammate.FIXER -> Unit
                 }
             }

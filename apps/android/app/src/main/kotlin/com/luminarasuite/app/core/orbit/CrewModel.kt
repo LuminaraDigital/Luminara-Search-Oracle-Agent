@@ -11,7 +11,9 @@ enum class Teammate(
     ;
 
     companion object {
-        fun fromName(name: String): Teammate? = entries.firstOrNull { it.displayName.equals(name.trim(), ignoreCase = true) }
+        fun fromName(
+            name: String,
+        ): Teammate? = entries.firstOrNull { it.displayName.equals(name.trim(), ignoreCase = true) }
     }
 }
 

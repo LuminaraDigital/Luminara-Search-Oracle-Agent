@@ -55,6 +55,7 @@ class OrbitViewModelsTest {
     private val now = 1_000_000L
     private val api = FakeOrbitApi()
     private val port = FakePort()
+    private var elapsedClock = 5_000L
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -71,12 +72,31 @@ class OrbitViewModelsTest {
         id: String,
         tool: String,
         truncated: Boolean = false,
-    ) = ActionRequestDetail(id, tool, "example.com", "{\"title\":\"x\"}", truncated, "Does a thing", "pending", now + 600_000)
+    ) = ActionRequestDetail(
+        id,
+        tool,
+        "example.com",
+        "{\"title\":\"x\"}",
+        truncated,
+        "Does a thing",
+        "pending",
+        now + 600_000,
+    )
 
     private fun inbox(vararg requests: Pair<String, String>): InboxViewModel {
         api.requests = { ActionRequestListResponse(requests.map { row(it.first, it.second) }) }
-        api.detail = { id -> ActionRequestDetailResponse(detail(id, requests.first { it.first == id }.second, truncated = id == "long")) }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, accountKey = { "acct" }, now = { now })
+        api.detail =
+            { id ->
+                ActionRequestDetailResponse(
+                    detail(
+                        id,
+                        requests.first { it.first == id }.second,
+                        truncated =
+                        id == "long",
+                    ),
+                )
+            }
+        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
         vm.refresh()
         requests.forEach { vm.loadDetail(it.first) }
         return vm
@@ -122,14 +142,9 @@ class OrbitViewModelsTest {
 
     @Test
     fun aConfirmAfterThePauseSendsExactlyOneApproval() {
-        var clock = now
-        api.requests = { ActionRequestListResponse(listOf(row("r1", "prepare_cms_mcp_call"))) }
-        api.detail = { ActionRequestDetailResponse(detail("r1", "prepare_cms_mcp_call")) }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, { "acct" }, now = { clock })
-        vm.refresh()
-        vm.loadDetail("r1")
+        val vm = inbox("r1" to "prepare_cms_mcp_call")
         vm.approveTapped("r1")
-        clock += ApprovalFlow.CONFIRM_DELAY_MS
+        elapsedClock += ApprovalFlow.CONFIRM_DELAY_MS
         vm.confirmTapped("r1")
         vm.confirmTapped("r1")
         assertEquals(listOf("r1" to true), api.decisions)
@@ -168,10 +183,89 @@ class OrbitViewModelsTest {
     @Test
     fun approveDoesNothingBeforeTheDetailsHaveLoaded() {
         api.requests = { ActionRequestListResponse(listOf(row("r1", "draft_fix"))) }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, { "acct" }, now = { now })
+        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
         vm.refresh()
         vm.approveTapped("r1")
         assertTrue(api.decisions.isEmpty())
+    }
+
+    @Test
+    fun declineWorksFromTheConfirmStep() {
+        val vm = inbox("r1" to "prepare_cms_mcp_call")
+        vm.approveTapped("r1")
+        assertTrue(vm.card("r1").step is ApprovalStep.Confirming)
+        vm.declineTapped("r1")
+        assertEquals(listOf("r1" to false), api.decisions)
+    }
+
+    @Test
+    fun skipWhileConfirmingGoesBackToReviewing() {
+        val vm = inbox("r1" to "prepare_cms_mcp_call", "r2" to "draft_fix")
+        vm.approveTapped("r1")
+        vm.skip("r1")
+        assertEquals(ApprovalStep.Reviewing, vm.card("r1").step)
+        assertTrue(api.decisions.isEmpty())
+    }
+
+    @Test
+    fun aDeadRequestOn404Or409IsRemovedAndExplained() {
+        listOf(
+            httpError(404, """{"code":"NOT_FOUND"}"""),
+            httpError(409, """{"code":"ALREADY_DECIDED"}"""),
+            httpError(409, """{"code":"EXPIRED"}"""),
+        ).forEach { failure ->
+            api.decisions.clear()
+            val vm = inbox("r1" to "draft_fix")
+            // The server no longer lists it, so the refresh after the failure comes back empty.
+            api.decision = { _, _ ->
+                api.requests = { ActionRequestListResponse() }
+                throw failure
+            }
+            vm.approveTapped("r1")
+            assertEquals(ALREADY_HANDLED_NOTICE, vm.state.value.notice)
+            assertTrue(vm.state.value.cards.none { it.row.id == "r1" })
+        }
+    }
+
+    @Test
+    fun aTooLongAnswerKeepsTheCard() {
+        api.decision = { _, _ -> throw httpError(409, """{"code":"TOO_LONG_TO_REVIEW","error":"Too long"}""") }
+        val vm = inbox("r1" to "draft_fix")
+        vm.approveTapped("r1")
+        assertEquals(1, vm.state.value.cards.size)
+        assertNotNull(vm.card("r1").error)
+    }
+
+    @Test
+    fun expiryBetweenLoadAndTapIsCheckedAtTapTime() {
+        var wall = now
+        api.requests = { ActionRequestListResponse(listOf(row("r1", "draft_fix"))) }
+        api.detail = { ActionRequestDetailResponse(detail("r1", "draft_fix")) }
+        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { wall }, elapsed = { elapsedClock })
+        vm.refresh()
+        vm.loadDetail("r1")
+        wall = now + 700_000
+        vm.approveTapped("r1")
+        assertTrue(api.decisions.isEmpty())
+    }
+
+    @Test
+    fun switchingOffDuringAnInFlightEnableKeepsItOff() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.requestsGate = gate
+        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
+        vm.setNotify(true) // waits on the list call
+        vm.setNotify(false)
+        gate.complete(Unit)
+        assertFalse(vm.state.value.notify.on)
+        assertNull("a late enable must not turn it back on", port.enabledWith)
+    }
+
+    @Test
+    fun theSwitchShowsOffWhenThePhoneNoLongerAllowsNotifications() {
+        val revoked = FakePort(on = false, permission = false)
+        val vm = InboxViewModel(DefaultOrbitRepository(api), revoked, "acct", now = { now }, elapsed = { elapsedClock })
+        assertFalse(vm.state.value.notify.on)
     }
 
     @Test

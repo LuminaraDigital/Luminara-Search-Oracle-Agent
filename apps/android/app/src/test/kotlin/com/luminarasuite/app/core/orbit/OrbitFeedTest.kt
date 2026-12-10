@@ -43,7 +43,9 @@ class OrbitFeedTest {
     fun atMostThreeSuggestions() {
         val many =
             (1..6).map {
-                decodeOrbitCard(OrbitFixtures.SUGGESTION.replace("card_sugg_0001", "card_sugg_000$it")) as OrbitSuggestionCard
+                decodeOrbitCard(
+                    OrbitFixtures.SUGGESTION.replace("card_sugg_0001", "card_sugg_000$it"),
+                ) as OrbitSuggestionCard
             }
         assertEquals(MAX_SUGGESTED, HomeFeed.from(many).suggested.size)
     }

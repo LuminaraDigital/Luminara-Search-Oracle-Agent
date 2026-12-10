@@ -10,19 +10,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,11 +67,15 @@ fun HomeScreen(
 ) {
     val ui by viewModel.ui.collectAsState()
     val dismissed by viewModel.dismissed.collectAsState()
-    LaunchedEffect(Unit) { viewModel.refresh() }
 
+    // The first load and every refresh are started by OrbitApp, once, when the app is resumed.
     when (val state = ui) {
         HomeUi.Loading ->
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 CircularProgressIndicator(color = OrbitColors.Accent, modifier = Modifier.testTag("orbit_home_loading"))
                 Text("Checking in with your crew", style = OrbitText.Body, modifier = Modifier.padding(top = 16.dp))
             }
@@ -94,7 +98,10 @@ fun HomeScreen(
 private fun EmptyHome(onStartAudit: (String) -> Unit) {
     var domain by rememberSaveable { mutableStateOf("") }
     Column(
-        Modifier.fillMaxSize().padding(horizontal = OrbitGutter, vertical = 24.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = OrbitGutter, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Home", style = OrbitText.Display)
@@ -151,10 +158,18 @@ private fun FeedList(
             cards: List<OrbitCard>,
         ) {
             if (cards.isEmpty()) return
-            item(key = "h_$title") { Text(title.uppercase(), style = OrbitText.Label, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "h_$title") {
+                Text(title.uppercase(), style = OrbitText.Label, modifier = Modifier.padding(top = 8.dp))
+            }
             items(cards.size, key = { "${title}_${cardKey(cards[it])}" }) { index ->
                 val card = cards[index]
-                FeedCard(card, animate = rowFor[card]?.animate == true, onNotNow = onNotNow, onReviewInbox = onReviewInbox, onAsk = onAsk)
+                FeedCard(
+                    card,
+                    animate = rowFor[card]?.animate == true,
+                    onNotNow = onNotNow,
+                    onReviewInbox = onReviewInbox,
+                    onAsk = onAsk,
+                )
             }
         }
         section("Needs you", feed.needsYou)

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.network.ActivityResult
 import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.orbit.HomeFeed
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,12 +27,9 @@ sealed interface HomeUi {
     ) : HomeUi
 }
 
-/** The feed is per project. The app has one project today, which the Worker calls "default". */
-const val DEFAULT_PROJECT = "default"
-
+/** One per account (the screen keys it). The feed is account-wide, so no project is sent. */
 class HomeViewModel(
     private val orbit: OrbitRepository,
-    private val project: String = DEFAULT_PROJECT,
 ) : ViewModel() {
     private val _ui = MutableStateFlow<HomeUi>(HomeUi.Loading)
     val ui: StateFlow<HomeUi> = _ui.asStateFlow()
@@ -41,16 +39,22 @@ class HomeViewModel(
     /** Suggestions the person said "Not now" to, for this session only. */
     val dismissed: StateFlow<Set<String>> = _dismissed.asStateFlow()
 
+    private var job: Job? = null
+
+    /** A newer refresh replaces an older one still in flight. */
     fun refresh() {
+        job?.cancel()
         if (_ui.value !is HomeUi.Content) _ui.value = HomeUi.Loading
-        viewModelScope.launch {
-            _ui.value =
-                when (val result = orbit.activity(project)) {
-                    is ActivityResult.Cards -> HomeFeed.from(result.cards).let { if (it.isEmpty) HomeUi.Empty else HomeUi.Content(it) }
-                    ActivityResult.NotAvailable -> HomeUi.Empty
-                    is ActivityResult.Failed -> HomeUi.Error(result.message)
-                }
-        }
+        job =
+            viewModelScope.launch {
+                _ui.value =
+                    when (val result = orbit.activity()) {
+                        is ActivityResult.Cards ->
+                            HomeFeed.from(result.cards).let { if (it.isEmpty) HomeUi.Empty else HomeUi.Content(it) }
+                        ActivityResult.NotAvailable -> HomeUi.Empty
+                        is ActivityResult.Failed -> HomeUi.Error(result.message)
+                    }
+            }
     }
 
     fun notNow(cardId: String) = _dismissed.update { it + cardId }

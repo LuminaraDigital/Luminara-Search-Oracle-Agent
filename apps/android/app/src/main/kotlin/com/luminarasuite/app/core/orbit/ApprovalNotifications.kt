@@ -12,8 +12,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.work.CoroutineWorker
 import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
@@ -103,26 +103,14 @@ object ApprovalNotifications {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    /** One notification per new request, or one summary when several arrive together. */
+    /** One notification for the new requests. It replaces the previous one instead of stacking. */
     fun post(
         context: Context,
-        toolNames: List<String>,
+        words: ApprovalNotificationText,
     ) {
-        if (toolNames.isEmpty() || needsPermission(context)) return
+        if (needsPermission(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (toolNames.size == 1) {
-            val tool = toolNames.first()
-            val who = teammateOf(tool)?.displayName ?: "A teammate"
-            manager.notify(
-                SUMMARY_ID,
-                build(context, "$who needs your OK", actionTypeOf(tool).label),
-            )
-        } else {
-            manager.notify(
-                SUMMARY_ID,
-                build(context, "${toolNames.size} things need your OK", "Open your Inbox to decide"),
-            )
-        }
+        manager.notify(SUMMARY_ID, build(context, words.title, words.text))
     }
 
     private fun build(
@@ -167,11 +155,14 @@ class ApprovalCheckWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as LuminaraApplication
         val vault = app.repository.vaultFlow.first()
-        if (!vault.isSignedIn) return Result.success()
-        val open = app.orbit.pendingApprovals().getOrNull() ?: return Result.success()
-        val byId = open.associateBy { it.id }
-        val fresh = ApprovalNotifyPlanner(PrefsApprovalSeenStore(applicationContext)).newIds(vault.accountId.ifBlank { vault.email }, byId.keys)
-        ApprovalNotifications.post(applicationContext, fresh.mapNotNull { byId[it]?.toolName })
+        val accountKey = vault.accountId.ifBlank { vault.email }.takeIf { vault.isSignedIn }
+        ApprovalCheck(
+            orbit = app.orbit,
+            planner = ApprovalNotifyPlanner(PrefsApprovalSeenStore(applicationContext)),
+            canNotify = { !ApprovalNotifications.needsPermission(applicationContext) },
+            onNoSession = { ApprovalNotifications.disable(applicationContext) },
+            post = { ApprovalNotifications.post(applicationContext, it) },
+        ).run(accountKey)
         return Result.success()
     }
 }

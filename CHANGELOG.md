@@ -16,6 +16,14 @@ the owner's release.
   check and a private notification (teammate and action type only; nothing on the lock screen);
   notification permission is asked only from that switch. The Worker does not send the `android`
   flag or `/api/activity` yet, so nothing changes for anyone until it does.
+- Review fixes: a "You" entry opens Settings (sign out, privacy, keys, plan) from Orbit, with
+  "Use the classic app" and a way back ("Try the new look"); shared links, Profile, Memory and
+  Enquiries open from Orbit. A signed-in cold start shows a plain black screen until the switch is
+  known (4 seconds at most, then the last known value). Signing out ends approval checks. Requests
+  already decided or expired leave the deck with "Already handled or expired." Swiping sideways no
+  longer blocks scrolling, the keyboard no longer covers fields, and the Inbox switch, errors and
+  disabled Approve button are read out by screen readers. Requests to override a spend budget are
+  decided on the web, not in the app.
 
 ### Shared tokens and cards (Track TM0b)
 
