@@ -41,6 +41,7 @@ describe('compileDenialRule', () => {
       reason: 'Never touch the pricing page',
       targetToolOrAsset: 'prepare_cms_mcp_call',
       sourceRef: 'mcp_deny:req_1',
+      trust: { tier: 'owner_stated', origin: 'app:mcp_deny' },
     });
   });
 
