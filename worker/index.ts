@@ -34,6 +34,7 @@
 
 import type { Env } from './env';
 import { orbitShellHealth } from './orbitShell';
+import { handleActivityRoute } from './orbitActivity';
 import type { HostedIdentity } from './userTypes';
 import { validateInitData, createTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, verifyFirebaseIdToken } from './firebaseAuth';
@@ -2048,6 +2049,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
     return withCors(json({ error: 'Method not allowed' }, 405));
   }
+
+  // Orbit Home feed (Track TM). Null when ORBIT_ACTIVITY is off, so the route answers like an unknown one.
+  const activity = await handleActivityRoute(request, env, path);
+  if (activity) return withCors(activity);
 
   // MCP action-request approve/deny (suite-10x M3 / P5). Account owner only.
   if (path === '/mcp-action-requests' || path.startsWith('/mcp-action-requests/')) {

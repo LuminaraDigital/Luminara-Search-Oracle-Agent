@@ -306,6 +306,11 @@ export interface Env extends DataPlaneEnv {
   ORBIT_SHELL?: string;
   /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
   ORBIT_SHELL_SINCE?: string;
+  /**
+   * "true" turns on GET /api/activity, the Orbit Home feed (Track TM). Off, absent or any other value:
+   * the route answers 404 like an unknown route. Staging is "true". Production stays "false".
+   */
+  ORBIT_ACTIVITY?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

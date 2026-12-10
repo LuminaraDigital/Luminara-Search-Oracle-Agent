@@ -187,6 +187,8 @@
     // Orbit app shell (Track TM1) for web accounts created on or after ORBIT_SHELL_SINCE. Off until the owner turns it on.
     "ORBIT_SHELL": "false",
     "ORBIT_SHELL_SINCE": "",
+    // Orbit Home feed, GET /api/activity (Track TM). Off until the owner turns it on.
+    "ORBIT_ACTIVITY": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true",
@@ -352,6 +354,8 @@
         // Orbit app shell (Track TM1): on here for web accounts created on or after ORBIT_SHELL_SINCE. Production stays off.
         "ORBIT_SHELL": "true",
         "ORBIT_SHELL_SINCE": "2026-12-10",
+        // Orbit Home feed, GET /api/activity (Track TM): on here for testing. Production stays off.
+        "ORBIT_ACTIVITY": "true",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
@@ -484,6 +488,8 @@
         // Orbit app shell (Track TM1): on for web accounts created on or after ORBIT_SHELL_SINCE (UTC day). Owner turned it on 2026-12-10.
         "ORBIT_SHELL": "true",
         "ORBIT_SHELL_SINCE": "2026-12-10",
+        // Orbit Home feed, GET /api/activity (Track TM). Off until the owner turns it on.
+        "ORBIT_ACTIVITY": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",

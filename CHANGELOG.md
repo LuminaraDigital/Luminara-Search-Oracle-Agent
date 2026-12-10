@@ -5,6 +5,16 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit activity feed (Track TM)
+
+- New `GET /api/activity?project=&limit=`: the cards Orbit Home shows, built only from rows that
+  already exist (no new table, no migration, read-only). Approval cards come from pending
+  requests, Progress and Result cards from audit runs, Suggestion cards (at most three) from this
+  week's open decision and unshipped prepared drafts. A value that is not stored is `null`
+  (read as "not measured"), never 0. Question cards have no stored source yet, so none are sent.
+  Behind `ORBIT_ACTIVITY`: on in staging, off in production; off answers 404. Android, the
+  Telegram bot and the Mini App render what it returns in later slices.
+
 ### Shared tokens and cards (Track TM0b)
 
 - New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom
