@@ -3,11 +3,13 @@ import {
   WHITE_PAPER_H1,
   WHITE_PAPER_PRODUCT_LINKS,
   WHITE_PAPER_SHOTS,
+  type ChartBlock,
   type Cited,
   type Rich,
 } from './whitePaper';
 import { WHITE_PAPER_AGENCY_BRIEF, WHITE_PAPER_SECTIONS } from './whitePaperSections';
-import { compareSourceIds, whitePaperSource, WHITE_PAPER_SOURCES } from './whitePaperSources';
+import { chartStrings, chartTable } from './whitePaperCharts';
+import { accessedLabel, compareSourceIds, whitePaperSource, WHITE_PAPER_SOURCES } from './whitePaperSources';
 
 function visitPart(
   part: Rich,
@@ -28,6 +30,14 @@ export function visitCopy(visit: (text: string, cited: Cited | null, where: stri
   for (const section of WHITE_PAPER_SECTIONS) {
     visit(section.title, null, `${section.id}.title`);
     visit(section.nav, null, `${section.id}.nav`);
+    if (section.opener) {
+      visit(section.opener.kicker, null, `${section.id}.opener.kicker`);
+      const figure = section.opener.figure;
+      if (figure) {
+        visit(figure.value, figure.cited, `${section.id}.opener.value`);
+        visit(figure.label, figure.cited, `${section.id}.opener.label`);
+      }
+    }
     section.blocks.forEach((block, index) => {
       const where = `${section.id}.${block.kind}.${index}`;
       if (block.kind === 'p') {
@@ -44,6 +54,17 @@ export function visitCopy(visit: (text: string, cited: Cited | null, where: stri
         block.rows.forEach((row, rowIndex) => {
           row.forEach((part, cellIndex) => visitPart(part, visit, `${where}.cell.${rowIndex}.${cellIndex}`));
         });
+      }
+      if (block.kind === 'chart') {
+        for (const text of [block.title, block.takeaway, block.caveat ?? '']) visit(text, block.cited, `${where}.${block.id}`);
+        if (block.spec.form === 'tiles') {
+          block.spec.tiles.forEach((tile, tileIndex) => {
+            visit(tile.value, tile.cited, `${where}.${block.id}.tile.${tileIndex}.value`);
+            visit(tile.label, tile.cited, `${where}.${block.id}.tile.${tileIndex}.label`);
+          });
+        } else {
+          chartStrings(block.spec).forEach((text, textIndex) => visit(text, block.cited, `${where}.${block.id}.${textIndex}`));
+        }
       }
       if (block.kind === 'shots') {
         block.files.forEach((file) => {
@@ -87,6 +108,19 @@ function richHtml(parts: readonly Rich[]): string {
   return parts.map((part) => (isCited(part) ? citedHtml(part) : esc(part))).join('');
 }
 
+/** A chart as a captioned table. Agents and crawlers read the same rows the drawing shows. */
+function chartHtml(block: ChartBlock): string {
+  const table = chartTable(block.spec);
+  const head = table.columns.map((column) => `<th>${esc(column)}</th>`).join('');
+  const body = table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('');
+  const tiles =
+    block.spec.form === 'tiles'
+      ? `<ul>${block.spec.tiles.map((tile) => `<li><strong>${esc(tile.value)}</strong> ${esc(tile.label)} ${citedHtml(tile.cited)}</li>`).join('')}</ul>`
+      : `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  const caveat = block.caveat ? `<p>${esc(block.caveat)}</p>` : '';
+  return `<figure id="chart-${esc(block.id)}"><figcaption><strong>${esc(block.title)}</strong>. ${esc(block.takeaway)} ${citedHtml(block.cited)}</figcaption>${tiles}${caveat}</figure>`;
+}
+
 /** Noscript body. Same sentences as the page, with source links. */
 export function whitePaperCrawlerHtml(): string {
   const chunks: string[] = [
@@ -100,6 +134,8 @@ export function whitePaperCrawlerHtml(): string {
   for (const section of WHITE_PAPER_SECTIONS) {
     chunks.push(`<section id="${esc(section.id)}">`);
     chunks.push(`<h2>${esc(section.title)}</h2>`);
+    const figure = section.opener?.figure;
+    if (figure) chunks.push(`<p><strong>${esc(figure.value)}</strong> ${esc(figure.label)} ${citedHtml(figure.cited)}</p>`);
     for (const block of section.blocks) {
       if (block.kind === 'p') chunks.push(`<p>${richHtml(block.parts)}</p>`);
       if (block.kind === 'ul') {
@@ -120,6 +156,7 @@ export function whitePaperCrawlerHtml(): string {
           );
         }
       }
+      if (block.kind === 'chart') chunks.push(chartHtml(block));
       if (block.kind === 'links') {
         chunks.push(
           `<ul>${WHITE_PAPER_PRODUCT_LINKS.map((link) => `<li><a href="${esc(link.href)}">${esc(link.label)}</a></li>`).join('')}</ul>`,
@@ -132,7 +169,7 @@ export function whitePaperCrawlerHtml(): string {
       for (const source of sources) {
         const links = source.urls.map((url) => `<a href="${esc(url)}">${esc(url)}</a>`).join(' ');
         chunks.push(
-          `<li id="src-${esc(source.id)}"><strong>${esc(source.id)}</strong> ${esc(source.title)}. ${links} Accessed 2 November 2026. ${esc(source.notes)}</li>`,
+          `<li id="src-${esc(source.id)}"><strong>${esc(source.id)}</strong> ${esc(source.title)}. ${links} Accessed ${esc(accessedLabel(source.accessed))}. ${esc(source.notes)}</li>`,
         );
       }
       chunks.push('</ul>');

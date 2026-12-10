@@ -33,6 +33,10 @@ export const WHITE_PAPER_AGENCY_BRIEF: { kicker: string; title: string; items: r
 const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
   {
     id: 'executive-summary',
+    opener: {
+      kicker: 'Start here',
+      figure: { value: '2.5B', label: 'monthly users of Google AI Overviews, May 2026', cited: fact('', ['S48'], 'Google-reported') },
+    },
     nav: 'Summary',
     title: 'Executive summary',
     blocks: [
@@ -56,8 +60,8 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
         parts: [
           'Search is shifting from ten blue links to synthesized answers. ',
           fact(
-            'Google says AI Overviews reached more than 1.5 billion monthly users by May 2025, across 200+ countries and territories.',
-            ['S5'],
+            'Google says AI Overviews passed 2.5 billion monthly active users by May 2026, and AI Mode passed 1 billion in its first year.',
+            ['S48'],
             'Google-reported',
           ),
           ' ',
@@ -112,6 +116,10 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
   },
   {
     id: 'problem',
+    opener: {
+      kicker: 'The shift',
+      figure: { value: '68%', label: 'of US Google searches ended without a click, January to April 2026', cited: estimate('', ['S54'], 'modelled from clickstream') },
+    },
     nav: 'The shift',
     title: 'AI answers are replacing the classic results page',
     blocks: [
@@ -126,8 +134,15 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
           ],
           [
             fact(
-              'At I/O 2025 Google said AI Mode was rolling out to all US users, and that AI Overviews had more than 1.5 billion monthly users across 200+ countries and territories.',
+              'At I/O 2025 Google said AI Mode was rolling out to all US users, and that AI Overviews had scaled to 1.5 billion monthly users in 200 countries and territories.',
               ['S5'],
+              'Google-reported',
+            ),
+          ],
+          [
+            fact(
+              'A year later, at I/O 2026, Google reported more than 2.5 billion monthly AI Overviews users and more than 1 billion for AI Mode.',
+              ['S48'],
               'Google-reported',
             ),
           ],
@@ -224,6 +239,308 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
     ],
   },
   {
+    id: 'evidence',
+    nav: 'Numbers',
+    title: 'The numbers, in charts',
+    opener: {
+      kicker: 'In charts',
+      figure: {
+        value: '58%',
+        label: 'of Australians aged 14 and over used an AI tool in an average four weeks, early 2026',
+        cited: fact('', ['S57']),
+      },
+    },
+    blocks: [
+      {
+        kind: 'p',
+        parts: [
+          'Every chart below is drawn from a named source, opened for this edition. Hollow points rest on a secondary report of the company statement. Each chart has a table view, and the same figures appear in the text version and the PDF.',
+        ],
+      },
+      {
+        kind: 'chart',
+        id: 'google-ai-users',
+        title: 'Google AI products, monthly users',
+        takeaway: 'Google reported AI Overviews at 1.5 billion monthly users in May 2025 and over 2.5 billion monthly active users in May 2026. AI Mode passed 1 billion in its first year.',
+        cited: fact('', ['S5', 'S48', 'S49', 'S50', 'S51', 'S52'], 'Google-reported'),
+        caveat: 'Company statements, not independent measurement, and the metric definitions may differ between years. The Gemini app is a product people open. AI Overviews appear inside Search results. An earlier AI Mode figure covered only the US and India, so it is left off this line.',
+        spec: {
+          form: 'line',
+          unit: 'monthly users',
+          max: 3,
+          ticks: [
+            { value: 0, label: '0' },
+            { value: 1, label: '1B' },
+            { value: 2, label: '2B' },
+            { value: 3, label: '3B' },
+          ],
+          xTicks: [
+            { t: '2025-05', label: 'May 2025' },
+            { t: '2025-11', label: 'Nov 2025' },
+            { t: '2026-05', label: 'May 2026' },
+            { t: '2026-10', label: 'Oct 2026' },
+          ],
+          series: [
+            {
+              name: 'AI Overviews',
+              points: [
+                { t: '2025-05', value: 1.5, display: '1.5B' },
+                { t: '2025-07', value: 2, display: '2B', secondary: true },
+                { t: '2026-05', value: 2.5, display: '2.5B' },
+              ],
+            },
+            {
+              name: 'Gemini app',
+              points: [
+                { t: '2025-05', value: 0.4, display: '400M' },
+                { t: '2025-10', value: 0.65, display: '650M', secondary: true },
+                { t: '2026-02', value: 0.75, display: '750M+', secondary: true },
+                { t: '2026-05', value: 0.9, display: '900M' },
+                { t: '2026-07', value: 0.95, display: '950M' },
+                { t: '2026-10', value: 1, display: '1B' },
+              ],
+            },
+            {
+              name: 'AI Mode',
+              points: [
+                { t: '2026-05', value: 1, display: '1B' },
+                { t: '2026-07', value: 1, display: '1B' },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'zero-click',
+        title: 'US Google searches that end without a click',
+        takeaway: 'About two in three US Google searches ended without a click in early 2026, against about half in 2019.',
+        cited: estimate('', ['S54'], 'modelled from clickstream, panels differ'),
+        caveat: 'Each year comes from a different clickstream panel (Jumpshot, Datos, Similarweb), so the trend is indicative. The 2019 geography is not stated. The 2026 figure models paid clicks and the device split, and excludes the Google mobile app.',
+        spec: {
+          form: 'bars',
+          unit: 'share of searches',
+          max: 100,
+          rows: [
+            { label: '2019', value: 49, display: '49%' },
+            { label: '2024', value: 60.45, display: '60.45%' },
+            { label: 'Jan to Apr 2026', value: 68.01, display: '68.01%', emphasis: true },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'seer-ctr',
+        title: 'Organic click-through, with and without an AI Overview',
+        takeaway: 'Organic click-through on queries with an AI Overview fell from 3.19% in January 2025 to 1.31% in December, then recovered to about 2.3% in early 2026. Queries without one stayed between 2.45% and 3.45% through 2025.',
+        cited: fact('', ['S53'], 'agency data, not causal'),
+        caveat: '53 brands, mostly agency clients, and 5,471,127 queries. The AI Overview flag comes from one recent results snapshot, so early months may be misclassified, which may explain why flagged queries clicked more in early 2025. Region not stated. The authors report correlation only.',
+        spec: {
+          form: 'line',
+          unit: 'organic CTR',
+          max: 4,
+          ticks: [
+            { value: 0, label: '0%' },
+            { value: 1, label: '1%' },
+            { value: 2, label: '2%' },
+            { value: 3, label: '3%' },
+            { value: 4, label: '4%' },
+          ],
+          xTicks: [
+            { t: '2025-01', label: 'Jan 2025' },
+            { t: '2025-07', label: 'Jul 2025' },
+            { t: '2026-01', label: 'Jan 2026' },
+          ],
+          series: [
+            {
+              name: 'With an AI Overview',
+              points: [
+                { t: '2025-01', value: 3.19, display: '3.19%' },
+                { t: '2025-02', value: 3.56, display: '3.56%' },
+                { t: '2025-03', value: 3.03, display: '3.03%' },
+                { t: '2025-04', value: 2.76, display: '2.76%' },
+                { t: '2025-05', value: 2.35, display: '2.35%' },
+                { t: '2025-06', value: 2.06, display: '2.06%' },
+                { t: '2025-07', value: 1.81, display: '1.81%' },
+                { t: '2025-08', value: 1.77, display: '1.77%' },
+                { t: '2025-09', value: 2.14, display: '2.14%' },
+                { t: '2025-10', value: 1.72, display: '1.72%' },
+                { t: '2025-11', value: 1.33, display: '1.33%' },
+                { t: '2025-12', value: 1.31, display: '1.31%' },
+                { t: '2026-01', value: 2.33, display: '2.33%' },
+                { t: '2026-02', value: 2.36, display: '2.36%' },
+              ],
+            },
+            {
+              name: 'Without an AI Overview',
+              points: [
+                { t: '2025-01', value: 2.75, display: '2.75%' },
+                { t: '2025-02', value: 3.15, display: '3.15%' },
+                { t: '2025-03', value: 3.45, display: '3.45%' },
+                { t: '2025-04', value: 3.44, display: '3.44%' },
+                { t: '2025-05', value: 3.03, display: '3.03%' },
+                { t: '2025-06', value: 3.07, display: '3.07%' },
+                { t: '2025-07', value: 3.07, display: '3.07%' },
+                { t: '2025-08', value: 2.7, display: '2.70%' },
+                { t: '2025-09', value: 2.99, display: '2.99%' },
+                { t: '2025-10', value: 2.74, display: '2.74%' },
+                { t: '2025-11', value: 2.45, display: '2.45%' },
+                { t: '2025-12', value: 3.16, display: '3.16%' },
+                { t: '2026-01', value: 3.88, display: '3.88%' },
+                { t: '2026-02', value: 3.82, display: '3.82%' },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'ahrefs-positions',
+        title: 'How much lower click-through is when an AI Overview shows, by ranking position',
+        takeaway: 'The top result loses the most: about 58% lower click-through than forecast. Lower positions mostly lose less.',
+        cited: estimate('', ['S4'], 'modelled against a forecast'),
+        caveat: '300,000 keywords, desktop Search Console data, December 2025 against a December 2023 baseline. The comparison is against a modelled forecast, not an observed control group.',
+        spec: {
+          form: 'bars',
+          unit: 'lower click-through than forecast',
+          max: 60,
+          rows: [
+            { label: 'Position 1', value: 58, display: '58%', emphasis: true },
+            { label: 'Position 2', value: 50.8, display: '50.8%' },
+            { label: 'Position 3', value: 46.4, display: '46.4%' },
+            { label: 'Position 4', value: 38.8, display: '38.8%' },
+            { label: 'Position 5', value: 32.6, display: '32.6%' },
+            { label: 'Position 6', value: 30.5, display: '30.5%' },
+            { label: 'Position 7', value: 29.7, display: '29.7%' },
+            { label: 'Position 8', value: 28.8, display: '28.8%' },
+            { label: 'Position 9', value: 29.7, display: '29.7%' },
+            { label: 'Position 10', value: 19.4, display: '19.4%' },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'genai-share',
+        title: 'Share of worldwide generative AI website visits',
+        takeaway: 'ChatGPT still leads, but its share fell from about 76% to about 53% in a year while Gemini and Claude grew.',
+        cited: fact('', ['S55'], 'vendor panel, approximate values'),
+        caveat: 'Similarweb publishes approximate endpoints only (June 2025 and May 2026). Website visits exclude app use and AI inside Search.',
+        spec: {
+          form: 'paired',
+          unit: 'share of visits',
+          max: 80,
+          before: 'June 2025',
+          after: 'May 2026',
+          rows: [
+            { label: 'ChatGPT', before: { value: 76, display: '76%' }, after: { value: 53, display: '53%' } },
+            { label: 'Gemini', before: { value: 9, display: 'under 9%' }, after: { value: 27.5, display: '27 to 28%' } },
+            { label: 'Claude', before: { value: 2, display: 'about 2%' }, after: { value: 9, display: 'close to 9%' } },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'australia-ai-tools',
+        title: 'Australians who used an AI tool in an average four weeks',
+        takeaway: 'More than half of Australians aged 14 and over use AI tools. ChatGPT reaches 45%.',
+        cited: fact('', ['S57']),
+        caveat: 'Roy Morgan Single Source, January to March 2026, 14,646 Australians aged 14 and over. Product rows count active use and exclude AI answers inside Google Search.',
+        spec: {
+          form: 'bars',
+          unit: 'share of Australians 14+',
+          max: 100,
+          rows: [
+            { label: 'Any AI tool', value: 58, display: '58%', emphasis: true },
+            { label: 'ChatGPT', value: 45, display: '45%' },
+            { label: 'Gemini', value: 21, display: '21%' },
+            { label: 'Microsoft Copilot', value: 17, display: '17%' },
+            { label: 'Claude', value: 3, display: '3%' },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'australia-ai-age',
+        title: 'Australian AI tool use by age',
+        takeaway: 'Use peaks at 74% among 25 to 34 year olds and falls to 31% for those 65 and over.',
+        cited: fact('', ['S57']),
+        caveat: 'Same survey and period as the chart above.',
+        spec: {
+          form: 'bars',
+          unit: 'share of each age group',
+          max: 100,
+          rows: [
+            { label: '14 to 17', value: 66, display: '66%' },
+            { label: '18 to 24', value: 68, display: '68%' },
+            { label: '25 to 34', value: 74, display: '74%', emphasis: true },
+            { label: '35 to 49', value: 72, display: '72%' },
+            { label: '50 to 64', value: 50, display: '50%' },
+            { label: '65+', value: 31, display: '31%' },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'citation-sources',
+        title: 'Share of AI citations that point to brand-owned websites',
+        takeaway: 'In this dataset most citations went to brand-owned sites, and Gemini leaned on them most.',
+        cited: fact('', ['S61', 'S9'], 'vendor data; a preprint disagrees'),
+        caveat: 'Brand-owned means any company\'s own website. A 2025 preprint by Chen et al. found the opposite for ChatGPT in US automotive queries, where 81.9% of the sources it cited were earned media. Definitions and prompt sets differ, so treat both as directional.',
+        spec: {
+          form: 'bars',
+          unit: 'share of citations',
+          max: 100,
+          rows: [
+            { label: 'All 8 platforms', value: 57, display: 'about 57%', emphasis: true },
+            { label: 'ChatGPT', value: 47, display: '47%' },
+            { label: 'Gemini', value: 69, display: '69%' },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'trust',
+        title: 'Trust and click-through',
+        takeaway: 'Surveys in different countries point the same way: many people have seen AI summaries, trust in AI is low in Australia, and few say they click through from AI to a source.',
+        cited: fact('', ['S59', 'S60', 'S62', 'S63']),
+        spec: {
+          form: 'tiles',
+          tiles: [
+            { value: '19%', label: 'of an Australian online sample of 2,025 say they trust news via AI chatbots. 49% distrust news found on AI.', cited: fact('', ['S59']) },
+            { value: '36%', label: 'of Australians said they were willing to trust AI, in a 2025 study.', cited: fact('', ['S60']) },
+            { value: '4%', label: 'of all respondents say they always or often click through to news sources from AI, against 19% for search.', cited: fact('', ['S63'], '27 markets') },
+            { value: '60%', label: 'of US adults say they have ever read AI summaries at the top of search results.', cited: fact('', ['S62'], 'US') },
+          ],
+        },
+      },
+      {
+        kind: 'chart',
+        id: 'property-demand',
+        title: 'Where property demand sits',
+        takeaway: 'Portal audiences in Australia are large. AI referrals are growing fast worldwide but are still a low single-digit share of most sites\' traffic, and real estate is not measured separately.',
+        cited: fact('', ['S56', 'S58']),
+        spec: {
+          form: 'tiles',
+          tiles: [
+            { value: '12.7M', label: 'people visit realestate.com.au in an average month, FY26.', cited: fact('', ['S58'], 'company results, Ipsos iris') },
+            { value: '2.5M', label: 'buyer enquiries a month on realestate.com.au, FY26.', cited: fact('', ['S58'], 'company internal data') },
+            { value: '770.7M', label: 'AI referral visits a month worldwide, up 117.4% in a year, still a low single-digit share of most sites.', cited: fact('', ['S56'], 'vendor panel') },
+          ],
+        },
+      },
+      {
+        kind: 'p',
+        parts: [
+          'Australian data on AI answers sending buyers or vendors to a specific agency: Unknown. This paper found no verified measurement and does not borrow US click figures to fill the gap. ',
+          speculation(
+            'With more than half of Australians using AI tools and portals still carrying most property search, an agency is likely to meet AI answers at the research stage, before a portal enquiry. That is reasoning from the figures above, not a measurement.',
+            ['S57', 'S58'],
+          ),
+        ],
+      },
+    ],
+  },
+  {
     id: 'market-category',
     nav: 'Category',
     title: 'Market and category',
@@ -307,6 +624,10 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
   },
   {
     id: 'how-measurement-works',
+    opener: {
+      kicker: 'Method',
+      figure: { value: '3', label: 'labels on every result: Measured, Estimated, Not measured. No blended score.', cited: fact('', ['S25']) },
+    },
     nav: 'Measurement',
     title: 'How measurement works',
     blocks: [
@@ -571,6 +892,10 @@ const WHITE_PAPER_SECTION_LIST: readonly WhitePaperSection[] = [
   },
   {
     id: 'monetization',
+    opener: {
+      kicker: 'Pricing',
+      figure: { value: 'A$79', label: 'entry 30-day pass. It does not auto-renew.', cited: fact('', ['S21']) },
+    },
     nav: 'Pricing',
     title: 'Monetization',
     blocks: [

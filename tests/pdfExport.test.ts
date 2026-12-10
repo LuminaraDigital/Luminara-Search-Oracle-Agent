@@ -5,6 +5,7 @@ import { marked } from 'marked';
 import React from 'react';
 import { ExecutiveReportDocument } from '../components/pdf/ExecutiveReportDocument';
 import { generateExecutiveReportPdfBytes } from '../components/pdf/pdfService';
+import { briefSummary, shade } from '../components/pdf/briefSummary';
 
 /** Pull text out of a PDF without a parser dependency. Streams are inflated when they are flate. */
 function pdfText(bytes: Uint8Array): string {
@@ -117,5 +118,64 @@ Target domain has 72/100 readiness score.
     });
 
     expect(elementEmpty).toBeDefined();
+  });
+
+  it('reads the cover facts back out of the report lead, and invents none', () => {
+    const md = [
+      '# Brighton Bay Realty audit',
+      '',
+      'Score: 6 of 9 checks passed',
+      '',
+      'AI answers can find the agency but cannot quote its suburbs yet.',
+      '',
+      '## Fixes',
+      '',
+      '### Add LocalBusiness schema',
+      '',
+      'Severity: high',
+      '',
+      '### Allow OAI-SearchBot',
+      '',
+      'Severity: medium',
+      '',
+      '## Site checks',
+      '',
+      '## Next steps',
+    ].join('\n');
+    const summary = briefSummary(md);
+    expect(summary.title).toBe('Brighton Bay Realty audit');
+    expect(summary.score).toBe('6 of 9 checks passed');
+    expect(summary.verdict).toBe('AI answers can find the agency but cannot quote its suburbs yet.');
+    expect(summary.fixes).toEqual([
+      { title: 'Add LocalBusiness schema', severity: 'high' },
+      { title: 'Allow OAI-SearchBot', severity: 'medium' },
+    ]);
+    expect(summary.sections).toEqual(['Fixes', 'Site checks', 'Next steps']);
+
+    const empty = briefSummary('');
+    expect(empty.score).toBe('Not measured');
+    expect(empty.fixes).toEqual([]);
+    expect(shade('#BF953F', 0)).toBe('#bf953f');
+    expect(shade('#ffffff', 0.5)).toBe('#808080');
+    expect(shade('not a colour', 0.5)).toBe('#1b1912');
+  });
+
+  it('renders the brief with a cover, stat tiles, page numbers and the label key', async () => {
+    const bytes = await generateExecutiveReportPdfBytes({
+      agencyName: 'Harbourline Digital',
+      clientName: 'Brighton Bay Realty',
+      targetDomain: 'brightonbayrealty.com.au',
+      preparedBy: 'Harbourline Digital',
+      primaryColor: '#1d4ed8',
+      markdownText: '# Audit\n\nScore: Not measured\n\nNo live evidence.\n\n## Fixes\n\n### Add schema\n\nSeverity: critical\n',
+      auditDate: '30 November 2026',
+    });
+    const text = pdfText(bytes);
+    for (const phrase of ['Visibility report', 'FIXES FOUND', 'FIX FIRST', 'HOW TO READ THIS REPORT', 'About this report', 'Not measured']) {
+      expect(text, phrase).toContain(phrase);
+    }
+    expect(text).toContain('No live evidence in this run.');
+    expect(text).toContain('1 Critical');
+    expect(text).not.toContain('{{pageNumber}}');
   });
 });
