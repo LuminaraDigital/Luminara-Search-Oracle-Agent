@@ -191,6 +191,53 @@ export async function upsertMemoryVector(
   return { provider: 'none', vectorId: null };
 }
 
+/** Most hits a memory search returns, and most a Vectorize query with metadata may ask for. */
+export const MAX_SEARCH_TOP_K = 20;
+
+/** A fact that is still live: not deleted or replaced, and not expired. Binds `now`. */
+const ACTIVE_FACT = `(status IS NULL OR status = 'active') AND (expires_at IS NULL OR expires_at > ?)`;
+
+/** Vector ids are `${accountId}:${factId}` (Azure stores ':' as '_'). */
+export function factIdFromVectorId(accountId: string, vectorId: string): string {
+  for (const prefix of [`${accountId}:`, `${accountId.replace(/[^a-zA-Z0-9_-]/g, '_')}_`]) {
+    if (vectorId.startsWith(prefix)) return vectorId.slice(prefix.length);
+  }
+  return vectorId;
+}
+
+/**
+ * Memory search for prompts and the search API: only live facts. A vector index can still hold
+ * a fact after it was deleted, replaced or expired, so each vector hit is checked in D1 and its
+ * text read from D1. Owner rules are left out, as in the keyword fallback. Asks the index for
+ * extra hits, up to Vectorize's limit of 20 when metadata is returned, so `topK` can remain.
+ */
+export async function searchActiveMemory(
+  env: Env,
+  accountId: string,
+  query: string,
+  topK = 5,
+): Promise<MemoryVectorHit[]> {
+  if (resolveVectorProvider(env) === 'none') return searchMemoryVectors(env, accountId, query, topK);
+  if (!env.DB) return [];
+  const hits = await searchMemoryVectors(env, accountId, query, Math.min(MAX_SEARCH_TOP_K, topK * 3));
+  const ids = hits.map((h) => factIdFromVectorId(accountId, h.id));
+  if (!ids.length) return [];
+  const rows = await env.DB.prepare(
+    `SELECT id, text FROM memory_facts
+     WHERE id IN (${ids.map(() => '?').join(',')}) AND account_id = ? AND kind <> 'constraint' AND ${ACTIVE_FACT}`,
+  )
+    .bind(...ids, accountId, Date.now())
+    .all<{ id: string; text: string }>();
+  const textById = new Map((rows.results || []).map((r) => [r.id, r.text]));
+  const out: MemoryVectorHit[] = [];
+  hits.forEach((hit, i) => {
+    const text = textById.get(ids[i]);
+    if (text !== undefined && out.length < topK) out.push({ id: hit.id, score: hit.score, text });
+  });
+  return out;
+}
+
+/** Raw search of the vector index, or a keyword search of live D1 facts with no index. */
 export async function searchMemoryVectors(
   env: Env,
   accountId: string,
@@ -269,12 +316,14 @@ export async function searchMemoryVectors(
       .filter((hit) => hit.id.startsWith(prefix));
   }
 
-  // Fallback: recent D1 facts keyword overlap.
+  // Fallback: recent active D1 facts, keyword overlap.
   if (!env.DB) return [];
   const rows = await env.DB.prepare(
-    `SELECT id, text FROM memory_facts WHERE account_id = ? AND kind <> 'constraint' ORDER BY created_at DESC LIMIT 50`,
+    `SELECT id, text FROM memory_facts
+     WHERE account_id = ? AND kind <> 'constraint' AND ${ACTIVE_FACT}
+     ORDER BY created_at DESC LIMIT 50`,
   )
-    .bind(accountId)
+    .bind(accountId, Date.now())
     .all<{ id: string; text: string }>();
   const q = query.toLowerCase();
   return (rows.results || [])
@@ -454,7 +503,9 @@ export async function handleMemoryRagRoute(
   if (path === '/memory/search' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as { query?: string; topK?: number };
     if (!body.query) return json({ ok: false, error: 'query required' }, 400);
-    const hits = await searchMemoryVectors(env, billingId(user), body.query, body.topK || 5);
+    const requested = Math.floor(Number(body.topK) || 5);
+    const topK = Math.min(MAX_SEARCH_TOP_K, Math.max(1, requested));
+    const hits = await searchActiveMemory(env, billingId(user), body.query, topK);
     return json({ ok: true, provider: resolveVectorProvider(env), hits });
   }
   return null;

@@ -725,21 +725,10 @@ export async function recallUnifiedContext(
         .bind(opts.accountId, now)
         .all<Record<string, unknown>>();
       return rows.results || [];
-    } catch {
-      try {
-        const legacyRows = await env.DB.prepare(
-          `SELECT id, account_id, text, created_at
-           FROM memory_facts
-           WHERE account_id = ?
-           ORDER BY created_at DESC
-           LIMIT 100`,
-        )
-          .bind(opts.accountId)
-          .all<Record<string, unknown>>();
-        return legacyRows.results || [];
-      } catch {
-        return [];
-      }
+    } catch (err) {
+      // No unfiltered retry: that would return deleted and expired facts.
+      console.warn(JSON.stringify({ event: 'memory_unified_facts_failed', error: String(err) }));
+      return [];
     }
   };
 
