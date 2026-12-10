@@ -123,7 +123,7 @@ describe('checkout login copy', () => {
     reason: null,
   };
 
-  async function html(props: { initialMode?: 'signin' | 'signup'; forCardCheckout?: boolean }): Promise<string> {
+  async function html(props: { initialMode?: 'signin' | 'signup'; forCardCheckout?: boolean; forGuestAudit?: boolean }): Promise<string> {
     const { AuthRequiredScreen } = await import('../components/auth/AuthRequiredScreen');
     return renderToStaticMarkup(createElement(AuthRequiredScreen, { auth, isModal: true, ...props }));
   }
@@ -140,6 +140,12 @@ describe('checkout login copy', () => {
     const markup = await html({ initialMode: 'signin', forCardCheckout: true });
     expect(markup).toContain('Sign in to pay by card');
     expect(markup).toContain(CARD_CHECKOUT_ACCOUNT_LINE);
+    expect(markup).not.toContain('Welcome back');
+  });
+
+  it('uses a neutral heading when Run Instant Audit opened the wall', async () => {
+    const markup = await html({ initialMode: 'signin', forGuestAudit: true });
+    expect(markup).toContain('Sign in or create a free account');
     expect(markup).not.toContain('Welcome back');
   });
 
