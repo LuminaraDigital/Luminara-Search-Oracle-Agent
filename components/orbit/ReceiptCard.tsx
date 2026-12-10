@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createShareReport } from '../../services/share/shareReportClient';
 import { productTelemetry } from '../../services/analytics/productTelemetry';
+import { openExternalLink } from '../../services/telegram/tma';
 import { hostOf } from './orbitActivity';
 import { dayLabel as day, sealFields } from './orbitStage';
 
@@ -23,9 +24,12 @@ type LinkState =
   | { kind: 'made'; url: string; expiresAt?: number; copied: boolean }
   | { kind: 'failed'; message: string };
 
-/** With `stage` (TM1.5) the seal draws once and states its date and checks. */
-export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean; stage?: boolean }> = ({
-  receipt, dnaName, onShowReport, reportShown, stage = false,
+/**
+ * With `stage` (TM1.5) the seal draws once and states its date and checks. With `inTelegram` (TM2) the public
+ * report link opens through the Mini App SDK's link API instead of a plain anchor.
+ */
+export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean; stage?: boolean; inTelegram?: boolean }> = ({
+  receipt, dnaName, onShowReport, reportShown, stage = false, inTelegram = false,
 }) => {
   const [link, setLink] = useState<LinkState>({ kind: 'none' });
   const host = hostOf(receipt.url);
@@ -95,7 +99,12 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         {link.kind === 'made' && (
           <p className="ob-link-line">
             {link.copied ? 'Copied. ' : ''}Anyone with this link can read the report, no account needed:{' '}
-            <a href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a>
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...(inTelegram ? { onClick: (e: React.MouseEvent) => { e.preventDefault(); openExternalLink(link.url); } } : {})}
+            >{link.url}</a>
             {link.expiresAt ? ` (until ${day(link.expiresAt)})` : ''}
           </p>
         )}

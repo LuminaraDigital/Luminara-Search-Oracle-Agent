@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getServerHealthSync, loadServerHealth } from '../apiClient';
+import { orbitLaunchFromSearch } from './orbitTelegram';
 import { choiceFromSearch, orbitEligible, orbitPending, orbitStageOn, readOrbitChoice, writeOrbitChoice, type OrbitChoice } from './orbitFlag';
 
 const HEALTH_WAIT_MS = 4000;
@@ -30,7 +31,9 @@ export function useOrbitShell(auth: { loading: boolean; authenticated: boolean; 
   const [healthReady, setHealthReady] = useState(() => getServerHealthSync().ok);
   const [createdMs, setCreatedMs] = useState<number | null>(null);
   const [ageReady, setAgeReady] = useState(false);
-  const [classicForNow, setClassicForNow] = useState(false);
+  // A bot button can open the Mini App at a place (?orbit_open=), only inside Telegram.
+  const [launch] = useState(() => (inTelegram ? orbitLaunchFromSearch(window.location.search) : null));
+  const [classicForNow, setClassicForNow] = useState(launch === 'classic');
 
   useEffect(() => {
     let live = true;
@@ -88,6 +91,8 @@ export function useOrbitShell(auth: { loading: boolean; authenticated: boolean; 
   return {
     eligible,
     pending,
+    /** Where a bot button asked the Mini App to open, or null. */
+    launch,
     active: eligible && !classicForNow,
     /** TM1.5 stage layer (Worker flag ORBIT_STAGE); only ever true while Orbit is active. */
     stage: eligible && !classicForNow && orbitStageOn(health),

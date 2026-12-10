@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import './orbit.css';
 import './orbitStage.css';
+import './orbitTelegram.css';
 import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAuditView';
 import { McpApprovalDialog } from '../settings/McpApprovalDialog';
 import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
@@ -15,6 +16,7 @@ import { WorkPanel } from './WorkPanel';
 import { WeekTiles, useWeekTiles, type WeekSync } from './WeekTiles';
 import { liveHandoff, stageCrewStates, stageSpeech, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
+import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
 import { actionQuestion, useActionRequests, type ActionRequestRow } from './useActionRequests';
 
@@ -38,6 +40,15 @@ export interface OrbitShellProps {
   onSignOut: () => void;
   /** TM1.5 (Worker flag ORBIT_STAGE): mission-control stage, command bar, week tiles, motion, seal, decision cards. Off: exactly TM1. */
   stage?: boolean;
+  /**
+   * TM2: the Mini App. Adds Telegram's safe areas, lets only one character move, sends the receipt link
+   * through the SDK's link API, and never offers a way to pay outside Telegram Stars.
+   */
+  inTelegram?: boolean;
+  /** Where a bot button asked the Mini App to open (?orbit_open=), when inside Telegram. */
+  launch?: OrbitLaunch | null;
+  /** A site the bot link carried (startapp=audit_<domain>), put in the audit box. */
+  initialAuditUrl?: string;
 }
 
 type Audit = { key: number; url: string; events: AgentActivityEvent[]; phase: AuditPhase; outcome: InstantAuditOutcome | null };
@@ -48,8 +59,10 @@ const PLACES: Array<{ id: OrbitPlace; label: string }> = [
   { id: 'inbox', label: 'Inbox' },
 ];
 
-export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpenClassic, onLeaveOrbit, onSignOut, stage = false }) => {
-  const [place, setPlace] = useState<OrbitPlace>('home');
+export const OrbitShell: React.FC<OrbitShellProps> = ({
+  dna, accountLabel, onOpenClassic, onLeaveOrbit, onSignOut, stage = false, inTelegram = false, launch = null, initialAuditUrl,
+}) => {
+  const [place, setPlace] = useState<OrbitPlace>(launch === 'inbox' ? 'inbox' : 'home');
   const [audit, setAudit] = useState<Audit | null>(null);
   const [reportShown, setReportShown] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -84,8 +97,18 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
     });
   }, []);
 
+  // A bot's "Watch" button opens the Work panel once, after the first paint.
+  useEffect(() => {
+    if (launch === 'work') watchLive();
+  }, [launch, watchLive]);
+
+  const focus = inTelegram ? telegramMotionFocus(states) : null;
+
   return (
-    <div className={`ob-app${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}`}>
+    <div
+      className={`ob-app${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}${inTelegram ? ' ob-app--tg' : ''}`}
+      {...(inTelegram ? { 'data-tg-focus': focus ?? 'none' } : {})}
+    >
       <a className="ob-skip" href="#ob-main">Skip to content</a>
       <aside className="ob-rail" aria-label="Orbit">
         <div className="ob-brand">
@@ -120,6 +143,8 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
             states={states}
             openCount={openCount}
             dnaName={dna?.name}
+            initialUrl={initialAuditUrl}
+            inTelegram={inTelegram}
             reportShown={reportShown}
             stage={stage ? { animate: motion.animate, open: inbox.open, inboxState: inbox.state, tiles: week.tiles, sync: week.sync, onShowMe: setReviewing, onDecided: () => void inbox.refresh() } : undefined}
             onStart={startAudit}
@@ -219,14 +244,16 @@ const Home: React.FC<{
   states: ReturnType<typeof crewStates>;
   openCount: number;
   dnaName?: string;
+  initialUrl?: string;
+  inTelegram: boolean;
   reportShown: boolean;
   stage?: HomeStage;
   onStart: (url: string) => void;
   onShowReport: () => void;
   onReset: () => void;
   onInbox: () => void;
-}> = ({ audit, states, openCount, dnaName, reportShown, stage, onStart, onShowReport, onReset, onInbox }) => {
-  const [site, setSite] = useState('');
+}> = ({ audit, states, openCount, dnaName, initialUrl, inTelegram, reportShown, stage, onStart, onShowReport, onReset, onInbox }) => {
+  const [site, setSite] = useState(initialUrl ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   // A decided card stays until "Got it", even after the next Inbox read no longer lists it.
   const [pinned, setPinned] = useState<Record<string, ActionRequestRow>>({});
@@ -323,7 +350,7 @@ const Home: React.FC<{
 
       {receipt && (
         <>
-          <ReceiptCard receipt={receipt} dnaName={dnaName} onShowReport={onShowReport} reportShown={reportShown} stage={Boolean(stage)} />
+          <ReceiptCard receipt={receipt} dnaName={dnaName} onShowReport={onShowReport} reportShown={reportShown} stage={Boolean(stage)} inTelegram={inTelegram} />
           <button type="button" className="ob-link" onClick={onReset}>Audit another site</button>
         </>
       )}

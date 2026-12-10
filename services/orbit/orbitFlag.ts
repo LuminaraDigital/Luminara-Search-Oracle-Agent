@@ -1,8 +1,12 @@
 /**
  * Who gets the Orbit app shell (Track TM1). The Worker flag is the kill switch: off means
- * nobody, whatever else is set. On the web only (the Mini App shares App.tsx and keeps its own
- * layout until TM2). With the flag on, accounts created on or after `since` get Orbit, and
- * anyone can opt in with ?orbit=1 or out with ?orbit=0 (also the shell's "Classic workspace").
+ * nobody, whatever else is set. On the web, with the flag on, accounts created on or after `since` get
+ * Orbit, and anyone can opt in with ?orbit=1 or out with ?orbit=0 (also the shell's "Switch to classic").
+ *
+ * Inside the Telegram Mini App (TM2) Orbit needs the Worker's separate `telegram` flag too. Account age
+ * cannot be read there: a Telegram session carries no creation time (the signed token holds the user id,
+ * name and expiry only), so inside Telegram the flags alone decide, and `since` does not apply.
+ * ?orbit=0 still opts out, and ?orbit=1 still opts in.
  */
 
 export type OrbitChoice = 'on' | 'off' | null;
@@ -11,7 +15,7 @@ export const ORBIT_CHOICE_KEY = 'lx_orbit';
 
 export interface OrbitInputs {
   /** `/api/health` `orbit`, absent on older Workers. */
-  health: { enabled: boolean; since: string | null; stage?: boolean } | undefined;
+  health: { enabled: boolean; since: string | null; stage?: boolean; telegram?: boolean } | undefined;
   inTelegram: boolean;
   signedIn: boolean;
   /** Firebase `user.metadata.creationTime` in ms, or null when unknown. */
@@ -20,9 +24,11 @@ export interface OrbitInputs {
 }
 
 export function orbitEligible({ health, inTelegram, signedIn, accountCreatedMs, choice }: OrbitInputs): boolean {
-  if (!health?.enabled || inTelegram || !signedIn) return false;
+  if (!health?.enabled || !signedIn) return false;
+  if (inTelegram && !health.telegram) return false;
   if (choice === 'off') return false;
   if (choice === 'on') return true;
+  if (inTelegram) return true;
   if (!health.since || accountCreatedMs === null) return false;
   return accountCreatedMs >= Date.parse(`${health.since}T00:00:00Z`);
 }
@@ -41,8 +47,10 @@ export function orbitPending(i: {
   healthReady: boolean;
   ageReady: boolean;
 }): boolean {
-  if (i.authLoading || !i.signedIn || i.inTelegram || i.choice === 'off') return false;
+  if (i.authLoading || !i.signedIn || i.choice === 'off') return false;
   if (i.choice === 'on') return !i.healthReady;
+  // Inside Telegram there is no account age to wait for: the flags decide as soon as health is known.
+  if (i.inTelegram) return false;
   return Boolean(i.health?.enabled) && !i.ageReady;
 }
 
