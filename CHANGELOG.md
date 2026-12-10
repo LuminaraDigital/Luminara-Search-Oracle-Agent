@@ -19,6 +19,14 @@ the owner's release.
   and the action only). Approval cards have "Show me" (opens the signed-in approval view) and "Not this one"
   (declines, only for the linked owner of a pending request). There is no approve button in the bot. No
   migration. Verify: `docs/verify/orbit.md`.
+- Review fixes: approval pushes are capped at 5 per account per hour (then one "More requests are waiting" note
+  an hour); the Mini App waits for the health answer instead of flashing the classic app; card text cannot turn
+  into links, mentions, hashtags or commands in Telegram; the bot's decline and the web's deny share one rule
+  step (`worker/denialRule.ts`); the push opt-in lasts 90 days and is removed when the bot is blocked or the
+  chat is gone; a decline tap needs a private chat; messages are cut at 4096 characters and each `/home` card is
+  sent on its own.
+- New Worker flag `ORBIT_ANDROID` (staging on, production and default off): `/api/health` `orbit.android` is true
+  only with `ORBIT_ACTIVITY` on too. The Android app does not read it yet.
 
 ### Orbit stage (Track TM1.5)
 

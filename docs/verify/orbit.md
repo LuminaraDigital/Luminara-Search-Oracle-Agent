@@ -62,9 +62,11 @@ Notes:
 
 ## Telegram (TM2)
 
-Worker var `ORBIT_TELEGRAM` (`"true"`/`"false"`). Top level and production: `"false"`. Staging: `"true"`. It is in `PREPROD_GATED_FLAGS`. `/api/health` shows `orbit: { enabled, since, stage, telegram }`; `telegram` is true only when the shell is on too. Off: the Mini App and the bot behave exactly as before (a callback tap is ignored; `/home` and `/approvals` answer "Unknown command").
+Worker var `ORBIT_TELEGRAM` (`"true"`/`"false"`). Top level and production: `"false"`. Staging: `"true"`. It is in `PREPROD_GATED_FLAGS`. `/api/health` shows `orbit: { enabled, since, stage, telegram, android }`; `telegram` is true only when the shell is on too. Off: the Mini App and the bot behave exactly as before (a callback tap is ignored; `/home` and `/approvals` answer "Unknown command").
 
-**Account age (decision).** On the web Orbit goes to accounts created on or after `ORBIT_SHELL_SINCE`. A Telegram session does not carry the account's creation time (the signed session holds the Telegram id, name and expiry only), so inside the Mini App the two flags alone decide and `since` does not apply: with `ORBIT_SHELL` and `ORBIT_TELEGRAM` on, every signed-in Mini App user gets Orbit. `?orbit=0` opts a device out and `?orbit=1` opts in (never past the flags). Turning `ORBIT_TELEGRAM` on in production therefore moves existing Mini App users too.
+**Account age (decision).** On the web Orbit goes to accounts created on or after `ORBIT_SHELL_SINCE`. A Telegram session does not carry the account's creation time (the signed session holds the Telegram id, name and expiry only), so inside the Mini App the two flags alone decide and `since` does not apply: with `ORBIT_SHELL` and `ORBIT_TELEGRAM` on, every signed-in Mini App user gets Orbit. `?orbit=0` opts a device out and `?orbit=1` opts in (never past the flags). Turning `ORBIT_TELEGRAM` on in production therefore moves existing Mini App users too: Telegram has no account-age rule, so every signed-in Mini App user changes to Orbit at the same moment, not only new accounts. Plan that release for the whole Mini App audience.
+
+`/home` and `/approvals` are not in the bot's command menu (the list Telegram shows when you type a slash). They are listed in `/help` only while the flag is on, and answer "Unknown command" while it is off.
 
 ### Mini App
 
@@ -84,7 +86,8 @@ Worker var `ORBIT_TELEGRAM` (`"true"`/`"false"`). Top level and production: `"fa
 |---|---|---|
 | Cards | Each card kind as one HTML message with an inline keyboard. Approval: "Show me" (opens the Mini App on that request) and "Not this one" (decline). **There is no approve button**: approving happens in the signed-in approval view. Progress: "Watch". Result: "Open" and "Share" (only when the card holds a luminarasuite.com link). Suggestion: "Do it" and "Not now". Question: a sentence, no buttons (no answer route yet) | `worker/telegramCards.ts` |
 | `/home` | The account's current cards from the same reader as `GET /api/activity`, at most five messages (with more than five: four cards and a note), six a ten minutes per person. A Telegram user the app has never seen is asked to open the app first | `worker/telegramOrbit.ts`, `worker/orbitActivity.ts` |
-| `/approvals on` or `off` | Opt in to one message when an agent asks for your OK. Default off, stored in KV (`orbit:tgpush:<accountId>`). The push names the teammate and the kind of action only; the details are behind "Show me" | `worker/telegramApprovalPush.ts` |
+| `/approvals on` or `off` | Opt in to one message when an agent asks for your OK. Default off, stored in KV (`orbit:tgpush:<accountId>`). One account has one opted-in Telegram login at a time: turning it on from another login replaces the first. The key lasts 90 days, renewed each time a push is delivered or `/approvals on` is sent, and is removed when Telegram answers that the bot was blocked (403) or the chat was not found (400). At most 5 pushes per account per hour; over that, one note an hour ("More requests are waiting. Open the app to see them.") and nothing more; creating the request is never held back. The push names the teammate and the kind of action only; the details are behind "Show me" | `worker/telegramApprovalPush.ts` |
+| Text safety | Every dynamic string on a card, a push and a decline outcome has a zero-width space inserted after a full stop between two letters or digits, after `@` and `#`, and after a `/` that starts a word, so Telegram does not turn card text into a link, a mention, a hashtag or a command. Sentences that end in a full stop are unchanged; button labels and button URLs are untouched. A message is cut at 4096 characters with an ellipsis, and each `/home` card is sent on its own so one bad card cannot hide the rest | `worker/telegramCards.ts`, `worker/telegramOrbit.ts` |
 | Decline | "Not this one" declines only when the tapping Telegram user is linked to the account that owns the request, the request is pending and it has not expired. Anyone else, a replay, an expired or an already decided request changes nothing and the answer says so; a success edits the message to the outcome and writes the `mcp_action_deny` audit row | `worker/telegramOrbit.ts` |
 
 Steps (staging, a Telegram test account you own; none of this was run in a real Telegram client when it was built):
@@ -96,4 +99,13 @@ Steps (staging, a Telegram test account you own; none of this was run in a real 
 5. "Switch to classic": today's Mini App with its bottom nav. Open the app with `?orbit=1` to return.
 6. In the bot send `/home`: your open requests, running audit and latest finished audit as cards (or "Nothing needs you right now"). "Show me" on a request opens the approval view in the Mini App; approve or decline there.
 7. Send `/approvals on`, then have an agent call a tool that needs approval (the MCP `prepare_cms_mcp_call`): one message arrives naming the teammate and the action only. "Not this one" declines it and edits the message; tap it again: "Already decided. Nothing changed." Send `/approvals off`: the next request sends nothing.
-8. Set `ORBIT_TELEGRAM` to `"false"`: the Mini App is classic again, `/home` is an unknown command, a button tap does nothing.
+8. Link check (needs a real Telegram client, not run when this was built): have an agent request an action on a project whose domain is `example.com`, and a card text with `@name`, `#tag` or `/start`. Look at the message: none of them should be underlined or tappable, and the text should read normally (the zero-width space is invisible). The decline tap works only in the private chat with the bot; a tap in any other chat changes nothing.
+9. Cap check: create six different requests within an hour with `/approvals on`: five pushes and then one "More requests are waiting" note; the seventh sends nothing. The requests themselves are all in the app.
+10. Set `ORBIT_TELEGRAM` to `"false"`: the Mini App is classic again, `/home` is an unknown command, a button tap does nothing.
+
+## Android switch (`orbit.android`)
+
+Worker var `ORBIT_ANDROID` (`"true"`/`"false"`). Staging: `"true"`. Top level and production: `"false"`. It is in `PREPROD_GATED_FLAGS`, so turning it on in production is its own change. `/api/health` shows `orbit.android`: true only when `ORBIT_ANDROID` and `ORBIT_ACTIVITY` are both on (the app draws the activity feed, so it needs the route). It does not depend on `ORBIT_SHELL` and there is no account-age day. The Android app is not wired to read it in this change.
+
+1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.android` is `true`; on production `false`.
+2. Set `ORBIT_ACTIVITY` to `"false"` on staging: `orbit.android` is `false` again. Set it back.
