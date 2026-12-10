@@ -4,7 +4,7 @@
 
 | Feature | Where | How to reach it |
 |---|---|---|
-| Oracle chat (web, Telegram Mini App) | `worker/oracleChat.ts`, `POST /api/oracle/chat`; prompt inputs in `worker/oraclePromptContext.ts` | Signed-in Agency plan, Oracle panel in the web app |
+| Oracle chat (web, Telegram Mini App) | `worker/oracleChat.ts`, `POST /api/oracle/chat`; prompt inputs in `worker/oraclePromptContext.ts` | Signed-in Agency plan, Oracle panel in the web app. Luminara Social answers a social-post request only when `CREW_SOCIAL_ENABLED` is `true`. It is `false` in every wrangler block. |
 | Oracle chat (desktop) | same route, `surface: 'desktop'` from `services/apiClient.ts` | Desktop app, Oracle panel |
 | Owner corrections in the prompt | `worker/rsiCorrections.ts` `listRecentCorrections`: newest 8, only the chat project's site when one is in scope | Save a correction, then chat about that site |
 | Telegram bot free-text chat | `worker/telegramBot.ts` | Message the bot in a private chat. It gets no per-account playbook: the prompt is built before the account is known, so web corrections do not reach Telegram. |

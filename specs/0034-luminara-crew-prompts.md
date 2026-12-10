@@ -12,9 +12,9 @@ The pack lives in `services/prompts/crew/`:
 | Part | File | What it holds |
 |---|---|---|
 | Constitution | `constitution.ts` | Identity, mission, voice, evidence and honesty, untrusted content, approvals and one-way doors, tools, crew hand-offs, privacy and safety, quality bar, learning rules |
-| Roles | `teammates.ts` | Oracle, Auditor, Fixer, Coach |
+| Roles | `teammates.ts` | Oracle, Auditor, Fixer, Coach, Social |
 | Surfaces | `surfaces.ts` | web, desktop, chat (plain text), mobile, connector |
-| Methods | `skills.ts` | Eight methods (audit readout, AI answer check, structured data fix, page copy fix, weekly decision, competitor compare, receipt, correction intake), at most two picked per message by keyword |
+| Methods | `skills.ts` | Fourteen methods. The original eight, plus six Social methods (voice profile, post ideas, post drafts, repurpose a post, weekly post review, reply suggestions). At most two picked per message by keyword. Social methods load only when the caller passes `socialEnabled`. |
 | Playbook | `playbook.ts` | Global lessons (code-reviewed, each with a source) and this owner's own corrections (newest eight, quoted as data, capped at 200 characters) |
 | Assembler | `assemble.ts` | Stable tier (constitution, role, surface) first so hosted models can cache it; then methods; then playbook; then caller blocks (memory, owner rules) |
 | Brand guard | `brandGuard.ts` | The list of other companies, apps and models that prompt text must not name |
@@ -31,7 +31,7 @@ The pack lives in `services/prompts/crew/`:
 
 | Surface | Code | Prompt |
 |---|---|---|
-| Web app and Telegram Mini App | `worker/oracleChat.ts` | `buildOracleSystemPrompt({ surface: 'web' })` |
+| Web app and Telegram Mini App | `worker/oracleChat.ts` | `buildOracleSystemPrompt({ surface: 'web' })`. With `CREW_SOCIAL_ENABLED` on, a message that selects a Social skill is answered as Luminara Social. The flag is off in every wrangler block, so this stays the Oracle. |
 | Desktop app | same; client sends `surface: 'desktop'` (`services/apiClient.ts`) | desktop surface |
 | Telegram bot | `worker/telegramBot.ts` | `buildCrewStablePrefix('oracle', 'chat')` plus the chat honesty rules |
 | Android app | `apps/android/.../LuminaraRepository.kt` | `CrewPrompts.oracle(...)` / `CrewPrompts.auditor(...)` |
@@ -59,6 +59,12 @@ The constitution is always first. A published `oracle-chat` row replaces only th
 - `CrewPromptsTest.kt`: the Android prompt order and identity rules.
 - Output monitor: `monitorOracleOutput(..., { brandContext })` flags `foreign_brand_named` when a reply names a company the owner, saved records and evidence did not. Everyday words that are also brand names are skipped in reply mode.
 - Live check: `node scripts/crew-live-eval.mjs` runs `evals/crew/probes.json` (frozen) under the frozen baseline prompts and the current prompts against a proxy model and writes `evals/crew/results/<date>.md`.
+
+## Social teammate
+
+Luminara Social drafts posts for the owner. It does not publish, schedule, reply or send. Hosted chat uses that role only when `CREW_SOCIAL_ENABLED` is on and the message selects a Social skill. The flag is `"false"` in the top-level, staging and production wrangler vars, and it is in `PREPROD_GATED_FLAGS`. Prompt text still names only Luminara Suite, plus X and Threads, which the brand list does not ban. LinkedIn and Instagram stay out of prompt text. If the owner names one of those networks, skill selection can still see the name and load the draft method.
+
+The voice profile is shown for approval and is not stored. The approval card is a rule in the prompt. A later posting tool can store the profile and press the card. A later scheduled job can reuse the weekly post review for a Monday report and the post ideas method for a daily brief. Social is not an MCP tool.
 
 ## Not in this slice
 
