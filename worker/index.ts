@@ -160,6 +160,7 @@ import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExpo
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
 import { handleWeeklyDecisionsRoute, sendWeeklyDecisionDigest } from './weeklyDecisionService';
+import { handlePublishRoute, isPublishPath } from './publishRoutes';
 import { handleWeeklyReportRoute, sendWeeklyVisibilityEmails } from './weeklyVisibilityEmail';
 import { handleFixDraftRoute } from './fixDraftRoute';
 import { handleGscRoute } from './gscOAuth';
@@ -1813,6 +1814,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     }
     const wdl = await handleWeeklyDecisionsRoute(request, env, who.user, path);
     if (wdl) return withCors(wdl);
+  }
+
+  // MK-3 approved publish and connector credentials. Session auth only: no API key or MCP token path.
+  if (isPublishPath(path)) {
+    const who = await identify(request, env);
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    const publishRes = await handlePublishRoute(request, env, who.user, path);
+    if (publishRes) return withCors(publishRes);
   }
 
   // Luminara Dreaming (0022). Business DNA memory consolidation & reflection.

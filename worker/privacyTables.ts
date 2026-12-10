@@ -55,6 +55,12 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   { key: 'runProvenance', table: 'run_provenance' },
   { key: 'proofSchedules', table: 'proof_schedules' },
   { key: 'apiKeys', table: 'api_keys', columns: 'id, name, key_prefix, last_used_at, created_at, revoked_at' },
+  {
+    key: 'connectorConnections',
+    table: 'connector_connections',
+    columns: 'id, project_id, provider, external_id, scopes, key_version, created_at, updated_at',
+  },
+  { key: 'assetPublications', table: 'asset_publications' },
   { key: 'searchConsoleConnection', table: 'gsc_oauth_tokens', columns: 'scopes, updated_at' },
   { key: 'mcpActionRequests', table: 'mcp_action_requests', where: OWN_USER_IDS },
   { key: 'organizationMemberships', table: 'organization_memberships', columns: 'org_id, role, status, joined_at', where: OWN_USER_IDS },
@@ -137,6 +143,8 @@ export const ERASE_PSEUDONYMIZED: Record<string, string> = {
 export const ERASED_TABLES = [
   'api_keys',
   'gsc_oauth_tokens',
+  'connector_connections',
+  'asset_publications',
   'business_memories',
   'dream_proposals',
   'dream_events',
