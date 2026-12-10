@@ -33,6 +33,16 @@ interface CapabilityItem {
 
 const CAPABILITIES: CapabilityItem[] = [
   {
+    id: 'browser-vm',
+    view: AppView.BROWSER_VM,
+    title: 'Luminara Browser VM',
+    tagline: 'Watchable Chromium VM fabric over Cloudflare Durable Objects with Take the Wheel and recipe extraction.',
+    category: 'agent',
+    platforms: ['web', 'desktop'],
+    isFeatured: true,
+    badge: 'Live Mesh',
+  },
+  {
     id: 'instant-audit',
     view: AppView.INSTANT_AUDIT,
     title: 'Instant Audit',

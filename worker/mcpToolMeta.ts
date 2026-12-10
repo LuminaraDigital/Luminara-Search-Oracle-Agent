@@ -39,6 +39,8 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   browse_act: 'Act in the browser',
   browse_goal: 'Run a browser goal',
   browse_close: 'Close the browser',
+  browser_extract_recipe: 'Extract with a browser recipe',
+  browser_site_batch: 'Run a browser site batch',
   dream_status: 'Dreaming status',
   get_business_memory: 'Business memory',
   dream_consolidate: 'Consolidate memory',
@@ -86,6 +88,8 @@ export const OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([
   'browse_act',
   'browse_goal',
   'browse_close',
+  'browser_extract_recipe',
+  'browser_site_batch',
   'prepare_cms_mcp_call',
 ]);
 

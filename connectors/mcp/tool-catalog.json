@@ -1757,5 +1757,83 @@
       "openWorldHint": true,
       "destructiveHint": true
     }
+  },
+  {
+    "name": "browser_extract_recipe",
+    "title": "Extract with a browser recipe",
+    "description": "Extract schema-validated structured records from a shared Luminara Browser tab, replay saved column recipes, or request bounded Pi repair on drifted columns.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_id": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "save_recipe": {
+          "type": "boolean"
+        },
+        "repair": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Extract with a browser recipe",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "browser_site_batch",
+    "title": "Run a browser site batch",
+    "description": "Run a bounded, origin-limited multi-page extraction batch across same-origin URLs using the paired Luminara Browser VM node.",
+    "creditClass": "paid",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "concurrency": {
+          "type": "number"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Run a browser site batch",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
   }
 ]

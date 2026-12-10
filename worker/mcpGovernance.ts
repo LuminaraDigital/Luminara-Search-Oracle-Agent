@@ -54,6 +54,8 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   browse_act: { risk: 'destructive', status: 'active' },
   browse_goal: { risk: 'destructive', status: 'active' },
   browse_close: { risk: 'destructive', status: 'active' },
+  browser_extract_recipe: { risk: 'read', status: 'active' },
+  browser_site_batch: { risk: 'read', status: 'active' },
   // Dreaming memory catalogue
   dream_status: { risk: 'read', status: 'active' },
   get_business_memory: { risk: 'read', status: 'active' },

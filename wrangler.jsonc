@@ -189,10 +189,16 @@
     "ORBIT_SHELL_SINCE": "",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
-    "CRM_BRIDGE_ENABLED": "true"
+    "CRM_BRIDGE_ENABLED": "true",
+    // Luminara Browser VM Mesh (Cloudflare Service Binding + Durable Object Reverse-WebSocket Fabric).
+    "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
     // Optional secrets (wrangler secret put): SENTRY_DSN, AZURE_AI_SEARCH_KEY, GCP_VERTEX_ACCESS_TOKEN
     // Optional Vectorize: add vectorize binding MEMORY_VECTORS after `wrangler vectorize create luminara-memory`
   },
+
+  "services": [
+    { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+  ],
 
   "durable_objects": {
     "bindings": [
@@ -275,6 +281,9 @@
       "ai": {
         "binding": "AI"
       },
+      "services": [
+        { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+      ],
       "vars": {
         "ENVIRONMENT": "staging",
         "WEBAPP_URL": "https://staging.luminarasuite.com/",
@@ -345,7 +354,8 @@
         "ORBIT_SHELL_SINCE": "2026-12-10",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
       }
     },
     "production": {
@@ -404,6 +414,9 @@
       "ai": {
         "binding": "AI"
       },
+      "services": [
+        { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+      ],
       "vars": {
         "ENVIRONMENT": "production",
         "WEBAPP_URL": "https://www.luminarasuite.com/",
@@ -473,7 +486,8 @@
         "ORBIT_SHELL_SINCE": "",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
       }
     }
   }
