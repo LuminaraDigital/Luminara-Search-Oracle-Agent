@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import './orbit.css';
 import './orbitStage.css';
 import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAuditView';
@@ -12,17 +12,19 @@ import { DecisionCard } from './DecisionCard';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { Stage } from './Stage';
 import { WorkPanel } from './WorkPanel';
-import { useWeekTiles } from './WeekTiles';
-import { liveHandoff, stageCrewStates, stageSpeech, stepsDone } from './orbitStage';
+import { WeekTiles, useWeekTiles, type WeekSync } from './WeekTiles';
+import { liveHandoff, stageCrewStates, stageSpeech, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
-import { actionQuestion, useActionRequests } from './useActionRequests';
+import { actionQuestion, useActionRequests, type ActionRequestRow } from './useActionRequests';
 
 /**
  * The Orbit app shell (Track TM1, web only, behind ORBIT_SHELL): Home, Teammates and Inbox,
  * with the Work panel beside them. The Instant Audit itself is the classic engine, unchanged;
  * Orbit starts it, watches its events and ends it in a receipt.
  */
+
+const NO_EVENTS: readonly AgentActivityEvent[] = [];
 
 export type OrbitPlace = 'home' | 'teammates' | 'inbox';
 
@@ -52,7 +54,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
   const [reportShown, setReportShown] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const inbox = useActionRequests(true);
-  const motion = useOrbitMotion();
+  const motion = useOrbitMotion(stage);
   const week = useWeekTiles(stage);
   const [workOpen, setWorkOpen] = useState(false);
 
@@ -69,7 +71,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
 
   const phase: AuditPhase = audit?.phase ?? 'idle';
   const openCount = inbox.open.length;
-  const auditStates = crewStates(audit?.events ?? [], phase);
+  const auditStates = crewStates(audit?.events ?? NO_EVENTS, phase);
   const states = stage ? stageCrewStates(auditStates, openCount) : auditStates;
 
   const watchLive = useCallback(() => {
@@ -119,7 +121,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
             openCount={openCount}
             dnaName={dna?.name}
             reportShown={reportShown}
-            stage={stage ? { animate: motion.animate, open: inbox.open, inboxState: inbox.state, onShowMe: setReviewing, onDecided: () => void inbox.refresh() } : undefined}
+            stage={stage ? { animate: motion.animate, open: inbox.open, inboxState: inbox.state, tiles: week.tiles, sync: week.sync, onShowMe: setReviewing, onDecided: () => void inbox.refresh() } : undefined}
             onStart={startAudit}
             onShowReport={() => setReportShown((v) => !v)}
             onReset={() => { setAudit(null); setReportShown(false); }}
@@ -161,7 +163,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
       </main>
 
       <WorkPanel
-        events={audit?.events ?? []}
+        events={audit?.events ?? NO_EVENTS}
         phase={phase}
         url={audit?.url ?? null}
         stage={stage ? { animate: motion.animate, forced: workOpen, tiles: week.tiles, sync: week.sync } : undefined}
@@ -204,6 +206,8 @@ interface HomeStage {
   animate: boolean;
   open: ReturnType<typeof useActionRequests>['open'];
   inboxState: ReturnType<typeof useActionRequests>['state'];
+  tiles: readonly WeekTile[];
+  sync: WeekSync;
   onShowMe: (id: string) => void;
   onDecided: () => void;
 }
@@ -224,7 +228,9 @@ const Home: React.FC<{
 }> = ({ audit, states, openCount, dnaName, reportShown, stage, onStart, onShowReport, onReset, onInbox }) => {
   const [site, setSite] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const lines = workLines(audit?.events ?? []);
+  // A decided card stays until "Got it", even after the next Inbox read no longer lists it.
+  const [pinned, setPinned] = useState<Record<string, ActionRequestRow>>({});
+  const lines = useMemo(() => workLines(audit?.events ?? NO_EVENTS), [audit?.events]);
   const last = lines[lines.length - 1];
   const say: Partial<Record<TeammateId, string>> = audit?.phase === 'running' && last ? { [last.teammate]: last.text } : {};
 
@@ -236,6 +242,8 @@ const Home: React.FC<{
     onStart(site.trim());
   };
 
+  const cards = stage ? [...stage.open, ...Object.values(pinned).filter((p) => !stage.open.some((o) => o.id === p.id))] : [];
+
   const receipt: ReceiptData | null = audit?.outcome?.kind === 'report' ? audit.outcome : null;
 
   return (
@@ -245,20 +253,30 @@ const Home: React.FC<{
         <>
           <Stage
             states={states}
-            speech={stageSpeech(audit?.events ?? [], audit?.phase ?? 'idle', openCount)}
+            speech={stageSpeech(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle', openCount)}
             phase={audit?.phase ?? 'idle'}
-            stepsDone={stepsDone(audit?.events ?? [], audit?.phase ?? 'idle')}
+            stepsDone={stepsDone(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle')}
             pendingCount={openCount}
-            handoff={liveHandoff(audit?.events ?? [], audit?.phase ?? 'idle')}
+            handoff={liveHandoff(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle')}
             businessName={dnaName || (audit ? hostOf(audit.url) : 'Your business')}
             animate={stage.animate}
           />
           {stage.inboxState === 'error' && <p className="ob-warn" role="alert">I could not check your Inbox just now. I will try again in a minute.</p>}
-          {stage.open.slice(0, MAX_DECISIONS).map((row, i) => (
-            <DecisionCard key={row.id} row={row} first={i === 0} onShowMe={stage.onShowMe} onDecided={stage.onDecided} />
+          {cards.slice(0, MAX_DECISIONS).map((row) => (
+            <DecisionCard
+              key={row.id}
+              row={row}
+              first={row.id === stage.open[0]?.id}
+              onShowMe={stage.onShowMe}
+              onSettled={(r) => setPinned((p) => ({ ...p, [r.id]: r }))}
+              onDecided={() => {
+                setPinned((p) => Object.fromEntries(Object.entries(p).filter(([id]) => id !== row.id)));
+                stage.onDecided();
+              }}
+            />
           ))}
-          {stage.open.length > MAX_DECISIONS && (
-            <button type="button" className="ob-link" onClick={onInbox}>{stage.open.length - MAX_DECISIONS} more waiting in your Inbox</button>
+          {cards.length > MAX_DECISIONS && (
+            <button type="button" className="ob-link" onClick={onInbox}>{cards.length - MAX_DECISIONS} more waiting in your Inbox</button>
           )}
         </>
       ) : (
@@ -325,6 +343,8 @@ const Home: React.FC<{
         </section>
       )}
       </div>
+
+      {stage && <div className="ob-week-home"><WeekTiles tiles={stage.tiles} sync={stage.sync} /></div>}
     </div>
   );
 };

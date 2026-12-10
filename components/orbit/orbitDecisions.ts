@@ -4,6 +4,7 @@
  * (GET /api/mcp-action-requests/:id, POST .../approve and .../deny); nothing new on the Worker.
  */
 import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
+import { actionQuestion } from './useActionRequests';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -18,9 +19,63 @@ export function needsConfirm(toolName: string): boolean {
   return !ONE_TAP_TOOL.test(name);
 }
 
-/** What the request acts on, in the owner's words: the site, or the action's plain name. */
-export function decisionTarget(detail: { domain: string | null; toolName: string } | null, toolName: string): string {
-  return detail?.domain || toolName.replace(/_/g, ' ').trim() || 'this';
+/**
+ * What the request acts on, in the owner's words: the site when one is tied, otherwise the
+ * action's plain wording from the Inbox question. Never a bare tool name where a question exists.
+ */
+export function describeTarget(domain: string | null | undefined, toolName: string): { text: string; isSite: boolean } {
+  if (domain) return { text: domain, isSite: true };
+  const wording = actionQuestion({ tool_name: toolName }).replace(/\?$/, '');
+  return { text: wording.charAt(0).toLowerCase() + wording.slice(1), isSite: false };
+}
+
+/** The approve button's words once the details are on screen. */
+export function shipLabel(target: { text: string; isSite: boolean }, confirm: boolean): string {
+  if (!confirm) return 'Ship it';
+  return target.isSite ? `Ship it to ${target.text}` : `Ship it: ${target.text}`;
+}
+
+/* ---- The card's steps, as a pure reducer so a double tap is testable ---- */
+
+export type DecisionStep = 'ask' | 'confirm' | 'sending' | 'done';
+export type DecisionResult = 'approved' | 'denied' | 'conflict' | 'tooLong' | 'signedOut' | 'error';
+export interface DecisionState { step: DecisionStep; result: DecisionResult | null; openedAt: number }
+export type DecisionEvent =
+  | { type: 'ship'; now: number; canShip: boolean; confirm: boolean }
+  | { type: 'confirm'; now: number }
+  | { type: 'back' }
+  | { type: 'deny' }
+  | { type: 'sent'; result: DecisionResult };
+
+/** A tap on the confirm button counts only this long after the confirm step opens: a double tap cannot skip it. */
+export const CONFIRM_ARM_MS = 600;
+
+export const INITIAL_DECISION: DecisionState = { step: 'ask', result: null, openedAt: 0 };
+
+/** One step of the card. `send` is the single request to make, if any. */
+export function decisionStep(state: DecisionState, event: DecisionEvent): { state: DecisionState; send: 'approve' | 'deny' | null } {
+  const keep = { state, send: null };
+  switch (event.type) {
+    case 'ship':
+      if (state.step !== 'ask' || !event.canShip) return keep;
+      return event.confirm
+        ? { state: { step: 'confirm', result: null, openedAt: event.now }, send: null }
+        : { state: { ...state, step: 'sending', result: null }, send: 'approve' };
+    case 'confirm':
+      if (state.step !== 'confirm' || event.now - state.openedAt < CONFIRM_ARM_MS) return keep;
+      return { state: { ...state, step: 'sending', result: null }, send: 'approve' };
+    case 'back':
+      return state.step === 'confirm' ? { state: { ...state, step: 'ask' }, send: null } : keep;
+    case 'deny':
+      return state.step === 'ask' || state.step === 'confirm'
+        ? { state: { ...state, step: 'sending', result: null }, send: 'deny' }
+        : keep;
+    case 'sent':
+      // A failed send leaves the request open: the buttons come back with the error above them.
+      return state.step === 'sending'
+        ? { state: { ...state, step: event.result === 'error' ? 'ask' : 'done', result: event.result }, send: null }
+        : keep;
+  }
 }
 
 /** GET /api/mcp-action-requests/:id, as the worker returns it. */
@@ -29,6 +84,8 @@ export interface RequestDetail {
   toolName: string;
   domain: string | null;
   consequence: string;
+  /** The details the agent sent, already redacted by the worker. */
+  args: string;
   /** Too long to read in full: it can only be denied. */
   argsTruncated: boolean;
   status: 'pending' | 'approved' | 'denied' | 'consumed';
@@ -57,15 +114,16 @@ export async function loadDetail(id: string, fetcher: Fetcher = workerFetchWithA
   }
 }
 
-export type DecisionResult = 'approved' | 'denied' | 'conflict' | 'tooLong' | 'signedOut' | 'error';
-
 export async function sendDecision(id: string, decision: 'approve' | 'deny', fetcher: Fetcher = workerFetchWithAuthRetry): Promise<DecisionResult> {
+  // A hung request must end by itself; a plain controller works in every browser.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetcher(`${path(id)}/${decision}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
-      signal: AbortSignal.timeout(15000),
+      signal: controller.signal,
     });
     if (res.ok) return decision === 'approve' ? 'approved' : 'denied';
     if (res.status === 401) return 'signedOut';
@@ -76,6 +134,8 @@ export async function sendDecision(id: string, decision: 'approve' | 'deny', fet
     return res.status === 404 ? 'conflict' : 'error';
   } catch {
     return 'error';
+  } finally {
+    clearTimeout(timer);
   }
 }
 

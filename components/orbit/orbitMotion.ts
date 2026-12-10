@@ -40,12 +40,14 @@ function reducedNow(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function useOrbitMotion() {
-  const [calm, setCalmState] = useState(() => readCalm(storage()));
-  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
-  const [reduced, setReduced] = useState(reducedNow);
+/** With `enabled` false (stage flag off) nothing is read, listened to or classed: Orbit is exactly TM1. */
+export function useOrbitMotion(enabled: boolean) {
+  const [calm, setCalmState] = useState(() => enabled && readCalm(storage()));
+  const [hidden, setHidden] = useState(() => enabled && typeof document !== 'undefined' && document.hidden);
+  const [reduced, setReduced] = useState(() => enabled && reducedNow());
 
   useEffect(() => {
+    if (!enabled) return undefined;
     const onVisibility = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
     const query = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -55,7 +57,7 @@ export function useOrbitMotion() {
       document.removeEventListener('visibilitychange', onVisibility);
       query?.removeEventListener?.('change', onQuery);
     };
-  }, []);
+  }, [enabled]);
 
   const setCalm = useCallback((next: boolean) => {
     writeCalm(storage(), next);

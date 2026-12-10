@@ -78,16 +78,25 @@ export function liveHandoff(events: readonly AgentActivityEvent[], phase: AuditP
   return newest && found && found.id === newest.id ? found : null;
 }
 
-/** The polite live-region sentence: each teammate's state in words, plus what the speaking ones said. */
+/**
+ * The polite live-region sentence. It changes only when something the owner should hear changes:
+ * a teammate's state (or the count waiting on them), a hand-off, or how the run ended. Per-step
+ * text is never in it, so a busy audit does not talk over a screen reader.
+ */
 export function stageLiveLine(
   names: Record<TeammateId, string>,
   words: Record<CrewState, string>,
   states: Record<TeammateId, CrewState>,
-  speech: Partial<Record<TeammateId, string>>,
+  extra: { pendingCount: number; handoff: Handoff | null; phase: AuditPhase },
 ): string {
-  return (Object.keys(names) as TeammateId[])
-    .map((id) => `${names[id]}, ${words[states[id]]}${speech[id] ? `: ${speech[id]}` : ''}.`)
-    .join(' ');
+  const parts = (Object.keys(names) as TeammateId[]).map((id) => {
+    const waiting = id === 'fixer' && states.fixer === 'needs' && extra.pendingCount > 0 ? `, ${extra.pendingCount} waiting` : '';
+    return `${names[id]}, ${words[states[id]]}${waiting}.`;
+  });
+  if (extra.handoff) parts.push(`${names[extra.handoff.from]} handed over to ${names[extra.handoff.to]}.`);
+  if (extra.phase === 'report') parts.push('The report is ready.');
+  if (extra.phase === 'no_report') parts.push('There is no report this time.');
+  return parts.join(' ');
 }
 
 /* ---- "This week, together" ---- */
@@ -134,7 +143,7 @@ export function weekTiles(input: { audits: readonly StoredAudit[]; board: Stored
   const answered = thisWeek.reduce((sum, a) => sum + (a.savedView?.mentions && a.savedView.mentions.total > 0 ? a.savedView.mentions.total : 0), 0);
   const orNull = (n: number) => (n > 0 ? n : null);
   return [
-    { id: 'fixes', label: 'Fixes shipped', value: orNull(fixes) },
+    { id: 'fixes', label: 'Fixes marked done', value: orNull(fixes) },
     { id: 'audits', label: 'Audits run', value: orNull(thisWeek.length) },
     { id: 'answers', label: 'AI answers checked', value: orNull(answered) },
   ];

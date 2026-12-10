@@ -14,22 +14,23 @@
 .ob-calm[aria-checked='true'] { color: var(--ob-gold-hi); }
 
 /* Mission control */
-.ob-stage { position: relative; overflow: hidden; isolation: isolate; border-radius: var(--ob-r-xl); border: 1px solid var(--ob-rule); background: #030303; min-height: 340px; padding: 24px 12px 0; container-type: inline-size; display: flex; flex-direction: column; }
-.ob-planet { position: absolute; z-index: -1; left: 50%; bottom: -118%; width: 150%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; border-top: 1px solid var(--ob-rule-strong); background: radial-gradient(60% 24% at 50% 0%, rgba(191, 149, 63, 0.3), transparent 70%), #070604; box-shadow: 0 -22px 90px rgba(191, 149, 63, 0.22); }
+.ob-stage { position: relative; overflow: hidden; isolation: isolate; border-radius: var(--ob-r-xl); border: 1px solid var(--ob-rule); background: #030303; min-height: 300px; padding: 20px 12px 0; container-type: inline-size; display: flex; flex-direction: column; }
+/* The horizon is placed from the stage height (its top sits 70% down), never from the width, so the arc stays in the lower third at every stage width. */
+.ob-planet { position: absolute; z-index: -1; left: 50%; top: 70%; width: max(140%, 760px); aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; border-top: 1px solid var(--ob-rule-strong); background: radial-gradient(60% 24% at 50% 0%, rgba(191, 149, 63, 0.3), transparent 70%), #070604; box-shadow: 0 -22px 90px rgba(191, 149, 63, 0.22); }
 .ob-orbits { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--ob-rule); stroke-width: 1; stroke-dasharray: 3 7; }
 .ob-orbits ellipse { vector-effect: non-scaling-stroke; }
 .ob-stage-crew { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .ob-stage-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }
 .ob-stage-cell--fixer { margin-top: -6px; }
-.ob-stage-cell--auditor, .ob-stage-cell--coach { margin-top: 22px; }
+.ob-stage-cell--auditor, .ob-stage-cell--coach { margin-top: 18px; }
 .ob-stage-cell .ob-bubble { font-size: 0.78rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ob-horizon { margin-top: auto; padding: 28px 8px 20px; text-align: center; }
+.ob-horizon { margin-top: auto; padding: 14px 8px 16px; text-align: center; }
 .ob-horizon .ob-eyebrow { margin: 0; overflow-wrap: anywhere; }
 .ob-stage-progress { margin: 4px 0 0; }
 .ob-stage-numeral { font-size: 3.4rem; line-height: 1; color: var(--ob-ink); }
 
 /* The comet: a real hand-off only. Runs once; transform and opacity. */
-.ob-comet { position: absolute; z-index: 1; top: 52px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ob-gold-hi); box-shadow: 0 0 10px 2px rgba(252, 246, 186, 0.55), -22px 0 14px -4px rgba(191, 149, 63, 0.5); pointer-events: none; animation: ob-comet 1.4s ease-in-out 1 both; }
+.ob-comet { position: absolute; z-index: 1; top: 52px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ob-gold-hi); box-shadow: 0 0 10px 2px rgba(252, 246, 186, 0.55), calc(var(--dir) * -22px) 0 14px -4px rgba(191, 149, 63, 0.5); pointer-events: none; animation: ob-comet 1.4s ease-in-out 1 both; }
 @keyframes ob-comet {
   0% { transform: translate(calc(var(--x0) * 1cqw), 0); opacity: 0; }
   12% { opacity: 1; }
@@ -63,7 +64,10 @@
 .ob-app--hidden .ob-crew svg, .ob-app--hidden .ob-crew::after, .ob-app--hidden .ob-lens-ring, .ob-app--hidden .ob-comet, .ob-app--hidden .ob-caret { animation-play-state: paused; }
 
 /* Command bar */
-.ob-command { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: 16px 0 4px; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 720px; margin-inline: auto; background: linear-gradient(to top, #000 70%, transparent); }
+/* An opaque black bar with a fade above it: content scrolls under it, never shows through it. */
+.ob-app--stage .ob-main { scroll-padding-bottom: 150px; }
+.ob-command { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: 12px 0 6px; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 720px; margin-inline: auto; background: #000; }
+.ob-command::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, #000, transparent); pointer-events: none; }
 .ob-chips { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .ob-chip { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ob-rule-strong); background: transparent; color: var(--ob-ink-2); font: inherit; font-size: 0.85rem; cursor: pointer; }
 .ob-chip:hover { color: var(--ob-ink); border-color: var(--ob-gold); }
@@ -73,7 +77,10 @@
 .ob-pill:focus-within { box-shadow: 0 0 0 3px rgba(252, 246, 186, 0.35); }
 .ob-pill input::placeholder { color: var(--ob-ink-2); }
 .ob-command-problem { margin: 0 12px; }
-.ob-command-problem[hidden] { display: none; }
+.ob-week-home { display: none; }
+@media (max-width: 1279px) {
+  .ob-week-home { display: block; }
+}
 
 /* Live panel */
 .ob-app--stage .ob-numeral { font-size: 4rem; line-height: 1; }
@@ -94,7 +101,10 @@
 /* Decision cards */
 .ob-decision { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
 .ob-decision-body p { margin: 0 0 8px; }
-.ob-decision-confirm { color: var(--ob-gold-hi); }
+.ob-decision-confirm { color: var(--ob-gold-hi); margin: 0 0 12px; }
+.ob-decision-confirmbox { border-top: 1px solid var(--ob-rule); padding-top: 14px; }
+.ob-decision-args-label { margin: 0 0 4px; font-size: 0.75rem; color: var(--ob-ink-2); }
+.ob-decision-args { margin: 0 0 8px; max-height: 160px; overflow: auto; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--ob-rule); background: #000; color: var(--ob-ink); font: 0.75rem/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ob-decision-target { color: var(--ob-ink); }
 
 /* Receipt seal: draws once, then stays */
@@ -123,6 +133,11 @@
   .ob-stage { min-height: 320px; padding-inline: 6px; }
   .ob-stage-numeral { font-size: 2.8rem; }
   .ob-command { padding-bottom: 8px; }
+  /* The extra Calm switch wraps the top bar to two rows: the bar keeps its height instead of shrinking over the page. */
+  .ob-app--stage .ob-rail { flex: none; }
+  /* Phones: the moves are one row you can slide, never a second row of the bar. */
+  .ob-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .ob-chips li { flex: none; }
 }
 @media (max-width: 420px) {
   .ob-tiles { grid-template-columns: 1fr; }

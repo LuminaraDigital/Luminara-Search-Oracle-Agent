@@ -40,10 +40,10 @@ Worker var `ORBIT_STAGE` (`"true"`/`"false"`). Staging: on. Top level and produc
 | Stage | Planet horizon, crew in orbit, one speech line per teammate from real audit events or open requests (Coach has no source, so no line), the progress numeral | `Stage.tsx`, `orbitStage.ts` |
 | Comet | Plays once when the audit's events move from Auditor to Fixer; nothing else triggers it; not drawn in Calm mode | `Stage.tsx` (`Comet`), `liveHandoff` |
 | Command bar | Pill with the answering teammate's face; chips `/audit a competitor` (audits the pasted site), `/fix the top issue` (All tools), `/plan my week` (classic chat), `/watch live` (opens and focuses the Work panel). No voice (D6), no `@teammate` (no threads yet) | `CommandBar.tsx`, `orbitCommands.ts` |
-| Live panel | Big numeral, the current step typed with a caret, "This week, together" tiles: fixes marked done, audits run and AI answers checked in the last seven days, from the audit history and findings board already on the account. No rows: "not measured" | `WorkPanel.tsx`, `WeekTiles.tsx` |
+| Live panel | Big numeral, the current step typed with a caret, "This week, together" tiles: fixes marked done (ticked in this browser only), audits run and AI answers checked in the last seven days, from the audit history and findings board already on the account. No rows: "not measured"; with the history synced and no audit this week, audits and answers say "none yet". Below 1280px the tiles show on Home too | `WorkPanel.tsx`, `WeekTiles.tsx` |
 | Motion | Resting breathes; working gestures; needs you bobs 3 times then a still ring and count; done glows twice. Calm mode switch in the rail (stored in `lx_orbit_calm`); `prefers-reduced-motion` does the same | `orbitStage.css`, `orbitMotion.ts` |
 | Seal | Draws once on the receipt: the day and the checks (pages read plus sources cited), only when measured | `ReceiptCard.tsx` |
-| Decision cards | Open requests on Home. Details load first (the Worker's own wording and site); "Ship it" approves, "Show me first" opens the approval dialog, "Not this one" denies. Publish, spend, send, delete and anything that acts on a site: a button naming the target, then a confirm step. No swipe | `DecisionCard.tsx`, `orbitDecisions.ts` |
+| Decision cards | Open requests on Home. Details load first (the Worker's own wording, the site and the details the agent sent, in a bounded scrollable block); "Ship it" is disabled until they are on screen and for a request too long to show in full (Show me first or Not this one only); "Ship it" approves, "Show me first" opens the approval dialog, "Not this one" denies. Publish, spend, send, delete and anything that acts on a site: a button naming the target, then a confirm step. No swipe. The confirm step is its own block that takes focus and ignores taps for 600 ms, so a double tap cannot skip it. A decided card stays until "Got it" | `DecisionCard.tsx`, `orbitDecisions.ts` |
 
 Steps (staging, signed in with Orbit on):
 
@@ -54,3 +54,8 @@ Steps (staging, signed in with Orbit on):
 5. When the report is ready the seal on the receipt draws once and shows the day.
 6. With an open agent request, Fixer shows "needs you" with the count and a card appears. "Ship it" is disabled until the details load. For a site-changing tool it asks again naming the site. A failed send shows the error and keeps the buttons.
 7. Set `ORBIT_STAGE` to `"false"` (or open production): Home is the TM1 crew row, no command bar, no tiles.
+
+Notes:
+
+- Fixer shows "needs you" (with the count) for any pending agent request, whatever tool it came from, and a request outranks whatever Fixer is doing in an audit.
+- The live line for screen readers changes only when a teammate's state, the count waiting, a hand-off or the run's ending changes; step text is never announced.

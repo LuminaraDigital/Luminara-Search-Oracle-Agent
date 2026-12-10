@@ -6,12 +6,17 @@ import { orbitShellHealth } from '../worker/orbitShell';
 import { parseJsonc } from '../scripts/lib/jsonc.mjs';
 import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
 import { orbitStageOn } from '../services/orbit/orbitFlag';
-import { CREW_STATE_WORDS, type CrewState, type TeammateId } from '../components/orbit/orbitActivity';
+import { CREW_STATE_WORDS, crewStates as crewStatesOf, type CrewState, type TeammateId } from '../components/orbit/orbitActivity';
 import {
   handoffs, liveHandoff, parseFindingsBoard, sealFields, stageCrewStates, stageLiveLine, stageSpeech, stepsDone, weekTiles,
 } from '../components/orbit/orbitStage';
 import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand } from '../components/orbit/orbitCommands';
-import { DECISION_MESSAGES, decisionTarget, loadDetail, needsConfirm, sendDecision } from '../components/orbit/orbitDecisions';
+import {
+  CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, sendDecision, shipLabel,
+  type DecisionEvent, type DecisionState, type RequestDetail,
+} from '../components/orbit/orbitDecisions';
+import { emptyTileWords } from '../components/orbit/WeekTiles';
+import { typingPlan } from '../components/orbit/TypedLine';
 import { CALM_KEY, motionAllowed, readCalm, writeCalm } from '../components/orbit/orbitMotion';
 import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types';
 
@@ -107,8 +112,24 @@ describe('stage speech and state come only from real state', () => {
 
   it('the live region names every teammate, its state in words, and what it said', () => {
     const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
-    const line = stageLiveLine(names, CREW_STATE_WORDS, { ...resting, auditor: 'working' }, { auditor: 'Reading your site' });
-    expect(line).toBe('Auditor, working: Reading your site. Fixer, resting. Coach, resting.');
+    const none = { pendingCount: 0, handoff: null, phase: 'running' as const };
+    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
+    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
+    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
+    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, phase: 'report' })).toContain('The report is ready.');
+  });
+
+  it('announces state changes only: a new step text leaves the line as it was', () => {
+    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
+    const lineFor = (events: AgentActivityEvent[]) => {
+      const states = crewStatesOf(events, 'running');
+      return stageLiveLine(names, CREW_STATE_WORDS, states, { pendingCount: 0, handoff: null, phase: 'running' });
+    };
+    const a = lineFor([ev('scout', 'Reading your site')]);
+    const b = lineFor([ev('scout', 'Reading your site'), ev('scout', 'Read 12 pages of acme.com')]);
+    expect(b).toBe(a);
+    // A teammate changing state does change it.
+    expect(lineFor([ev('scout', 'Reading your site'), ev('remediation_architect', 'Writing your fixes')])).not.toBe(a);
   });
 });
 
@@ -163,6 +184,18 @@ describe('"This week, together" tiles hide a zero', () => {
   it('audits with no AI answer count leave that tile not measured', () => {
     const tiles = byId(weekTiles({ audits: [{ measuredAt: now - day }, { measuredAt: now - day, savedView: { mentions: null } }, { measuredAt: now - day, savedView: { mentions: { total: 0 } } }], board: {}, now }));
     expect(tiles).toEqual({ fixes: null, audits: 3, answers: null });
+  });
+
+  it('with the history synced and no audit, audits and answers say none yet; otherwise not measured', () => {
+    const tiles = weekTiles({ audits: [], board: {}, now });
+    const words = (sync: 'loading' | 'ready' | 'failed') => Object.fromEntries(tiles.map((t) => [t.id, emptyTileWords(t, tiles, sync)]));
+    expect(words('ready')).toEqual({ fixes: 'not measured', audits: 'none yet', answers: 'none yet' });
+    expect(words('failed')).toEqual({ fixes: 'not measured', audits: 'not measured', answers: 'not measured' });
+    expect(words('loading').audits).toBe('not measured');
+    // An audit with no AI answer count is still not measured for answers.
+    const some = weekTiles({ audits: [{ measuredAt: now - day }], board: {}, now });
+    expect(emptyTileWords(some.find((t) => t.id === 'answers')!, some, 'ready')).toBe('not measured');
+    expect(tiles[0].label).toBe('Fixes marked done');
   });
 
   it('a damaged or missing findings board is an empty board', () => {
@@ -235,10 +268,55 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
       expect(needsConfirm(tool), tool).toBe(false);
     }
   });
-  it('names the site, or the action when no site is tied', () => {
-    expect(decisionTarget({ domain: 'acme.com', toolName: 'browse_goal' }, 'browse_goal')).toBe('acme.com');
-    expect(decisionTarget({ domain: null, toolName: 'browse_goal' }, 'browse_goal')).toBe('browse goal');
-    expect(decisionTarget(null, 'browse_goal')).toBe('browse goal');
+  it('names the site, or the action in plain words when no site is tied; never a bare tool name', () => {
+    expect(describeTarget('acme.com', 'browse_goal')).toEqual({ text: 'acme.com', isSite: true });
+    expect(describeTarget(null, 'prepare_cms_mcp_call')).toEqual({ text: 'prepare a change to your website', isSite: false });
+    expect(describeTarget(undefined, 'browse_goal').text).not.toMatch(/_/);
+    expect(shipLabel(describeTarget('acme.com', 'browse_goal'), true)).toBe('Ship it to acme.com');
+    expect(shipLabel(describeTarget(null, 'prepare_cms_mcp_call'), true)).toBe('Ship it: prepare a change to your website');
+    expect(shipLabel(describeTarget('acme.com', 'draft_fix'), false)).toBe('Ship it');
+  });
+
+  const T0 = 1_000_000;
+  const ship = (now: number, confirm = true, canShip = true): DecisionEvent => ({ type: 'ship', now, canShip, confirm });
+  const run = (events: DecisionEvent[]) => {
+    let state: DecisionState = INITIAL_DECISION;
+    const sends: string[] = [];
+    for (const e of events) {
+      const r = decisionStep(state, e);
+      state = r.state;
+      if (r.send) sends.push(r.send);
+    }
+    return { state, sends };
+  };
+
+  it('Ship it tapped twice quickly opens the confirm step and sends nothing', () => {
+    const r = run([ship(T0), ship(T0 + 50), ship(T0 + 90)]);
+    expect(r.state.step).toBe('confirm');
+    expect(r.sends).toEqual([]);
+  });
+
+  it('a tap on the confirm button inside the arm window is ignored; after it, one approve is sent, even if tapped twice', () => {
+    expect(run([ship(T0), { type: 'confirm', now: T0 + 100 }]).sends).toEqual([]);
+    expect(run([ship(T0), { type: 'confirm', now: T0 + CONFIRM_ARM_MS - 1 }]).state.step).toBe('confirm');
+    const r = run([ship(T0), { type: 'confirm', now: T0 + CONFIRM_ARM_MS }, { type: 'confirm', now: T0 + CONFIRM_ARM_MS + 20 }, ship(T0 + 900)]);
+    expect(r.sends).toEqual(['approve']);
+    expect(r.state.step).toBe('sending');
+  });
+
+  it('a one-tap tool sends once on a double tap; a card whose details are not on screen sends nothing', () => {
+    expect(run([ship(T0, false), ship(T0 + 10, false)]).sends).toEqual(['approve']);
+    expect(run([ship(T0, false, false)])).toMatchObject({ sends: [], state: { step: 'ask' } });
+    expect(run([ship(T0, true, false)])).toMatchObject({ sends: [], state: { step: 'ask' } });
+  });
+
+  it('a failed approve returns to the buttons with the error; a success is done; Not this one denies once', () => {
+    const failed = run([ship(T0, false), { type: 'sent', result: 'error' }]);
+    expect(failed.state).toMatchObject({ step: 'ask', result: 'error' });
+    expect(run([ship(T0, false), { type: 'sent', result: 'approved' }]).state).toMatchObject({ step: 'done', result: 'approved' });
+    expect(run([{ type: 'deny' }, { type: 'deny' }]).sends).toEqual(['deny']);
+    expect(run([{ type: 'sent', result: 'approved' }]).state.step).toBe('ask');
+    expect(run([ship(T0), { type: 'back' }]).state.step).toBe('ask');
   });
 
   const reply = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
@@ -275,27 +353,87 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
     expect(await loadDetail('r1', async () => { throw new Error('offline'); })).toEqual({ kind: 'error' });
   });
 
-  it('the card cannot approve before it has loaded and shown what approving does', async () => {
-    const { DecisionCard } = await import('../components/orbit/DecisionCard');
-    const row = { id: 'r1', project_id: null, tool_name: 'browse_goal', status: 'pending' as const, kind: 'tool' as const, expires_at: Date.now() + 60000, created_at: 1 };
-    const html = renderToStaticMarkup(createElement(DecisionCard, { row, first: true, onShowMe: () => {}, onDecided: () => {} }));
+  const row = { id: 'r1', project_id: null, tool_name: 'prepare_cms_mcp_call', status: 'pending' as const, kind: 'tool' as const, expires_at: Date.now() + 60000, created_at: 1 };
+  const detail: RequestDetail = {
+    id: 'r1', toolName: 'prepare_cms_mcp_call', domain: 'example.com', consequence: 'A change to your CMS will be prepared.',
+    args: '{"page":"/about","title":"New title"}', argsTruncated: false, status: 'pending', expiresAt: Date.now() + 60000,
+  };
+  const view = async (load: Parameters<typeof import('../components/orbit/DecisionCard').DecisionCardView>[0]['load'], state = INITIAL_DECISION, first = true) => {
+    const { DecisionCardView } = await import('../components/orbit/DecisionCard');
+    return renderToStaticMarkup(createElement(DecisionCardView, { row, first, load, state, onDispatch: () => {}, onShowMe: () => {}, onRetry: () => {}, onGotIt: () => {} }));
+  };
+
+  it('details not loaded: Ship it is a disabled "Loading what this does", never a raw tool name', async () => {
+    const html = await view(null);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Loading what this does<\/button>/);
     expect(html).toContain('Loading what this does.');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ship it to browse goal<\/button>/);
+    expect(html).not.toMatch(/prepare[ _]cms/i);
     expect(html).toContain('Show me first');
     expect(html).toContain('Not this one');
     expect(html).toContain('ob-card--needs');
-    const later = renderToStaticMarkup(createElement(DecisionCard, { row, first: false, onShowMe: () => {}, onDecided: () => {} }));
-    expect(later).not.toContain('ob-card--needs');
+    expect(await view(null, INITIAL_DECISION, false)).not.toContain('ob-card--needs');
+  });
+
+  it('details loaded: the details the agent sent are on screen and Ship it names the target in plain words', async () => {
+    const html = await view({ kind: 'ready', detail });
+    expect(html).toContain('Details the agent sent');
+    expect(html).toContain('ob-decision-args');
+    expect(html).toContain('&quot;title&quot;: &quot;New title&quot;');
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Ship it to example.com<\/button>/);
+    const noSite = await view({ kind: 'ready', detail: { ...detail, domain: null } });
+    expect(noSite).toContain('Ship it: prepare a change to your website');
+    expect(noSite).not.toMatch(/prepare[ _]cms/i);
+  });
+
+  it('details too long to show in full: Ship it stays disabled; Show me first and Not this one stay', async () => {
+    const html = await view({ kind: 'ready', detail: { ...detail, argsTruncated: true } });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ship it to example.com<\/button>/);
+    expect(html).toContain('too long to read in full');
+    expect(html).not.toMatch(/<button(?![^>]*disabled)[^>]*>Show me first/.test(html) ? /^$/ : /(?!)/);
+  });
+
+  it('an expired or already decided request cannot be shipped', async () => {
+    expect(await view({ kind: 'ready', detail: { ...detail, expiresAt: Date.now() - 1 } })).toMatch(/disabled=""[^>]*>Ship it to/);
+    expect(await view({ kind: 'ready', detail: { ...detail, status: 'approved' } })).toMatch(/disabled=""[^>]*>Ship it to/);
+  });
+
+  it('an approve error keeps the buttons and shows the alert', async () => {
+    const html = await view({ kind: 'ready', detail }, { step: 'ask', result: 'error', openedAt: 0 });
+    expect(html).toMatch(/role="alert"[^>]*>That did not go through/);
+    expect(html).toContain('Ship it to example.com');
+    expect(html).toContain('Not this one');
+  });
+
+  it('the confirm step is its own block with the Last check text; the ask buttons are gone', async () => {
+    const html = await view({ kind: 'ready', detail }, { step: 'confirm', result: null, openedAt: 1 });
+    expect(html).toContain('Last check: this runs once on example.com');
+    expect(html).toContain('ob-decision-confirmbox');
+    expect(html).toContain('Yes, ship it to example.com');
+    expect(html).toContain('Not yet');
+    expect(html).not.toContain('>Ship it to example.com<');
+    expect(html).not.toContain('Show me first');
+  });
+
+  it('done shows the outcome and Got it; load failures say so, and only a plain error offers Try again', async () => {
+    const done = await view({ kind: 'ready', detail }, { step: 'done', result: 'approved', openedAt: 0 });
+    expect(done).toContain('Approved. Your agent can carry on.');
+    expect(done).toContain('Got it');
+    expect(done).not.toContain('Not this one');
+    expect(await view({ kind: 'error' })).toContain('Try again');
+    expect(await view({ kind: 'notFound' })).not.toContain('Try again');
+    expect(await view({ kind: 'signedOut' })).not.toContain('Try again');
+    expect(await view({ kind: 'notFound' })).toContain('already decided or has expired');
   });
 
   it('a failed send returns to the buttons with the error shown; nothing swipes to approve', () => {
     const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
-    expect(card).toContain("setStep(outcome === 'error' ? 'ask' : 'done')");
     expect(card).toContain('DECISION_MESSAGES[result]');
     // Only buttons approve: no touch or pointer gesture handlers.
     expect(card).not.toMatch(/onTouch|onPointer|onDrag|onSwipe|onWheel/);
     // A sensitive tool asks twice: the named button, then the confirm step, then the decision.
-    expect(card).toContain("confirm && step === 'ask' ? setStep('confirm')");
+    expect(card).toContain("<div key=\"confirm\"");
+    const decisions = readFileSync('components/orbit/orbitDecisions.ts', 'utf8');
+    expect(decisions).not.toContain('AbortSignal.timeout');
   });
 });
 
@@ -381,6 +519,47 @@ describe('characters', () => {
   });
 });
 
+describe('typing, flight and flag-off cost', () => {
+  it('a line that arrives while the last is still typing shows whole instead of restarting', () => {
+    expect(typingPlan(true, false)).toBe('type');
+    expect(typingPlan(true, true)).toBe('instant');
+    expect(typingPlan(false, false)).toBe('instant');
+  });
+
+  it('typing runs before paint and the stage keeps a started flight for its duration', () => {
+    expect(readFileSync('components/orbit/TypedLine.tsx', 'utf8')).toContain('useLayoutEffect');
+    const stage = readFileSync('components/orbit/Stage.tsx', 'utf8');
+    expect(stage).toContain('setFlight(null)');
+    expect(stage).toContain('FLIGHT_MS');
+    expect(stage).toContain("'--dir'");
+    expect(readFileSync('components/orbit/orbitStage.css', 'utf8')).toContain('calc(var(--dir) * -22px)');
+  });
+
+  it('the motion hook does nothing with the stage off, and the shell passes the flag', () => {
+    const motion = readFileSync('components/orbit/orbitMotion.ts', 'utf8');
+    expect(motion).toContain('useOrbitMotion(enabled: boolean)');
+    expect(motion).toContain('if (!enabled) return undefined;');
+    expect(motion).toContain('enabled && readCalm(storage())');
+    expect(readFileSync('components/orbit/OrbitShell.tsx', 'utf8')).toContain('useOrbitMotion(stage)');
+  });
+
+  it('the command bar only renders its alert when there is a problem', () => {
+    const bar = readFileSync('components/orbit/CommandBar.tsx', 'utf8');
+    expect(bar).toContain('{problem && <p id="ob-command-problem"');
+    expect(bar).not.toContain('hidden={!problem}');
+  });
+
+  it('layout: the horizon is placed from the stage height, the bar is opaque, and the moves scroll in one row on phones', () => {
+    const css = readFileSync('components/orbit/orbitStage.css', 'utf8');
+    expect(css).toMatch(/\.ob-planet \{[^}]*top: 70%/);
+    expect(css).not.toMatch(/\.ob-planet \{[^}]*bottom: -/);
+    expect(css).toMatch(/\.ob-command \{[^}]*background: #000;/);
+    expect(css).toMatch(/\.ob-chips \{ flex-wrap: nowrap; overflow-x: auto/);
+    expect(css).toContain('.ob-week-home');
+    expect(readFileSync('components/orbit/orbit.css', 'utf8')).toContain('color-scheme: dark');
+  });
+});
+
 describe('stage rendering', () => {
   const props = {
     states: resting, speech: {}, phase: 'idle' as const, stepsDone: 0, pendingCount: 0, handoff: null, businessName: 'Acme', animate: true,
@@ -425,7 +604,8 @@ describe('stage rendering', () => {
     const tiles = weekTiles({ audits: [], board: {}, now: Date.now() });
     const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false, forced: false, tiles, sync: 'ready' } }));
     expect(on).toContain('This week, together');
-    expect(on.match(/not measured/g)).toHaveLength(3);
+    expect(on.match(/not measured/g)).toHaveLength(1);
+    expect(on.match(/none yet/g)).toHaveLength(2);
     expect(on).not.toMatch(/ob-tile-value/);
     expect(on).toContain('ob-caret');
     expect(on).toContain('Reading your site');

@@ -75,7 +75,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ busyHost, onAudit, onFix
         />
         <button type="submit" className="ob-btn ob-btn--gold ob-send">Send</button>
       </div>
-      <p id="ob-command-problem" className="ob-warn ob-command-problem" role="alert" hidden={!problem}>{problem}</p>
+      {problem && <p id="ob-command-problem" className="ob-warn ob-command-problem" role="alert">{problem}</p>}
     </form>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { AUDIT_ACTIVITY_EVENT } from '../../services/audit/auditActivity';
 import { listAudits, syncAuditHistoryFromServer } from '../../services/audit/auditHistoryService';
 import { FINDINGS_BOARD_KEY } from '../../services/audit/findingBoardService';
@@ -40,20 +40,34 @@ export function useWeekTiles(enabled: boolean) {
   return { tiles, sync };
 }
 
-/** "This week, together": a tile with no stored row behind it says "not measured", never 0. */
-export const WeekTiles: React.FC<{ tiles: readonly WeekTile[]; sync: WeekSync }> = ({ tiles, sync }) => (
-  <section className="ob-week" aria-labelledby="ob-week-title">
-    <h3 id="ob-week-title" className="ob-eyebrow">This week, together</h3>
-    <ul className="ob-tiles">
-      {tiles.map((t) => (
-        <li key={t.id} className="ob-tile">
-          {t.value === null
-            ? <span className="ob-tile-none">not measured</span>
-            : <span className="ob-serif ob-tile-value">{t.value}</span>}
-          <span className="ob-tile-label">{t.label}</span>
-        </li>
-      ))}
-    </ul>
-    {sync === 'failed' && <p className="ob-muted ob-week-note" role="status">Your account history did not load, so this shows only what this browser has.</p>}
-  </section>
-);
+/**
+ * What a tile with no count says. With the account history synced and no audit in the week, audits
+ * and the answers they check are known to be none yet; anything else without a row is not measured
+ * (no data source, or the sync failed).
+ */
+export function emptyTileWords(tile: WeekTile, tiles: readonly WeekTile[], sync: WeekSync): string {
+  const noAudits = sync === 'ready' && tiles.find((t) => t.id === 'audits')?.value === null;
+  return noAudits && (tile.id === 'audits' || tile.id === 'answers') ? 'none yet' : 'not measured';
+}
+
+/** "This week, together": a tile with no stored row behind it never shows 0. */
+export const WeekTiles: React.FC<{ tiles: readonly WeekTile[]; sync: WeekSync }> = ({ tiles, sync }) => {
+  const titleId = useId();
+  return (
+    <section className="ob-week" aria-labelledby={titleId}>
+      <h3 id={titleId} className="ob-eyebrow">This week, together</h3>
+      <ul className="ob-tiles">
+        {tiles.map((t) => (
+          <li key={t.id} className="ob-tile">
+            {t.value === null
+              ? <span className="ob-tile-none">{emptyTileWords(t, tiles, sync)}</span>
+              : <span className="ob-serif ob-tile-value">{t.value}</span>}
+            <span className="ob-tile-label">{t.label}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="ob-muted ob-week-note">Fixes marked done counts what you ticked in this browser only.</p>
+      {sync === 'failed' && <p className="ob-muted ob-week-note" role="status">Your account history did not load, so the rest shows only what this browser has.</p>}
+    </section>
+  );
+};

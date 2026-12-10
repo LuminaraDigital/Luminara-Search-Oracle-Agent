@@ -1,16 +1,40 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CrewMark } from './Crew';
 import { CREW_STATE_WORDS, STEP_LABELS, TEAMMATES, type AuditPhase, type CrewState, type TeammateId } from './orbitActivity';
 import { STAGE_X, stageLiveLine, type Handoff } from './orbitStage';
 
+const FLIGHT_MS = 1500;
+
+/**
+ * The hand-off to draw now. A flight that has started stays for its whole duration even when the
+ * next event arrives, then goes; with no hand-off there is none.
+ */
+export function useFlight(handoff: Handoff | null): Handoff | null {
+  const [flight, setFlight] = useState<Handoff | null>(handoff);
+  useEffect(() => {
+    if (handoff && handoff.id !== flight?.id) setFlight(handoff);
+  }, [handoff, flight]);
+  useEffect(() => {
+    if (!flight) return undefined;
+    const timer = window.setTimeout(() => setFlight(null), FLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [flight]);
+  return flight;
+}
+
 /**
  * A gold comet between two teammates. It exists only for a real hand-off (the audit's event
  * stream moving from one teammate to the next); with no hand-off, or in Calm mode, it renders
- * nothing. The caller keys it by the hand-off id so each one plays once.
+ * nothing. The caller keys it by the hand-off id so each one plays once. Its tail points back
+ * the way it came.
  */
 export const Comet: React.FC<{ handoff: Handoff | null; animate: boolean }> = ({ handoff, animate }) => {
   if (!handoff || !animate) return null;
-  const style = { '--x0': STAGE_X[handoff.from], '--x1': STAGE_X[handoff.to] } as React.CSSProperties;
+  const style = {
+    '--x0': STAGE_X[handoff.from],
+    '--x1': STAGE_X[handoff.to],
+    '--dir': STAGE_X[handoff.to] >= STAGE_X[handoff.from] ? 1 : -1,
+  } as React.CSSProperties;
   return <span className="ob-comet" style={style} aria-hidden="true" />;
 };
 
@@ -29,6 +53,7 @@ export const Stage: React.FC<{
   businessName: string;
   animate: boolean;
 }> = ({ states, speech, phase, stepsDone, pendingCount, handoff, businessName, animate }) => {
+  const flight = useFlight(handoff);
   const names = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;
   return (
     <section className="ob-stage" aria-label="Mission control">
@@ -37,7 +62,7 @@ export const Stage: React.FC<{
         <ellipse cx="300" cy="330" rx="210" ry="170" />
       </svg>
       <div className="ob-planet" aria-hidden="true" />
-      <Comet key={handoff?.id ?? 'none'} handoff={handoff} animate={animate} />
+      <Comet key={flight?.id ?? 'none'} handoff={flight} animate={animate} />
       <ul className="ob-stage-crew" aria-label="Your crew">
         {TEAMMATES.map((t) => (
           <li key={t.id} className={`ob-stage-cell ob-stage-cell--${t.id}`}>
@@ -57,7 +82,7 @@ export const Stage: React.FC<{
           </p>
         )}
       </div>
-      <p className="ob-sr" role="status" aria-live="polite">{stageLiveLine(names, CREW_STATE_WORDS, states, speech)}</p>
+      <p className="ob-sr" role="status" aria-live="polite">{stageLiveLine(names, CREW_STATE_WORDS, states, { pendingCount, handoff, phase })}</p>
     </section>
   );
 };

@@ -1,18 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const STEP_MS = 22;
 
-/** The characters of `text` shown so far. With `animate` off the whole line is there at once. */
+// A layout effect puts the new line in place before paint; on a server it is a plain effect.
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * How a new line arrives: typed out, or at once. A line that arrives while the last one is still
+ * being typed shows whole, so a burst of events never restarts the typing again and again.
+ */
+export function typingPlan(animate: boolean, previousStillTyping: boolean): 'type' | 'instant' {
+  return animate && !previousStillTyping ? 'type' : 'instant';
+}
+
+/** The characters of `text` shown so far. */
 export function useTypedText(text: string, animate: boolean): string {
   const [count, setCount] = useState(animate ? 0 : text.length);
-  useEffect(() => {
-    if (!animate) { setCount(text.length); return undefined; }
+  const typing = useRef(false);
+  useBeforePaint(() => {
+    if (typingPlan(animate, typing.current) === 'instant') {
+      typing.current = false;
+      setCount(text.length);
+      return undefined;
+    }
+    typing.current = true;
     setCount(0);
     let n = 0;
     const timer = window.setInterval(() => {
       n += 1;
       setCount(n);
-      if (n >= text.length) window.clearInterval(timer);
+      if (n >= text.length) { typing.current = false; window.clearInterval(timer); }
     }, STEP_MS);
     return () => window.clearInterval(timer);
   }, [text, animate]);

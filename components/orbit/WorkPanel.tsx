@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import { CrewMark } from './Crew';
 import { STEP_LABELS, TEAMMATES, hostOf, stepReached, workLines, type AuditPhase } from './orbitActivity';
@@ -23,8 +23,8 @@ export interface WorkStage {
 export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase: AuditPhase; url: string | null; stage?: WorkStage }> = ({
   events, phase, url, stage,
 }) => {
-  const lines = workLines(events);
-  const step = stepReached(events);
+  const lines = useMemo(() => workLines(events), [events]);
+  const step = useMemo(() => stepReached(events), [events]);
   const names = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name]));
   // A finished report covers every step; otherwise the count is the step the events reached.
   const stepsDone = countStepsDone(events, phase);
