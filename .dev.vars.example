@@ -48,6 +48,8 @@ COMMUNITY_FEED_ENABLED=false
 MK_COMPETITOR_GAPS_ENABLED=false
 # "true" switches points on (daily check-in, points in the referral summary). Off by default.
 LUMENS_ENABLED=false
+# "true" lets hosted chat use the Luminara Social prompt. Off: chat stays the Oracle.
+CREW_SOCIAL_ENABLED=false
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet

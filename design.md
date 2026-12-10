@@ -14,6 +14,7 @@ Atmospheric dark visibility tool (Night Foundry register).
   - Pricing: Catalogue-within-Workbench
   - Why / How / AI: Narrative Workflow or Split Studio variants
 - App pages: util Workbench (tool chrome; atmosphere subtle only)
+  - Orbit app shell (Track TM1, behind `ORBIT_SHELL`): see "Orbit" below. Where it and this file disagree, Orbit wins inside the app only.
 - Content pages (Privacy/Terms): Long Document (no blooms)
 
 ## Theme (custom, brand-mapped)
@@ -62,3 +63,15 @@ Ban on marketing: gradient wordmarks (`.gold-text`); glassmorphism panels; fake 
 - Labs and simulated metrics are labeled in UI
 - Prefer edit over inventing new visual systems
 - Ban on marketing: gradient wordmarks; glassmorphism; fake browser chrome; Blender glow underlays behind the Probe; third-party video hotlinks without owned assets
+
+## Orbit (the app, Track TM1)
+
+The plan is `docs/plans/teammate-redesign.md` section 5; code in `components/orbit/`.
+
+- Places, not tools: Home, Teammates and Inbox, with the Work panel beside them. These names replace Ask and Dashboard inside Orbit.
+- Same palette and type. Serif (roman, never italic) for questions and numerals; Outfit for everything else. Radii 16 to 24px; pills for buttons and fields.
+- Gold stays for live things and the one action. The gold gradient border marks only the card that needs the owner. Still no gradient text and no glass panels.
+- The crew (Auditor lens, Fixer diamond, Coach four-point star) are gold shapes with bar eyes, never human faces or round dot eyes. TM1 draws them static; each state (resting, working, needs you, done) is a ring style and always words too.
+- Every crew state, step and Work panel line comes from a real audit event. A count with no measurement is hidden, never shown as 0.
+- No looping motion in TM1; `prefers-reduced-motion` turns transitions off.
+- The marketing bans in this file (card grids in heroes, glass, gradient wordmarks) stay for marketing pages; Orbit's cards inside the app are allowed.

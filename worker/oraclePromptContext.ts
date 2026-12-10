@@ -8,6 +8,7 @@
 import type { Env } from './env';
 import { loadAgentSkill } from './agentSkills';
 import { buildOracleSystemPrompt, oracleSurfaceFrom } from './oracleInteractionGuard';
+import { flagEnabled } from './preprodFlags';
 import { isLuminaraOnly, PLAYBOOK_MAX_CORRECTIONS, type AccountCorrection } from '../services/prompts/crew';
 
 export const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
@@ -77,6 +78,7 @@ export async function resolveOraclePromptContext(
       message: input.message,
       surface: oracleSurfaceFrom(input.surface),
       roleOverride: role.role,
+      socialEnabled: flagEnabled(env.CREW_SOCIAL_ENABLED),
       corrections,
       extraBlocks: [memory.block, rules],
     }),
