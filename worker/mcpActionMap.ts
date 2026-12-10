@@ -120,6 +120,27 @@ export function actionTypeForCall(
 }
 
 /**
+ * The action type of a stored approval request, for the label a client shows. Uses the stored
+ * arguments when they parse. When they do not, a tool whose type depends on its arguments gets
+ * the strictest type it can have. A name with no map entry is publish. It changes no decision.
+ */
+export function actionTypeForRequest(
+  toolName: string,
+  argsJson: string,
+  declaredKeys: readonly string[] | null = null,
+): ActionType {
+  let args: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = JSON.parse(argsJson);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+  } catch {
+    args = null;
+  }
+  if (args) return actionTypeForCall(toolName, args, declaredKeys) ?? 'publish';
+  return toolName === 'browser_extract_recipe' ? 'publish' : (actionTypeFor(toolName) ?? 'publish');
+}
+
+/**
  * Tools whose action already waits at an outside approval gate of its own. A rule can Block them
  * but never adds a second Ask, so one action is not approved twice (the double-approval deadlock
  * CRM_BRIDGE_TOOL_GOVERNANCE warns about). Add a tool here only when that gate is enforced

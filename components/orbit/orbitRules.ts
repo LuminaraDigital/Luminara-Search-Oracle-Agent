@@ -1,13 +1,12 @@
 import {
   ACTION_TYPES,
   ACTION_TYPE_LABELS,
-  DEFAULT_RULE_MODES,
   modeLabel,
   allowedModes,
-  effectiveMode,
-  isActionType,
   modeIsAllowed,
+  modesFromEntries,
   type ActionType,
+  type RuleMap,
   type RuleMode,
 } from '../../services/orbit/actionRules';
 
@@ -17,14 +16,12 @@ import {
  * offers Allow for publish, spend, send or delete.
  */
 
-export type RulesMap = Record<ActionType, RuleMode>;
-
-export interface RuleOption {
+interface RuleOption {
   mode: RuleMode;
   label: string;
 }
 
-export interface RuleRow {
+interface RuleRow {
   type: ActionType;
   label: string;
   help: string;
@@ -32,23 +29,15 @@ export interface RuleRow {
   options: RuleOption[];
 }
 
-export function defaultRulesMap(): RulesMap {
-  return { ...DEFAULT_RULE_MODES };
-}
-
 /** What the server sent, made safe: unknown types are dropped and a forbidden Allow reads as Ask. */
-export function parseRules(body: unknown): RulesMap | null {
+export function parseRules(body: unknown): RuleMap | null {
   if (!body || typeof body !== 'object') return null;
   const raw = (body as { rules?: unknown }).rules;
   if (!raw || typeof raw !== 'object') return null;
-  const out = defaultRulesMap();
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (isActionType(key)) out[key] = effectiveMode(key, value);
-  }
-  return out;
+  return modesFromEntries(Object.entries(raw as Record<string, unknown>));
 }
 
-export function ruleRows(rules: RulesMap): RuleRow[] {
+export function ruleRows(rules: RuleMap): RuleRow[] {
   return ACTION_TYPES.map((type) => ({
     type,
     label: ACTION_TYPE_LABELS[type].label,
@@ -58,19 +47,19 @@ export function ruleRows(rules: RulesMap): RuleRow[] {
   }));
 }
 
-export type RuleChange =
-  | { ok: true; next: RulesMap; previous: RuleMode }
+type RuleChange =
+  | { ok: true; next: RuleMap; previous: RuleMode }
   | { ok: false; reason: 'not_offered' | 'unchanged' };
 
 /** The optimistic step: the new map and the mode to go back to. A mode the server forbids is refused here too. */
-export function beginChange(rules: RulesMap, type: ActionType, mode: RuleMode): RuleChange {
+export function beginChange(rules: RuleMap, type: ActionType, mode: RuleMode): RuleChange {
   if (!modeIsAllowed(type, mode)) return { ok: false, reason: 'not_offered' };
   if (rules[type] === mode) return { ok: false, reason: 'unchanged' };
   return { ok: true, next: { ...rules, [type]: mode }, previous: rules[type] };
 }
 
 /** A failed save puts the control back to what it was, whatever happened in between to other rows. */
-export function revertChange(rules: RulesMap, type: ActionType, previous: RuleMode): RulesMap {
+export function revertChange(rules: RuleMap, type: ActionType, previous: RuleMode): RuleMap {
   return { ...rules, [type]: previous };
 }
 
@@ -79,6 +68,6 @@ export function failureMessage(type: ActionType, previous: RuleMode): string {
 }
 
 /** A saved answer applies to the row that was saved only; it may be older than a change made to another row since. */
-export function applySavedRow(current: RulesMap, type: ActionType, fromServer: RulesMap): RulesMap {
+export function applySavedRow(current: RuleMap, type: ActionType, fromServer: RuleMap): RuleMap {
   return { ...current, [type]: fromServer[type] };
 }

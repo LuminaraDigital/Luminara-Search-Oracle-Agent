@@ -21,7 +21,6 @@ import { mintHabitatToken } from '../worker/selfDrivingHabitat';
 import { auditOrgIdFor } from '../worker/auditLog';
 import {
   readProjectRules,
-  rulesFromRows,
   ruleModeForCall,
   writeProjectRule,
 } from '../worker/projectActionRules';
@@ -37,6 +36,7 @@ import {
   RULE_MODES,
   allowedModes,
   effectiveMode,
+  modesFromEntries,
   modeIsAllowed,
   stricterMode,
   type ActionType,
@@ -251,9 +251,7 @@ describe('decideToolCall with a rule: the stricter of today and the rule', () =>
 describe('project rules store', () => {
   it('returns the defaults for a project with no rows', async () => {
     const env = makeEnv();
-    const { rules, readFailed } = await readProjectRules(env, 'p_none');
-    expect(readFailed).toBe(false);
-    expect(rules).toEqual(DEFAULT_RULE_MODES);
+    expect(await readProjectRules(env, 'p_none')).toEqual(DEFAULT_RULE_MODES);
   });
 
   it('refuses to write Allow for publish, spend, send and delete, and stores nothing', async () => {
@@ -300,30 +298,26 @@ describe('project rules store', () => {
       await env.DB!.prepare('INSERT INTO project_action_rules (project_id, action_type, mode, updated_at, updated_by) VALUES (?, ?, ?, 1, ?)')
         .bind('p_bad', type, 'allow', 'u').run();
     }
-    const { rules } = await readProjectRules(env, 'p_bad');
-    for (const type of NEVER_ALLOW) expect(rules[type]).toBe('ask');
-    expect(await ruleModeForCall(env, 'p_bad', 'publish')).toBe('ask');
-    expect(rulesFromRows([{ action_type: 'delete', mode: 'allow' }, { action_type: 'bogus', mode: 'allow' }]).delete).toBe('ask');
+    const rules = await readProjectRules(env, 'p_bad');
+    for (const type of NEVER_ALLOW) expect(rules?.[type]).toBe('ask');
+    expect(await ruleModeForCall(env, 'p_bad', 'publish', 'acct_x')).toBe('ask');
+    expect(modesFromEntries([['delete', 'allow'], ['bogus', 'allow']]).delete).toBe('ask');
   });
 
   it('fails closed when the table is missing or the database is absent', async () => {
     const env = makeEnv();
     await env.DB!.prepare('DROP TABLE project_action_rules').run();
-    const read = await readProjectRules(env, 'p1');
-    expect(read.readFailed).toBe(true);
-    for (const type of NEVER_ALLOW) expect(read.rules[type]).toBe('ask');
+    expect(await readProjectRules(env, 'p1')).toBeNull();
     // A caller that cannot read the rules refuses the call; there is no default to fall back to.
-    expect(await ruleModeForCall(env, 'p1', 'spend')).toBeNull();
+    expect(await ruleModeForCall(env, 'p1', 'spend', 'acct_x')).toBeNull();
     expect(await writeProjectRule(env, { projectId: 'p1', type: 'publish', mode: 'block', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, status: 503 });
 
-    const noDb = await readProjectRules({ DB: undefined }, 'p1');
-    expect(noDb.readFailed).toBe(true);
-    for (const type of NEVER_ALLOW) expect(noDb.rules[type]).toBe('ask');
+    expect(await readProjectRules({ DB: undefined }, 'p1')).toBeNull();
   });
 
-  it('with no project, the defaults apply', async () => {
+  it('with no project and no stored rules, the defaults apply', async () => {
     const env = makeEnv();
-    for (const type of ACTION_TYPES) expect(await ruleModeForCall(env, null, type)).toBe(DEFAULT_RULE_MODES[type]);
+    for (const type of ACTION_TYPES) expect(await ruleModeForCall(env, null, type, 'acct_x')).toBe(DEFAULT_RULE_MODES[type]);
   });
 });
 
@@ -543,6 +537,23 @@ describe('MCP tool calls with rules on', () => {
   const setRule = (env: Env, projectId: string, type: ActionType, mode: RuleMode) =>
     env.DB!.prepare('INSERT OR REPLACE INTO project_action_rules (project_id, action_type, mode, updated_at, updated_by) VALUES (?, ?, ?, 1, ?)')
       .bind(projectId, type, mode, 'owner').run();
+
+  it('flag off: a padded project id reaches the same project as a clean one', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, 'acct_gov', 'acme.io');
+    const padded = await call(env, 'set_project_monitor', monitorArgs(` \t${p.id}\n`));
+    expect(padded.isError).toBe(false);
+    const row = await env.DB!.prepare('SELECT project_id FROM project_monitors').first<{ project_id: string }>();
+    expect(row?.project_id).toBe(p.id);
+    const clean = await call(env, 'set_project_monitor', monitorArgs(p.id));
+    expect(clean.isError).toBe(false);
+    expect((await env.DB!.prepare('SELECT COUNT(*) AS n FROM project_monitors').first<{ n: number }>())?.n).toBe(1);
+    // A request stored for a padded id names the clean id, so approving it later matches the clean call.
+    const asked = await call(env, 'browse_close', { sessionId: 's1', projectId: `  ${p.id}\n` });
+    expect(asked.data.requiresApproval).toBe(true);
+    const stored = await env.DB!.prepare('SELECT project_id FROM mcp_action_requests').first<{ project_id: string }>();
+    expect(stored?.project_id).toBe(p.id);
+  });
 
   it('flag off: a send tool runs as before and asks for nothing', async () => {
     const env = makeEnv();

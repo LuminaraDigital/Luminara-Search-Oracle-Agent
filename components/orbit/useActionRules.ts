@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiBase, loadServerHealth, getServerHealthSync, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { listSeoProjects } from '../../services/projects/projectClient';
-import type { ActionType, RuleMode } from '../../services/orbit/actionRules';
-import { applySavedRow, beginChange, defaultRulesMap, failureMessage, parseRules, revertChange, type RulesMap } from './orbitRules';
+import { defaultRuleMap, type ActionType, type RuleMap, type RuleMode } from '../../services/orbit/actionRules';
+import { applySavedRow, beginChange, failureMessage, parseRules, revertChange } from './orbitRules';
 
 /**
  * The project rules for the Inbox Rules panel (Track TM3). Hidden entirely (`state: 'off'`) unless
  * /api/health says rules are on. Saving is optimistic; a failed save reverts the control.
  */
 
-export interface RulesProject {
+interface RulesProject {
   id: string;
   domain: string;
 }
 
-export type RulesState = 'off' | 'loading' | 'empty' | 'ready' | 'error';
+type RulesState = 'off' | 'loading' | 'empty' | 'ready' | 'error';
 
 function rulesUrl(projectId: string): string {
   return `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/action-rules`;
@@ -25,11 +25,11 @@ export function useActionRules(signedIn: boolean) {
   const [state, setState] = useState<RulesState>(on ? 'loading' : 'off');
   const [projects, setProjects] = useState<RulesProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [rules, setRules] = useState<RulesMap>(defaultRulesMap);
+  const [rules, setRules] = useState<RuleMap>(defaultRuleMap);
   const [saving, setSaving] = useState<ActionType | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // What a save started from, so a late answer for another project cannot overwrite this one.
-  const current = useRef<{ projectId: string | null; rules: RulesMap }>({ projectId: null, rules: defaultRulesMap() });
+  const current = useRef<{ projectId: string | null; rules: RuleMap }>({ projectId: null, rules: defaultRuleMap() });
   current.current = { projectId, rules };
 
   useEffect(() => {

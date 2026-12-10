@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
 import { handleMcpRequest } from '../worker/mcpServer';
-import { approvalConsequence } from '../worker/mcpGovernance';
+import { approvalConsequence, createActionRequest } from '../worker/mcpGovernance';
 import { createProject, deleteProject } from '../worker/projectService';
 import { createApiKey } from '../worker/apiKeyService';
 import { mintHabitatToken } from '../worker/selfDrivingHabitat';
@@ -15,10 +15,11 @@ import { auditOrgIdFor } from '../worker/auditLog';
 import { eraseAccountRows } from '../worker/privacyService';
 import { strictestAccountMode, writeProjectRule } from '../worker/projectActionRules';
 import { listMcpToolCatalogue } from '../worker/mcpServer';
-import { recordAuditLogBestEffort } from '../worker/auditLog';
+import { recordAuditLog, recordAuditLogBestEffort } from '../worker/auditLog';
+import { actionTypeForRequest } from '../worker/mcpActionMap';
 import { TOOL_ACTION_TYPES, actionTypeForCall, enforcedMode, OWN_APPROVAL_GATE } from '../worker/mcpActionMap';
-import { ACTION_TYPES, modeLabel, NEVER_ALLOW, allowedModes, type ActionType, type RuleMode } from '../services/orbit/actionRules';
-import { applySavedRow, defaultRulesMap, ruleRows } from '../components/orbit/orbitRules';
+import { ACTION_TYPES, defaultRuleMap, modeLabel, NEVER_ALLOW, allowedModes, type ActionType, type RuleMode } from '../services/orbit/actionRules';
+import { applySavedRow, ruleRows } from '../components/orbit/orbitRules';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import type { HostedIdentity } from '../worker/userTypes';
 
@@ -296,7 +297,7 @@ describe('5. spend asks at the budget ceiling, not on every call', () => {
   });
 
   it('the panel offers Ask when your budget is reached and Block for spend, nothing else', () => {
-    const spend = ruleRows(defaultRulesMap()).find((r) => r.type === 'spend')!;
+    const spend = ruleRows(defaultRuleMap()).find((r) => r.type === 'spend')!;
     expect(spend.options).toEqual([
       { mode: 'ask', label: 'Ask when your budget is reached' },
       { mode: 'block', label: 'Block' },
@@ -433,8 +434,8 @@ describe('8. audit', () => {
 // ---------------------------------------------------------------------------------------------
 describe('11 and 12. the panel and the wording', () => {
   it('applies only the saved row of a server answer', () => {
-    const now = { ...defaultRulesMap(), read: 'ask' as RuleMode };
-    const fromServer = { ...defaultRulesMap(), send: 'block' as RuleMode };
+    const now = { ...defaultRuleMap(), read: 'ask' as RuleMode };
+    const fromServer = { ...defaultRuleMap(), send: 'block' as RuleMode };
     expect(applySavedRow(now, 'send', fromServer)).toEqual({ ...now, send: 'block' });
   });
 
@@ -475,7 +476,7 @@ describe('round 3', () => {
   });
 
   it('10. the spend help says free and own-key calls never ask', () => {
-    expect(ruleRows(defaultRulesMap()).find((row) => row.type === 'spend')!.help).toContain('Free and own-key calls never ask');
+    expect(ruleRows(defaultRuleMap()).find((row) => row.type === 'spend')!.help).toContain('Free and own-key calls never ask');
   });
 
   it('3. deleting a project works with no rules table, and removes the rows when there is one', async () => {
@@ -534,5 +535,64 @@ describe('round 3', () => {
     env.DB = real;
     const row = await env.DB!.prepare(`SELECT details FROM org_audit_logs WHERE action = 'project_action_rule_change'`).first<{ details: string }>();
     expect(JSON.parse(row!.details)).toEqual({ actionType: 'read', from: 'ask', to: 'block' });
+  });
+});
+
+describe('final review', () => {
+  it('3. a failed project lookup is refused like a failed rules read, not treated as account-wide', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, 'acct_gov', 'acme.io');
+    await setRule(env, p.id, 'read', 'block');
+    const real = env.DB!;
+    env.DB = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            if (sql.includes('FROM projects WHERE id = ? AND account_id = ?')) throw new Error('D1 unavailable');
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const out = await call(env, 'list_reports', { projectId: p.id });
+    expect(out.isError).toBe(true);
+    expect(out.data).toMatchObject({ code: 'rules_unavailable' });
+    env.DB = real;
+    expect(await requests(env)).toBe(0);
+  });
+
+  it.each([['true'], ['false']])('6. the approval request detail carries its action type (ORBIT_RULES %s)', async (flag) => {
+    const env = makeEnv({ ORBIT_RULES: flag });
+    const kinds: Array<[string, Record<string, unknown>, string]> = [
+      ['browse_close', { sessionId: 's1' }, 'delete'],
+      ['browser_extract_recipe', { target_id: 't1' }, 'draft'],
+      ['browser_extract_recipe', { target_id: 't1', save_recipe: true }, 'publish'],
+      ['browser_extract_recipe', { target_id: 't1', mystery: 1 }, 'publish'],
+      ['not_a_real_tool', { a: 1 }, 'publish'],
+    ];
+    for (const [toolName, args, expected] of kinds) {
+      const made = await createActionRequest(env, { userId: '88001', toolName, args });
+      const res = await worker.fetch(api(`/api/mcp-action-requests/${made.id}`, { headers: as(88001) }), env, ctx);
+      const body = (await res.json()) as { request: { actionType: string } };
+      expect(body.request.actionType, `${toolName} ${JSON.stringify(args)}`).toBe(expected);
+    }
+  });
+
+  it('6. a request whose details do not parse gets the strictest type its tool can have', () => {
+    expect(actionTypeForRequest('browser_extract_recipe', 'not json')).toBe('publish');
+    expect(actionTypeForRequest('browser_extract_recipe', '[1,2]')).toBe('publish');
+    expect(actionTypeForRequest('browse_close', '{broken')).toBe('delete');
+    expect(actionTypeForRequest('list_reports', '')).toBe('read');
+    expect(actionTypeForRequest('no_such_tool', '{}')).toBe('publish');
+  });
+
+  it('4. recordAuditLog and the rule write share one insert: concurrent writers still make one linear chain', async () => {
+    const env = makeEnv();
+    await Promise.all([1, 2, 3, 4, 5].map((n) => recordAuditLog(env, { org_id: 'org_chain', actor_id: 'a', action: `act_${n}` })));
+    const rows = (await env.DB!.prepare('SELECT prev_hash, hash FROM org_audit_logs WHERE org_id = ? ORDER BY created_at, rowid').bind('org_chain').all<{ prev_hash: string; hash: string }>()).results ?? [];
+    expect(rows).toHaveLength(5);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].prev_hash).toBe(rows[i - 1].hash);
   });
 });

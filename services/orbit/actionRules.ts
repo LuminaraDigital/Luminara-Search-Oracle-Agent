@@ -27,6 +27,13 @@ export const DEFAULT_RULE_MODES: Readonly<Record<ActionType, RuleMode>> = {
   delete: 'ask',
 };
 
+/** One mode per action type. */
+export type RuleMap = Record<ActionType, RuleMode>;
+
+export function defaultRuleMap(): RuleMap {
+  return { ...DEFAULT_RULE_MODES };
+}
+
 /** Types that may never be set to Allow (D4). */
 export const NEVER_ALLOW: readonly ActionType[] = ['publish', 'spend', 'send', 'delete'];
 
@@ -57,6 +64,18 @@ export function effectiveMode(type: ActionType, stored: unknown): RuleMode {
   return NEVER_ALLOW.includes(type) ? 'ask' : DEFAULT_RULE_MODES[type];
 }
 
+/**
+ * Effective modes for every type from (type, mode) pairs, as rows or a server answer carry them.
+ * An unknown type is ignored; a missing, unknown or forbidden mode reads as effectiveMode says.
+ */
+export function modesFromEntries(entries: Iterable<readonly [unknown, unknown]>): RuleMap {
+  const out = defaultRuleMap();
+  for (const [type, mode] of entries) {
+    if (isActionType(type)) out[type] = effectiveMode(type, mode);
+  }
+  return out;
+}
+
 /** The stricter of two modes. */
 export function stricterMode(a: RuleMode, b: RuleMode): RuleMode {
   return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
@@ -75,7 +94,7 @@ export const ACTION_TYPE_LABELS: Readonly<Record<ActionType, { label: string; he
   delete: { label: 'Delete anything', help: 'Remove or close something.' },
 };
 
-export const RULE_MODE_LABELS: Readonly<Record<RuleMode, string>> = {
+const RULE_MODE_LABELS: Readonly<Record<RuleMode, string>> = {
   allow: 'Allow',
   ask: 'Ask me first',
   block: 'Block',

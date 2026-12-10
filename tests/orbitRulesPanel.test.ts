@@ -7,13 +7,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
   beginChange,
-  defaultRulesMap,
   failureMessage,
   parseRules,
   revertChange,
   ruleRows,
 } from '../components/orbit/orbitRules';
-import { ACTION_TYPES, NEVER_ALLOW } from '../services/orbit/actionRules';
+import { ACTION_TYPES, NEVER_ALLOW, defaultRuleMap } from '../services/orbit/actionRules';
 
 const hookState = vi.hoisted(() => ({
   value: null as null | Record<string, unknown>,
@@ -35,7 +34,7 @@ function base(over: Record<string, unknown> = {}) {
     projects: [{ id: 'p1', domain: 'acme.io' }],
     projectId: 'p1',
     setProjectId: () => {},
-    rules: defaultRulesMap(),
+    rules: defaultRuleMap(),
     saving: null,
     message: null,
     choose: async () => {},
@@ -49,7 +48,7 @@ const render = (over: Record<string, unknown> = {}) => {
 
 describe('which options a row offers', () => {
   it('offers Allow, Ask and Block for read and draft only', () => {
-    const rows = ruleRows(defaultRulesMap());
+    const rows = ruleRows(defaultRuleMap());
     expect(rows.map((r) => r.type)).toEqual([...ACTION_TYPES]);
     for (const row of rows) {
       const modes = row.options.map((o) => o.mode);
@@ -59,7 +58,7 @@ describe('which options a row offers', () => {
   });
 
   it('labels each row in plain English', () => {
-    const labels = Object.fromEntries(ruleRows(defaultRulesMap()).map((r) => [r.type, r.label]));
+    const labels = Object.fromEntries(ruleRows(defaultRuleMap()).map((r) => [r.type, r.label]));
     expect(labels.publish).toBe('Publish to your website');
     expect(labels.spend).toBe('Spend paid credits or ad money');
     expect(labels.send).toBe('Send email or messages');
@@ -67,7 +66,7 @@ describe('which options a row offers', () => {
   });
 
   it('starts at the defaults: read and draft allow, the rest ask', () => {
-    const modes = Object.fromEntries(ruleRows(defaultRulesMap()).map((r) => [r.type, r.mode]));
+    const modes = Object.fromEntries(ruleRows(defaultRuleMap()).map((r) => [r.type, r.mode]));
     expect(modes).toEqual({ read: 'allow', draft: 'allow', publish: 'ask', spend: 'ask', send: 'ask', delete: 'ask' });
   });
 });
@@ -85,7 +84,7 @@ describe('a server answer is made safe before it is shown', () => {
 
 describe('changing and reverting', () => {
   it('moves one rule and remembers where it came from', () => {
-    const start = defaultRulesMap();
+    const start = defaultRuleMap();
     const change = beginChange(start, 'publish', 'block');
     expect(change).toMatchObject({ ok: true, previous: 'ask' });
     if (change.ok) expect(change.next).toEqual({ ...start, publish: 'block' });
@@ -93,14 +92,14 @@ describe('changing and reverting', () => {
 
   it('refuses Allow for publish, spend, send and delete, and a no-op', () => {
     for (const type of NEVER_ALLOW) {
-      expect(beginChange(defaultRulesMap(), type, 'allow')).toEqual({ ok: false, reason: 'not_offered' });
+      expect(beginChange(defaultRuleMap(), type, 'allow')).toEqual({ ok: false, reason: 'not_offered' });
     }
-    expect(beginChange(defaultRulesMap(), 'read', 'allow')).toEqual({ ok: false, reason: 'unchanged' });
-    expect(beginChange(defaultRulesMap(), 'read', 'block')).toMatchObject({ ok: true });
+    expect(beginChange(defaultRuleMap(), 'read', 'allow')).toEqual({ ok: false, reason: 'unchanged' });
+    expect(beginChange(defaultRuleMap(), 'read', 'block')).toMatchObject({ ok: true });
   });
 
   it('a failed save puts the control back and says so in words', () => {
-    const start = defaultRulesMap();
+    const start = defaultRuleMap();
     const change = beginChange(start, 'send', 'block');
     if (!change.ok) throw new Error('setup');
     const reverted = revertChange({ ...change.next, read: 'ask' }, 'send', change.previous);
@@ -135,7 +134,7 @@ describe('RulesPanel markup', () => {
   });
 
   it('checks the radio of the current mode', () => {
-    const html = render({ rules: { ...defaultRulesMap(), publish: 'block' } });
+    const html = render({ rules: { ...defaultRuleMap(), publish: 'block' } });
     expect(radio(html, 'publish', 'block')).toContain('checked');
     expect(radio(html, 'publish', 'ask')).not.toContain('checked');
   });

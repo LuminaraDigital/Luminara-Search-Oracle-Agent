@@ -23,13 +23,7 @@ import {
   executePaidTool,
 } from '../services/tools/registry';
 import { startRun, completeRun } from './runProvenance';
-import {
-  decideToolCall,
-  createActionRequest,
-  consumeApprovedRequest,
-  governanceFor,
-  hasApprovedRequest,
-} from './mcpGovernance';
+import { governanceFor } from './mcpGovernance';
 import { MAX_BODY_BYTES, readBody } from './security';
 import { putCounterBestEffort } from './securityHardening';
 import {
@@ -43,11 +37,7 @@ import {
 import { clipText, MCP_RESULT_TEXT_CAP, MCP_STRUCTURED_CHAR_CAP, mcpToolAnnotations } from './mcpToolMeta';
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { gateMcpTenant } from './tenantGate';
-import { actionTypeForCall, enforcedMode } from './mcpActionMap';
-import { approvalSentence, buildApprovalCard } from './mcpApprovalCard';
-import { rulesEnabled, ruleModeForCall } from './projectActionRules';
-import { findProjectByDomain, getProject } from './projectService';
-import type { ActionType, RuleMode } from '../services/orbit/actionRules';
+import { evaluateGate, mcpToolAuditDetails, normalizeCallArgs } from './mcpApprovalGate';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -83,7 +73,6 @@ import { AGENT_MCP_TOOLS, agentPromptGet, agentPromptsList } from './mcpAgents';
 import { SITE_CHECK_MCP_TOOLS } from './mcpSiteCheck';
 import { CRM_BRIDGE_MCP_TOOLS, CRM_BRIDGE_TOOL_NAMES } from './mcpCrmTools';
 import { isCrmBridgeEnabled } from './crmBridgeClient';
-import { webappOrigin } from './agentReportService';
 import {
   MCP_INSTRUCTIONS,
   MCP_PROTOCOL_VERSIONS,
@@ -570,13 +559,6 @@ function toolsListPayload(ctx: McpToolContext) {
   };
 }
 
-/** Security log rows keep the tool name and outcome. Call inputs stay out of the chain. */
-function mcpToolAuditDetails(tool: string, decision: string, reason?: string): Record<string, unknown> {
-  const details: Record<string, unknown> = { tool, decision };
-  if (reason) details.reason = reason;
-  return redactSensitive(details) as Record<string, unknown>;
-}
-
 async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: number): Promise<McpToolResult> {
   await recordAuditLogBestEffort(ctx.env, {
     org_id: auditOrgIdFor(ctx.accountId),
@@ -600,49 +582,63 @@ async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: numb
   );
 }
 
-/**
- * Trims the strings every later step reads as an id: projectId, reportId and domain. One copy is made
- * here and used for the tenant gate, the rule lookup, the approval hash, the stored request and the
- * handler, so a padded id (" id", "id\n", a tab) cannot reach a project the rule lookup did not see.
- */
-function normalizeCallArgs(args: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...args };
-  for (const key of ['projectId', 'reportId', 'domain']) {
-    const value = out[key];
-    if (typeof value === 'string') out[key] = value.trim();
-  }
-  return out;
-}
-
-/**
- * The project a rule applies to: the call's projectId when it is one of this account's projects, or
- * the project that owns the domain it names. Null when neither: the call is then account-wide and the
- * strictest rule across the account's projects applies.
- */
-async function ruleProjectId(
+/** Settles the budget reservation of a paid call and logs a soft alert when one fires. */
+async function finalizePaid(
   ctx: McpToolContext,
-  dataAccountId: string,
-  args: Record<string, unknown>,
-  projectId: string | null,
-): Promise<string | null> {
-  try {
-    if (projectId) return (await getProject(ctx.env, dataAccountId, projectId))?.id ?? null;
-    const domain = typeof args.domain === 'string' ? args.domain.trim() : '';
-    if (!domain) return null;
-    return (await findProjectByDomain(ctx.env, dataAccountId, domain))?.id ?? null;
-  } catch {
-    return null;
-  }
+  name: string,
+  reservationId: string | null,
+  result: McpToolResult,
+  cost: Parameters<typeof finalizePaidToolBudget>[1]['cost'],
+): Promise<void> {
+  const alert = await finalizePaidToolBudget(ctx.env, { reservationId, isError: Boolean(result.isError), cost });
+  if (!alert) return;
+  await recordAuditLogBestEffort(ctx.env, {
+    org_id: auditOrgIdFor(ctx.accountId),
+    actor_id: ctx.user.id,
+    action: 'budget_soft_alert',
+    target_id: name,
+    details: redactSensitive(alert) as Record<string, unknown>,
+  });
 }
 
-/** The domain shown on an approval card, or null for an account-level call. */
-async function approvalDomain(ctx: McpToolContext, dataAccountId: string, projectId: string | null): Promise<string | null> {
-  if (!projectId) return null;
-  try {
-    return (await getProject(ctx.env, dataAccountId, projectId))?.domain ?? null;
-  } catch {
-    return null;
+/**
+ * Plan, scope and paid-path gates. They run before the approval gate, so a refusal spends no
+ * approval and no daily counter. Null when the call may go on.
+ */
+function paidAccessRefusal(
+  ctx: McpToolContext,
+  name: string,
+  creditClass: McpCreditClass,
+  mcpDailyCallLimit: number,
+): McpToolResult | null {
+  // Opening a hosted browser session spends crawler time, so it stays on Growth+ (or the paid path).
+  // browse_act and browse_goal already need the paid path; browse_close only ends a session.
+  if (name === 'browse_observe' && mcpDailyCallLimit > 0 && !canUsePaid(ctx)) {
+    return textResult(
+      'Browser tools need Growth or Agency. Upgrade, or pass DataForSEO BYOK as x-provider-key.',
+      { code: 'PAID_TOOL_FORBIDDEN', requiredPlan: 'growth' },
+      true,
+    );
   }
+
+  // Scope, plan, and project gates run before approval. A refusal spends no approval and no daily counter.
+  // Scope gate: hosted paid research needs mcp:research on the credential. BYOK
+  // calls spend the caller's own DataForSEO account, so mcp:free is enough.
+  if (creditClass === 'paid' && !ctx.dataForSeoCredential && !credentialAllowsResearch(ctx.credential)) {
+    return textResult(
+      'Paid tool blocked: this connection was authorized with mcp:free only. Reconnect with scope "mcp:free mcp:research" (Agency plan) or pass DataForSEO BYOK as x-provider-key.',
+      { code: 'SCOPE_INSUFFICIENT', requiredScope: 'mcp:research', grantedScopes: ctx.credential.scopes },
+      true,
+    );
+  }
+  if (creditClass === 'paid' && !canUsePaid(ctx)) {
+    return textResult(
+      'Paid tool blocked. Upgrade to Agency or pass DataForSEO BYOK as x-provider-key (login:password).',
+      { code: 'PAID_TOOL_FORBIDDEN' },
+      true,
+    );
+  }
+  return null;
 }
 
 async function callTool(
@@ -653,8 +649,8 @@ async function callTool(
   // One clock read per call: the budget gate, cost event, and soft-alert
   // evaluation must agree on the current UTC window (spec 0014 clock rule).
   const now = Date.now();
-  // Rules on: one trimmed copy of the id arguments is used from here to the handler.
-  if (rulesEnabled(ctx.env)) args = normalizeCallArgs(args);
+  // One trimmed copy of the id arguments is used from here to the handler.
+  args = normalizeCallArgs(args);
   // Dark-launch zero-blast-radius gate: hidden CRM bridge tools must fail closed BEFORE
   // habitat checks, D1 approval-request creation, or daily MCP quota deduction.
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) {
@@ -688,33 +684,8 @@ async function callTool(
   // Free and Starter get MCP with a daily call cap; Growth+ is unmetered.
   // The key is the account id, so a new token does not reset the count.
   const mcpDailyCallLimit = entitlementsFor(ctx.planId).mcpDailyCallLimit;
-  // Opening a hosted browser session spends crawler time, so it stays on Growth+ (or the paid path).
-  // browse_act and browse_goal already need the paid path; browse_close only ends a session.
-  if (name === 'browse_observe' && mcpDailyCallLimit > 0 && !canUsePaid(ctx)) {
-    return textResult(
-      'Browser tools need Growth or Agency. Upgrade, or pass DataForSEO BYOK as x-provider-key.',
-      { code: 'PAID_TOOL_FORBIDDEN', requiredPlan: 'growth' },
-      true,
-    );
-  }
-
-  // Scope, plan, and project gates run before approval. A refusal spends no approval and no daily counter.
-  // Scope gate: hosted paid research needs mcp:research on the credential. BYOK
-  // calls spend the caller's own DataForSEO account, so mcp:free is enough.
-  if (creditClass === 'paid' && !ctx.dataForSeoCredential && !credentialAllowsResearch(ctx.credential)) {
-    return textResult(
-      'Paid tool blocked: this connection was authorized with mcp:free only. Reconnect with scope "mcp:free mcp:research" (Agency plan) or pass DataForSEO BYOK as x-provider-key.',
-      { code: 'SCOPE_INSUFFICIENT', requiredScope: 'mcp:research', grantedScopes: ctx.credential.scopes },
-      true,
-    );
-  }
-  if (creditClass === 'paid' && !canUsePaid(ctx)) {
-    return textResult(
-      'Paid tool blocked. Upgrade to Agency or pass DataForSEO BYOK as x-provider-key (login:password).',
-      { code: 'PAID_TOOL_FORBIDDEN' },
-      true,
-    );
-  }
+  const planRefusal = paidAccessRefusal(ctx, name, creditClass, mcpDailyCallLimit);
+  if (planRefusal) return planRefusal;
   const tenant = await gateMcpTenant(ctx.env, ctx.user, ctx.accountId, name, args, governanceFor(name).risk !== 'read');
   if (!tenant.ok) return textResult(tenant.error, { code: tenant.code }, true);
   if (creditClass === 'paid') {
@@ -722,110 +693,17 @@ async function callTool(
     if (contextGate) return contextGate;
   }
 
-  // Per-project approval rules (Track TM3). Off: no rule is read and ruleMode stays null. On: the rule for
-  // this tool's action type can only tighten the decision. A call that names no project of this account
-  // takes the strictest rule across the account's projects. If the rules cannot be read the call is
-  // refused with a retryable error: nothing runs and no approval request is made.
-  let ruleMode: RuleMode | null = null;
-  let actionType: ActionType | null = null;
-  if (tool && rulesEnabled(ctx.env)) {
-    // A tool with no map entry would fail the catalogue test; if one slipped through it asks (publish).
-    const declared = Object.keys(((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}) as Record<string, unknown>);
-    actionType = actionTypeForCall(name, args, declared) ?? 'publish';
-    let stored: RuleMode | null = null;
-    try {
-      const ruleProject = await ruleProjectId(ctx, tenant.dataAccountId, args, projectId);
-      stored = await ruleModeForCall(ctx.env, ruleProject, actionType, tenant.dataAccountId);
-    } catch {
-      stored = null;
-    }
-    if (stored === null) {
-      return textResult('Approval rules could not be checked. Try again.', { code: 'rules_unavailable', retryable: true }, true);
-    }
-    ruleMode = enforcedMode(name, actionType, stored);
-  }
-  const policyContext = { subscriptionActive, creditClass, identityPlan: ctx.planId };
-  let decision = decideToolCall(name, policyContext, false, ruleMode);
-  // An approval is only looked for here. It is spent last, after every other gate has passed, so a
-  // call refused by a later gate leaves it for the retry. This order applies with the flag off too:
-  // an approval is now used up only when the call actually runs (before, a call refused by a later
-  // check still used it up).
-  let spendApproval = false;
-  if (decision.action === 'require_approval' && (await hasApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args))) {
-    decision = decideToolCall(name, policyContext, true, ruleMode);
-    spendApproval = decision.action === 'allow';
-  }
-
-  const auditDecision = async (d: ReturnType<typeof decideToolCall>) =>
-    recordAuditLogBestEffort(ctx.env, {
-      org_id: auditOrgIdFor(ctx.accountId),
-      actor_id: ctx.user.id,
-      action: `mcp_tool_${d.action}`,
-      target_id: name,
-      details: mcpToolAuditDetails(name, d.action, d.action === 'allow' ? undefined : d.reason),
-    });
-  // A call that will spend an approval is logged as allowed only once the approval is really spent.
-  if (!spendApproval) await auditDecision(decision);
-
-  // The answer that asks the owner, with the Approval card when rules are on.
-  const approvalAnswer = async (): Promise<McpToolResult> => {
-    const req = await createActionRequest(ctx.env, {
-      userId: tenant.dataAccountId,
-      toolName: name,
-      projectId,
-      args,
-    });
-    const approvalUrl = `${webappOrigin(ctx.env)}/?mcp_approval=${req.id}`;
-    // A repeated call reuses the pending request, so the time left can be well under the full window.
-    const minutesLeft = Math.max(1, Math.ceil((req.expiresAt - Date.now()) / 60000));
-    if (actionType) {
-      const domain = await approvalDomain(ctx, tenant.dataAccountId, projectId);
-      const card = buildApprovalCard({
-        requestId: req.id,
-        toolName: name,
-        actionType,
-        domain,
-        destructive: governanceFor(name).risk === 'destructive',
-        paid: creditClass === 'paid',
-        expiresAt: req.expiresAt,
-        now: Date.now(),
-      });
-      if (card) {
-        return textResult(
-          [
-            approvalSentence(card, approvalUrl),
-            `The link works for ${minutesLeft} more ${minutesLeft === 1 ? 'minute' : 'minutes'}, for the signed-in account owner only. After approving, ask for the same action again with the same details.`,
-          ].join('\n'),
-          { requiresApproval: true, actionRequestId: req.id, approvalUrl, expiresAt: req.expiresAt, card },
-        );
-      }
-    }
-    return textResult(
-      [
-        `Luminara needs the account owner's approval before running ${name}.`,
-        `Approve or deny: ${approvalUrl}`,
-        `The link works for ${minutesLeft} more ${minutesLeft === 1 ? 'minute' : 'minutes'}, for the signed-in account owner only. After approving, ask for the same action again with the same details.`,
-      ].join('\n'),
-      { requiresApproval: true, actionRequestId: req.id, approvalUrl, expiresAt: req.expiresAt },
-    );
-  };
-
-  if (decision.action === 'block' && decision.reason === 'rule_blocked') {
-    // Says what was refused and who can change it; never what the rule store holds.
-    return textResult(
-      `Blocked: this project's rules do not allow ${actionType ?? 'this kind of'} actions. The account owner can change that in Luminara's Inbox.`,
-      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
-      true,
-    );
-  }
-  if (decision.action === 'block') {
-    return textResult(
-      `Tool blocked by governance policy: ${decision.reason}`,
-      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
-      true,
-    );
-  }
-  if (decision.action === 'require_approval') return approvalAnswer();
+  const gate = await evaluateGate({
+    ctx,
+    name,
+    tool,
+    args,
+    projectId,
+    dataAccountId: tenant.dataAccountId,
+    subscriptionActive,
+    creditClass,
+  });
+  if (gate.kind === 'respond') return gate.result;
 
   if (!tool) return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
   const inputError = missingRequiredInput(tool.inputSchema, args);
@@ -862,23 +740,9 @@ async function callTool(
       ? await reserveBudgetForCall(ctx.env, { ...cost, estimatedCents: billedCents })
       : { ok: true as const, reservationId: null };
   if (!reservation.ok) return budgetExhaustedBlock(ctx, name, now);
-  // Every other gate has passed: only now is the single-use approval spent. If another call spent it
-  // first, this one waits for a new approval and its budget reservation is given back.
-  if (spendApproval) {
-    let spent = false;
-    try {
-      spent = await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args);
-    } catch (err) {
-      await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
-      throw err;
-    }
-    if (!spent) {
-      await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
-      await auditDecision({ action: 'require_approval', reason: 'approval_already_used' });
-      return approvalAnswer();
-    }
-    await auditDecision(decision);
-  }
+  // Every other gate has passed: only now is the single-use approval spent.
+  const lost = await gate.spendApproval(reservation.reservationId);
+  if (lost) return lost;
 
   const billingAccountId = ctx.accountId;
   ctx.accountId = tenant.dataAccountId;
@@ -892,22 +756,7 @@ async function callTool(
   }
   ctx.accountId = billingAccountId;
 
-  if (tool.creditClass === 'paid') {
-    const alert = await finalizePaidToolBudget(ctx.env, {
-      reservationId: reservation.reservationId,
-      isError: Boolean(result.isError),
-      cost,
-    });
-    if (alert) {
-      await recordAuditLogBestEffort(ctx.env, {
-        org_id: auditOrgIdFor(ctx.accountId),
-        actor_id: ctx.user.id,
-        action: 'budget_soft_alert',
-        target_id: name,
-        details: redactSensitive(alert) as Record<string, unknown>,
-      });
-    }
-  }
+  if (tool.creditClass === 'paid') await finalizePaid(ctx, name, reservation.reservationId, result, cost);
   return result;
 }
 

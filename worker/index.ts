@@ -124,6 +124,7 @@ import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
 import { handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { actionTypeForRequest } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -2097,6 +2098,15 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             args: shownArgs(row.args_json),
             argsTruncated: cannotReview(row.args_json),
             consequence: approvalConsequence(row.tool_name),
+            // A label for the client (which kind of action this is); it changes no decision.
+            actionType: actionTypeForRequest(
+              row.tool_name,
+              row.args_json,
+              Object.keys(
+                (listMcpToolCatalogue({ includeCrmBridge: true }).find((t) => t.name === row.tool_name)?.inputSchema
+                  .properties ?? {}) as Record<string, unknown>,
+              ),
+            ),
             status: row.status,
             expiresAt: row.expires_at,
           },

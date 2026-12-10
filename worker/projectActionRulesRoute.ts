@@ -18,8 +18,9 @@ import { openProject } from './tenantGate';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { readProjectRules, rulesEnabled, writeProjectRule } from './projectActionRules';
+import { defaultRuleMap } from '../services/orbit/actionRules';
 
-export const ACTION_RULES_PATH = /^\/projects\/([^/]+)\/action-rules$/;
+const ACTION_RULES_PATH = /^\/projects\/([^/]+)\/action-rules$/;
 
 /** Prefixes of every agent credential: Agent Habitat token, API key, MCP OAuth token. */
 const TOKEN_PREFIXES = ['lm_hab_', 'lm_live_', 'mcp_'];
@@ -108,8 +109,8 @@ export async function handleProjectActionRulesRoute(request: Request, env: Env, 
   if (!opened.ok) return json({ ok: false, error: opened.error }, opened.status);
 
   if (method === 'GET') {
-    const { rules, readFailed } = await readProjectRules(env, projectId);
-    if (readFailed) {
+    const rules = await readProjectRules(env, projectId);
+    if (!rules) {
       return json({ ok: false, error: 'Rules are not available yet.', code: 'RULES_UNAVAILABLE' }, 503);
     }
     return json({ ok: true, projectId, rules });
@@ -144,6 +145,6 @@ export async function handleProjectActionRulesRoute(request: Request, env: Env, 
     }
     return json({ ok: false, error: written.error, code: written.code }, written.status);
   }
-  const { rules } = await readProjectRules(env, projectId);
-  return json({ ok: true, projectId, rules, changed: { type: written.type, from: written.previous, to: written.mode } });
+  const rules = await readProjectRules(env, projectId);
+  return json({ ok: true, projectId, rules: rules ?? { ...defaultRuleMap(), [written.type]: written.mode }, changed: { type: written.type, from: written.previous, to: written.mode } });
 }

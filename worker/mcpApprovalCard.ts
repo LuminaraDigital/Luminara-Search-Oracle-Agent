@@ -16,7 +16,7 @@ const WHY: Record<ActionType, string> = {
   delete: 'it removes or closes something',
 };
 
-export type ApprovalCardInput = {
+type ApprovalCardInput = {
   requestId: string;
   toolName: string;
   actionType: ActionType;
