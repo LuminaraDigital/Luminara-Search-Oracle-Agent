@@ -1,4 +1,4 @@
-# Verify recipe: Orbit app shell (Track TM1)
+# Verify recipe: Orbit app shell (Track TM1), stage (TM1.5) and Telegram (TM2)
 
 Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 9.
 
@@ -16,7 +16,7 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 ## Who gets it
 
 - Worker vars `ORBIT_SHELL` (on/off, the kill switch) and `ORBIT_SHELL_SINCE` (YYYY-MM-DD, UTC). Staging: on, since 2026-12-10. Production: on since 2026-12-10 (the owner turned it on that day); set `ORBIT_SHELL` to `"false"` in `env.production` to turn it off for everyone.
-- Web accounts created on or after that day get Orbit. `?orbit=1` opts any web account in, `?orbit=0` out (stored on the device). Never inside Telegram.
+- Web accounts created on or after that day get Orbit. `?orbit=1` opts any web account in, `?orbit=0` out (stored on the device). Inside Telegram only with `ORBIT_TELEGRAM` (see Telegram, TM2, below).
 - `/api/health` shows `orbit: { enabled, since }`.
 
 ## Steps (staging)
@@ -30,3 +30,82 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 7. Teammates and Inbox open from the rail (desktop) or the tab bar (phone width). Inbox shows "Inbox zero" or the open requests; "Review" opens the approve-or-decline dialog.
 8. "All tools" opens the classic workspace with a "Back to Orbit" button; "Switch to classic" turns Orbit off on this device (`?orbit=1` brings it back).
 9. Production check: `/api/health` there has `orbit: {enabled: true, since: "2026-12-10"}`. An account created before that day keeps the classic app unless it opens `?orbit=1`; a guest sees the landing page.
+
+## Orbit stage (TM1.5)
+
+Worker var `ORBIT_STAGE` (`"true"`/`"false"`). Staging: on. Top level and production: off. It is in `PREPROD_GATED_FLAGS`, so turning it on in production is its own change. `/api/health` shows `orbit: { enabled, since, stage }`; `stage` is true only when the shell is on too. Off: Orbit is exactly TM1.
+
+| Piece | What it does | Where |
+|---|---|---|
+| Stage | Planet horizon, crew in orbit, one speech line per teammate from real audit events or open requests (Coach has no source, so no line), the progress numeral | `Stage.tsx`, `orbitStage.ts` |
+| Comet | Plays once when the audit's events move from Auditor to Fixer; nothing else triggers it; not drawn in Calm mode | `Stage.tsx` (`Comet`), `liveHandoff` |
+| Command bar | Pill with the answering teammate's face; chips `/audit a competitor` (audits the pasted site), `/fix the top issue` (All tools), `/plan my week` (classic chat), `/watch live` (opens and focuses the Work panel). No voice (D6), no `@teammate` (no threads yet) | `CommandBar.tsx`, `orbitCommands.ts` |
+| Live panel | Big numeral, the current step typed with a caret, "This week, together" tiles: fixes marked done (ticked in this browser only), audits run and AI answers checked in the last seven days, from the audit history and findings board already on the account. No rows: "not measured"; with the history synced and no audit this week, audits and answers say "none yet". Below 1280px the tiles show on Home too | `WorkPanel.tsx`, `WeekTiles.tsx` |
+| Motion | Resting breathes; working gestures; needs you bobs 3 times then a still ring and count; done glows twice. Calm mode switch in the rail (stored in `lx_orbit_calm`); `prefers-reduced-motion` does the same | `orbitStage.css`, `orbitMotion.ts` |
+| Seal | Draws once on the receipt: the day and the checks (pages read plus sources cited), only when measured | `ReceiptCard.tsx` |
+| Decision cards | Open requests on Home. Details load first (the Worker's own wording, the site and the details the agent sent, in a bounded scrollable block); "Ship it" is disabled until they are on screen and for a request too long to show in full (Show me first or Not this one only); "Ship it" approves, "Show me first" opens the approval dialog, "Not this one" denies. Publish, spend, send, delete and anything that acts on a site: a button naming the target, then a confirm step. No swipe. The confirm step is its own block that takes focus and ignores taps for 600 ms, so a double tap cannot skip it. A decided card stays until "Got it" | `DecisionCard.tsx`, `orbitDecisions.ts` |
+
+Steps (staging, signed in with Orbit on):
+
+1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.stage` is `true`. On production it is `false`.
+2. Home shows the stage with Auditor saying "Give me your website and I will start." Start an audit from the command bar (paste a site, press Send): the numeral counts and the current step types in the Work panel. When the events move to Fixer, one comet crosses.
+3. The Work panel's tiles read "not measured" on a fresh account, and numbers once audits or done fixes exist.
+4. Press "Calm mode" in the rail: nothing moves. Reload: it is still on. With the OS "reduce motion" on, nothing moves either.
+5. When the report is ready the seal on the receipt draws once and shows the day.
+6. With an open agent request, Fixer shows "needs you" with the count and a card appears. "Ship it" is disabled until the details load. For a site-changing tool it asks again naming the site. A failed send shows the error and keeps the buttons.
+7. Set `ORBIT_STAGE` to `"false"` (or open production): Home is the TM1 crew row, no command bar, no tiles.
+
+Notes:
+
+- Fixer shows "needs you" (with the count) for any pending agent request, whatever tool it came from, and a request outranks whatever Fixer is doing in an audit.
+- The live line for screen readers changes only when a teammate's state, the count waiting, a hand-off or the run's ending changes; step text is never announced.
+
+## Telegram (TM2)
+
+Worker var `ORBIT_TELEGRAM` (`"true"`/`"false"`). Top level and production: `"false"`. Staging: `"true"`. It is in `PREPROD_GATED_FLAGS`. `/api/health` shows `orbit: { enabled, since, stage, telegram, android }`; `telegram` is true only when the shell is on too. Off: the Mini App and the bot behave exactly as before (a callback tap is ignored; `/home` and `/approvals` answer "Unknown command").
+
+**Account age (decision).** On the web Orbit goes to accounts created on or after `ORBIT_SHELL_SINCE`. A Telegram session does not carry the account's creation time (the signed session holds the Telegram id, name and expiry only), so inside the Mini App the two flags alone decide and `since` does not apply: with `ORBIT_SHELL` and `ORBIT_TELEGRAM` on, every signed-in Mini App user gets Orbit. `?orbit=0` opts a device out and `?orbit=1` opts in (never past the flags). Turning `ORBIT_TELEGRAM` on in production therefore moves existing Mini App users too: Telegram has no account-age rule, so every signed-in Mini App user changes to Orbit at the same moment, not only new accounts. Plan that release for the whole Mini App audience.
+
+`/home` and `/approvals` are not in the bot's command menu (the list Telegram shows when you type a slash). They are listed in `/help` only while the flag is on, and answer "Unknown command" while it is off.
+
+### Mini App
+
+| Piece | What it does | Where |
+|---|---|---|
+| Orbit in the Mini App | The Orbit phone layout (top bar, page, tab bar). The classic header and `TelegramBottomNav` do not render inside Orbit; outside Orbit nothing changes | `App.tsx` (Orbit branch), `services/orbit/orbitFlag.ts` |
+| Safe areas | Top, sides and bottom use Telegram's `--tg-viewport-safe-area-inset-*` plus `--tg-viewport-content-safe-area-inset-*`, falling back to `env()`; the tab bar (and so the command bar above it) clears the home indicator | `components/orbit/orbitTelegram.css` |
+| Colours | Header, background and bottom bar colours come from `TELEGRAM_THEME_FALLBACK` (shared tokens). Orbit stays black and gold whatever the Telegram theme is | `services/telegram/tma.ts` |
+| Motion | At most one character moves: the one working, else the one that needs you; the rest are still. Calm mode (in the top bar) stills that one too | `orbitTelegram.ts`, `orbitTelegram.css` |
+| Stars only | Upgrade prompts open the same paywall as the classic Mini App (Stars, no card or TON tab); the receipt's public report link opens through the SDK's link API; no Orbit file links to a checkout | `App.tsx`, `ReceiptCard.tsx`, `tma.ts` |
+| Bot buttons | `?orbit_open=work` (Watch) opens the Work panel; `inbox` and `home` open those places; `classic` opens the classic workspace (with `startapp=dashboard`). `?mcp_approval=<id>` opens the approval view as before | `useOrbitShell.ts`, `orbitTelegram.ts` |
+| Switch to classic | Turns Orbit off on this device and returns to today's Mini App with its bottom nav; `?orbit=1` brings Orbit back | `OrbitShell.tsx` |
+
+### Bot
+
+| Piece | What it does | Where |
+|---|---|---|
+| Cards | Each card kind as one HTML message with an inline keyboard. Approval: "Show me" (opens the Mini App on that request) and "Not this one" (decline). **There is no approve button**: approving happens in the signed-in approval view. Progress: "Watch". Result: "Open" and "Share" (only when the card holds a luminarasuite.com link). Suggestion: "Do it" and "Not now". Question: a sentence, no buttons (no answer route yet) | `worker/telegramCards.ts` |
+| `/home` | The account's current cards from the same reader as `GET /api/activity`, at most five messages (with more than five: four cards and a note), six a ten minutes per person. A Telegram user the app has never seen is asked to open the app first | `worker/telegramOrbit.ts`, `worker/orbitActivity.ts` |
+| `/approvals on` or `off` | Opt in to one message when an agent asks for your OK. Default off, stored in KV (`orbit:tgpush:<accountId>`). One account has one opted-in Telegram login at a time: turning it on from another login replaces the first. The key lasts 90 days, renewed each time a push is delivered or `/approvals on` is sent, and is removed when Telegram answers that the bot was blocked (403) or the chat was not found (400). At most 5 pushes per account per hour; over that, one note an hour ("More requests are waiting. Open the app to see them.") and nothing more; creating the request is never held back. The push names the teammate and the kind of action only; the details are behind "Show me" | `worker/telegramApprovalPush.ts` |
+| Text safety | Every dynamic string on a card, a push and a decline outcome has a zero-width space inserted after a full stop between two letters or digits, after `@` and `#`, and after a `/` that starts a word, so Telegram does not turn card text into a link, a mention, a hashtag or a command. Sentences that end in a full stop are unchanged; button labels and button URLs are untouched. A message is cut at 4096 characters with an ellipsis, and each `/home` card is sent on its own so one bad card cannot hide the rest | `worker/telegramCards.ts`, `worker/telegramOrbit.ts` |
+| Decline | "Not this one" declines only when the tapping Telegram user is linked to the account that owns the request, the request is pending and it has not expired. Anyone else, a replay, an expired or an already decided request changes nothing and the answer says so; a success edits the message to the outcome and writes the `mcp_action_deny` audit row | `worker/telegramOrbit.ts` |
+
+Steps (staging, a Telegram test account you own; none of this was run in a real Telegram client when it was built):
+
+1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.telegram` is `true`; on production `false`.
+2. Open the staging bot's Mini App, signed in. You get Orbit's phone layout: no classic bottom nav, no classic header; the tab bar clears the home indicator. In fullscreen the top bar clears Telegram's own header.
+3. Start an audit from Home. At most one character moves. Press "Calm mode" in the top bar: nothing moves.
+4. Finish an audit and press "Share the receipt": the link opens through Telegram's link API. There is no checkout, card or TON link anywhere in Orbit; hit a free-plan limit and "See plans" opens the Stars paywall.
+5. "Switch to classic": today's Mini App with its bottom nav. Open the app with `?orbit=1` to return.
+6. In the bot send `/home`: your open requests, running audit and latest finished audit as cards (or "Nothing needs you right now"). "Show me" on a request opens the approval view in the Mini App; approve or decline there.
+7. Send `/approvals on`, then have an agent call a tool that needs approval (the MCP `prepare_cms_mcp_call`): one message arrives naming the teammate and the action only. "Not this one" declines it and edits the message; tap it again: "Already decided. Nothing changed." Send `/approvals off`: the next request sends nothing.
+8. Link check (needs a real Telegram client, not run when this was built): have an agent request an action on a project whose domain is `example.com`, and a card text with `@name`, `#tag` or `/start`. Look at the message: none of them should be underlined or tappable, and the text should read normally (the zero-width space is invisible). The decline tap works only in the private chat with the bot; a tap in any other chat changes nothing.
+9. Cap check: create six different requests within an hour with `/approvals on`: five pushes and then one "More requests are waiting" note; the seventh sends nothing. The requests themselves are all in the app.
+10. Set `ORBIT_TELEGRAM` to `"false"`: the Mini App is classic again, `/home` is an unknown command, a button tap does nothing.
+
+## Android switch (`orbit.android`)
+
+Worker var `ORBIT_ANDROID` (`"true"`/`"false"`). Staging: `"true"`. Top level and production: `"false"`. It is in `PREPROD_GATED_FLAGS`, so turning it on in production is its own change. `/api/health` shows `orbit.android`: true only when `ORBIT_ANDROID` and `ORBIT_ACTIVITY` are both on (the app draws the activity feed, so it needs the route). It does not depend on `ORBIT_SHELL` and there is no account-age day. The Android app is not wired to read it in this change.
+
+1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.android` is `true`; on production `false`.
+2. Set `ORBIT_ACTIVITY` to `"false"` on staging: `orbit.android` is `false` again. Set it back.

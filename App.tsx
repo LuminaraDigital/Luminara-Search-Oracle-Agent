@@ -136,6 +136,8 @@ interface SendOptions {
   displayContent?: string;
   /** Skip the live SERP lookup for this turn. */
   skipSearch?: boolean;
+  /** Most of the message was pasted into the composer, so it is not stored as the owner's own words. */
+  pasted?: boolean;
 }
 
 import { parseUrlSwapRoute, type UrlSwapRouteParams } from './utils/urlSwapRouting';
@@ -812,6 +814,7 @@ const App: React.FC = () => {
         for await (const ev of streamOracleChat({
           message: content,
           history: history.map((h) => ({ role: h.role, content: h.content })),
+          pasted: opts.pasted,
           signal: controller.signal,
         })) {
           if (controller.signal.aborted) break;
@@ -900,7 +903,7 @@ const App: React.FC = () => {
         { question: content, stopped: controller.signal.aborted, skipSearch: opts.skipSearch },
         replyEffects,
       );
-      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content);
+      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content, { pasted: opts.pasted });
     } catch (error: any) {
       console.error('Luminara Search Error:', error);
       const reason = error?.message || 'Unknown error';
@@ -1295,7 +1298,7 @@ const App: React.FC = () => {
     );
   }
 
-  // Orbit app shell (Track TM1): web accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
+  // Orbit app shell (Track TM1, and inside Telegram TM2): accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
   if (orbit.pending) {
     return (
       <>
@@ -1316,6 +1319,10 @@ const App: React.FC = () => {
         <OrbitShell
           dna={dna}
           accountLabel={appAuth.label}
+          stage={orbit.stage}
+          inTelegram={inTelegram}
+          launch={orbit.launch}
+          initialAuditUrl={inTelegram ? telegramAuditUrl : undefined}
           onOpenClassic={(target) => {
             orbit.openClassic();
             setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
@@ -1326,6 +1333,8 @@ const App: React.FC = () => {
           }}
           onSignOut={() => void logoutToLanding()}
         />
+        {/* Upgrade prompts in Orbit open the same Stars-only paywall as the classic Mini App. */}
+        {inTelegram && <PaywallSlot />}
       </Suspense>
       </>
     );

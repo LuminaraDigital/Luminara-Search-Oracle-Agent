@@ -21,12 +21,16 @@ import { normalizeTonTxHash, resolveChainNetwork, tonExplorerTxUrl } from './cha
 import { normalizeMemoryDomain, queryTemporalTimeline } from './unifiedMemoryRouter';
 import { getActiveBusinessMemories } from './dreamingService';
 import { extractTonComment, readTonInboundHistory } from './tonPayment';
+import { toTrustTier, type TrustTier } from './memoryTrust';
 
 export interface MemoryLeafItem {
   leafType: 'fact' | 'edge' | 'business_memory';
   id: string;
   canonicalPayload: string;
   leafHash: string;
+  /** Where the fact or edge came from. Kept outside the hashed payload, so existing roots do not change. */
+  trustTier?: TrustTier;
+  origin?: string;
 }
 
 export interface MerkleProofStep {
@@ -269,7 +273,7 @@ export async function assembleMemoryVaultBundle(
           factBinds.push(domain);
         }
         const factRows = await env.DB!.prepare(
-          `SELECT id, project_id, domain, kind, text, importance, confidence, created_at
+          `SELECT id, project_id, domain, kind, text, importance, confidence, created_at, trust_tier, origin
            FROM memory_facts
            WHERE ${factClauses.join(' AND ')}
            ORDER BY id ASC LIMIT 250`,
@@ -296,12 +300,14 @@ export async function assembleMemoryVaultBundle(
       domain ? getActiveBusinessMemories(env, opts.accountId, domain) : Promise.resolve([]),
     ]);
 
-    const rawLeafSpecs: Array<{ leafType: MemoryLeafItem['leafType']; id: string; canonicalPayload: string }> = [
+    const rawLeafSpecs: Array<Omit<MemoryLeafItem, 'leafHash'>> = [
       ...rawFactRows.map((r) => {
         const id = String(r.id);
         return {
           leafType: 'fact' as const,
           id,
+          trustTier: toTrustTier(r.trust_tier),
+          origin: String(r.origin ?? 'legacy'),
           canonicalPayload: canonicalJson({
             leafType: 'fact',
             id,
@@ -320,6 +326,8 @@ export async function assembleMemoryVaultBundle(
         .map((e) => ({
           leafType: 'edge' as const,
           id: e.id,
+          trustTier: e.trustTier,
+          origin: e.origin,
           canonicalPayload: canonicalJson({
             leafType: 'edge',
             id: e.id,
