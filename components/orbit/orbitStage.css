@@ -139,6 +139,31 @@
   .ob-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
   .ob-chips li { flex: none; }
 }
+/* Phones: the stage is about a third of the screen so the first-audit card and the command bar fit
+   below it. Crew, one speech line each and the horizon stay; the horizon text is a single line. */
+@media (max-width: 639px) {
+  .ob-stage { min-height: 0; box-sizing: border-box; height: min(26dvh, 220px); padding: 12px 6px 0; }
+  /* The first-audit card is compact here so its heading, sentence and field stay in view above the bar. */
+  .ob-app--stage .ob-start { padding: 16px; }
+  .ob-app--stage .ob-start h2.ob-serif { font-size: 1.6rem; margin-bottom: 4px; }
+  .ob-app--stage .ob-start p { margin-bottom: 4px; }
+  .ob-app--stage .ob-home { gap: 12px; }
+  /* The bar sits on the tab bar: no spare padding under it. */
+  .ob-app--stage .ob-main { padding-bottom: 0; }
+  .ob-app--stage .ob-home > p.ob-warn { font-size: 0.8rem; margin: 0; }
+  /* A slimmer bar: one chip row and a 40px field. */
+  .ob-command { gap: 6px; padding: 8px 0 4px; }
+  .ob-chip { min-height: 30px; font-size: 0.8rem; padding: 0 12px; }
+  .ob-pill { padding: 3px 3px 3px 12px; }
+  .ob-pill input, .ob-pill .ob-send { min-height: 40px; }
+  .ob-stage-cell--fixer { margin-top: 0; }
+  .ob-stage-cell--auditor, .ob-stage-cell--coach { margin-top: 8px; }
+  .ob-stage-cell .ob-crew svg { width: 44px; height: 44px; }
+  .ob-stage-cell .ob-bubble { -webkit-line-clamp: 2; padding: 4px 8px; font-size: 0.72rem; }
+  .ob-horizon { padding: 6px 8px 10px; display: flex; align-items: baseline; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .ob-stage-numeral { font-size: 1.8rem; }
+  .ob-stage-progress { margin: 0; }
+}
 @media (max-width: 420px) {
   .ob-tiles { grid-template-columns: 1fr; }
   .ob-tile { flex-direction: row; align-items: baseline; gap: 10px; }
