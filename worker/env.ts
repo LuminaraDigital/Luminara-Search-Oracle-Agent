@@ -323,6 +323,12 @@ export interface Env extends DataPlaneEnv {
    * value: the Mini App and the bot behave as before. Staging is "true". Production stays "false".
    */
   ORBIT_TELEGRAM?: string;
+  /**
+   * "true" lets the Android app show Orbit (Track TM). /api/health reports `orbit.android` as true only
+   * when this and ORBIT_ACTIVITY are both on; it does not depend on ORBIT_SHELL or the web's account-age day.
+   * Staging is "true". Production stays "false".
+   */
+  ORBIT_ANDROID?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

@@ -20,10 +20,27 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
     expect(orbitShellHealth({}).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_SHELL: 'true' }).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'false' }).telegram).toBe(false);
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: null, stage: false, telegram: true });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: null, stage: false, telegram: true, android: false });
     // The shell is the kill switch: with it off, Telegram is off too.
     expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' }).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_TELEGRAM: 'true' }).telegram).toBe(false);
+  });
+
+  it('orbit.android needs ORBIT_ANDROID and ORBIT_ACTIVITY, and nothing else', () => {
+    const on = 'true';
+    // Both on: true, with or without the web shell and its account-age day.
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on }).android).toBe(true);
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on, ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10' }).android).toBe(true);
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on, ORBIT_SHELL: 'false' }).android).toBe(true);
+    // Either one missing or off: false.
+    expect(orbitShellHealth({ ORBIT_ANDROID: on }).android).toBe(false);
+    expect(orbitShellHealth({ ORBIT_ACTIVITY: on }).android).toBe(false);
+    expect(orbitShellHealth({ ORBIT_ANDROID: 'false', ORBIT_ACTIVITY: on }).android).toBe(false);
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: 'false' }).android).toBe(false);
+    expect(orbitShellHealth({ ORBIT_ANDROID: 'maybe', ORBIT_ACTIVITY: on }).android).toBe(false);
+    expect(orbitShellHealth({}).android).toBe(false);
+    // The other fields do not move with it.
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true });
   });
 
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -34,9 +51,11 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
   };
 
   it('the public health route carries the shape', async () => {
-    expect(await health({})).toEqual({ enabled: false, since: null, stage: false, telegram: false });
-    expect(await health({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: true });
-    expect(await health({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false });
+    expect(await health({})).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
+    expect(await health({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: true, android: false });
+    expect(await health({ ORBIT_ANDROID: 'true', ORBIT_ACTIVITY: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true });
+    expect(await health({ ORBIT_ANDROID: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
+    expect(await health({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
   });
 
   const wrangler = parseJsonc(read('wrangler.jsonc')) as {
@@ -47,6 +66,17 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
     expect(wrangler.vars.ORBIT_TELEGRAM).toBe('false');
     expect(wrangler.env.production.vars.ORBIT_TELEGRAM).toBe('false');
     expect(wrangler.env.staging.vars.ORBIT_TELEGRAM).toBe('true');
+    // ORBIT_ANDROID: staging on, top level and production off, and gated like the others.
+    expect(wrangler.vars.ORBIT_ANDROID).toBe('false');
+    expect(wrangler.env.production.vars.ORBIT_ANDROID).toBe('false');
+    expect(wrangler.env.staging.vars.ORBIT_ANDROID).toBe('true');
+    expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('ORBIT_ANDROID');
+    expect(orbitShellHealth(wrangler.env.production.vars).android).toBe(false);
+    expect(orbitShellHealth(wrangler.env.staging.vars).android).toBe(true);
+    for (const file of ['.dev.vars.example', '.env.staging.example', '.env.production.example']) {
+      expect(read(file)).toMatch(/ORBIT_ANDROID=false/);
+      expect(read(file)).toMatch(/ORBIT_TELEGRAM=false/);
+    }
     expect(orbitShellHealth(wrangler.env.production.vars).telegram).toBe(false);
     expect(orbitShellHealth(wrangler.env.staging.vars).telegram).toBe(true);
     expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('ORBIT_TELEGRAM');
@@ -87,10 +117,17 @@ describe('who gets Orbit inside Telegram', () => {
     expect(orbitEligible({ ...web, accountCreatedMs: null })).toBe(false);
   });
 
-  it('never holds the Mini App on a loader for an account age it cannot have', () => {
+  it('never holds the Mini App on a loader for an account age it cannot have, but waits for health', () => {
     const p = { authLoading: false, signedIn: true, inTelegram: true, choice: null, health: { ...day, telegram: true }, healthReady: true, ageReady: false } as const;
     expect(orbitPending(p)).toBe(false);
-    expect(orbitPending({ ...p, health: undefined, healthReady: false })).toBe(false);
+    // Health not answered yet: the loader shows, so the classic shell never flashes before Orbit.
+    expect(orbitPending({ ...p, health: undefined, healthReady: false })).toBe(true);
+    // Signed out or still loading the sign-in: nothing to wait for.
+    expect(orbitPending({ ...p, health: undefined, healthReady: false, signedIn: false })).toBe(false);
+    expect(orbitPending({ ...p, health: undefined, healthReady: false, authLoading: true })).toBe(false);
+    expect(orbitPending({ ...p, health: undefined, healthReady: false, choice: 'off' })).toBe(false);
+    // The web does not wait for health without an opt-in (production is unchanged).
+    expect(orbitPending({ ...p, inTelegram: false, health: undefined, healthReady: false })).toBe(false);
     // An explicit opt-in still waits for health, as on the web.
     expect(orbitPending({ ...p, choice: 'on', healthReady: false })).toBe(true);
     expect(orbitPending({ ...p, choice: 'on' })).toBe(false);

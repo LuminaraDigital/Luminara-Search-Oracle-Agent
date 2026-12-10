@@ -51,6 +51,10 @@ LUMENS_ENABLED=false
 CREW_SOCIAL_ENABLED=false
 # "true" turns on GET /api/activity, the Orbit Home feed. Off: the route answers 404.
 ORBIT_ACTIVITY=false
+# "true" lets the Android app show Orbit (needs ORBIT_ACTIVITY too). /api/health reports orbit.android.
+ORBIT_ANDROID=false
+# "true" shows Orbit inside the Telegram Mini App and sends Orbit cards from the bot (needs ORBIT_SHELL too).
+ORBIT_TELEGRAM=false
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet

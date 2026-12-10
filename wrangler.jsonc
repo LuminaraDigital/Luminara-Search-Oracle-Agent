@@ -193,6 +193,8 @@
     "ORBIT_ACTIVITY": "false",
     // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
     "ORBIT_TELEGRAM": "false",
+    // Android Orbit app (Track TM). Needs ORBIT_ACTIVITY too. Off until the owner turns it on.
+    "ORBIT_ANDROID": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true",
@@ -364,6 +366,8 @@
         "ORBIT_ACTIVITY": "true",
         // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
         "ORBIT_TELEGRAM": "true",
+        // Android Orbit app (Track TM): on here for testing. Production stays off.
+        "ORBIT_ANDROID": "true",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
@@ -502,6 +506,8 @@
         "ORBIT_ACTIVITY": "false",
         // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
         "ORBIT_TELEGRAM": "false",
+        // Android Orbit app (Track TM). Needs ORBIT_ACTIVITY too. Off until the owner turns it on.
+        "ORBIT_ANDROID": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",

@@ -46,7 +46,7 @@ export interface ServerHealth {
   stripeCheckout?: boolean;
   lumens?: boolean;
   /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. `stage` is TM1.5 and `telegram` is TM2 (Mini App and bot cards); both absent on older Workers: off. */
-  orbit?: { enabled: boolean; since: string | null; stage?: boolean; telegram?: boolean };
+  orbit?: { enabled: boolean; since: string | null; stage?: boolean; telegram?: boolean; android?: boolean };
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };
