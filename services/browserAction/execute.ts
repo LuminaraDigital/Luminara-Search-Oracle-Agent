@@ -13,10 +13,19 @@ import { confirmDoneGoalOverlap, verifyDone } from './verify';
 import type { ObservePayload, ObservedAction, VerifyChecks } from './types';
 import { ClaimLedger } from '../evidenceBound';
 
+export type BrowserMeshTransport = {
+  nodeId: string;
+  fetch: (path: string, init?: RequestInit) => Promise<Response>;
+};
+
 export type BrowserActionRuntime = PaidToolRuntime & {
-  /** Absolute crawler base URL. Empty/unset => BROWSER_UNAVAILABLE. */
+  /** Absolute crawler base URL. Empty/unset => BROWSER_UNAVAILABLE unless browserMesh resolves. */
   patchrightUrl?: string | null;
   crawlerToken?: string | null;
+  /** Optional Cloudflare Service Binding transport to a paired Luminara-Browser VM node. */
+  resolveBrowserMesh?: () => Promise<BrowserMeshTransport | null>;
+  /** Resolved mesh transport populated per call (internal). */
+  _mesh?: BrowserMeshTransport | null;
 };
 
 function requireString(args: Record<string, unknown>, key: string): string | null {
@@ -71,6 +80,41 @@ async function crawlerFetch(
   path: string,
   init: RequestInit,
 ): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+  const mesh = rt._mesh;
+  if (mesh) {
+    const encodedNode = encodeURIComponent(mesh.nodeId);
+    let mapped = path;
+    let method = init.method || 'GET';
+    if (path === '/session' && method === 'POST') {
+      mapped = `/mesh/node/${encodedNode}/session/open`;
+    } else if (path === '/health') {
+      mapped = `/mesh/node/${encodedNode}/health`;
+    } else if (method === 'DELETE' && path.startsWith('/session/')) {
+      mapped = `/mesh/node/${encodedNode}${path}/close`;
+      method = 'POST';
+    } else {
+      mapped = `/mesh/node/${encodedNode}${path}`;
+    }
+    try {
+      const res = await mesh.fetch(mapped, {
+        ...init,
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(init.headers || {}),
+        },
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return { ok: res.ok && body.success !== false && body.ok !== false, status: res.status, body };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        body: { error: err instanceof Error ? err.message : 'mesh fetch failed', code: 'BROWSER_UNAVAILABLE' },
+      };
+    }
+  }
+
   const base = resolveBase(rt);
   if (!base) return { ok: false, status: 0, body: { error: 'PATCHRIGHT_URL unset' } };
   try {
@@ -94,8 +138,15 @@ async function crawlerFetch(
 }
 
 async function ensureCrawler(rt: BrowserActionRuntime): Promise<ToolResult | null> {
+  if (rt._mesh) {
+    const res = await crawlerFetch(rt, '/health', { method: 'GET' });
+    if (!res.ok) {
+      return unavailable(String(res.body.error || res.body.message || 'paired Luminara Browser node is offline'));
+    }
+    return null;
+  }
   const base = resolveBase(rt);
-  if (!base) return unavailable('PATCHRIGHT_URL is not configured');
+  if (!base) return unavailable('No paired Luminara Browser node and PATCHRIGHT_URL is not configured');
   const health = await crawlerHealth(base);
   if (!health.ok) {
     return unavailable(health.message || 'crawler health check failed');
@@ -154,15 +205,21 @@ export async function executeBrowserActionTool(
   args: Record<string, unknown>,
   rt: BrowserActionRuntime,
 ): Promise<ToolResult> {
+  const mesh = rt._mesh !== undefined ? rt._mesh : rt.resolveBrowserMesh ? await rt.resolveBrowserMesh().catch(() => null) : null;
+  const effRt: BrowserActionRuntime = mesh ? { ...rt, _mesh: mesh } : rt;
   switch (name) {
     case 'browse_observe':
-      return browseObserve(args, rt);
+      return browseObserve(args, effRt);
     case 'browse_act':
-      return browseAct(args, rt);
+      return browseAct(args, effRt);
     case 'browse_goal':
-      return browseGoal(args, rt);
+      return browseGoal(args, effRt);
     case 'browse_close':
-      return browseClose(args, rt);
+      return browseClose(args, effRt);
+    case 'browser_extract_recipe':
+      return browserExtractRecipe(args, effRt);
+    case 'browser_site_batch':
+      return browserSiteBatch(args, effRt);
     default:
       return {
         text: `Unknown browse tool: ${name}`,
@@ -294,8 +351,8 @@ async function browseClose(
 ): Promise<ToolResult> {
   const sessionId = requireString(args, 'sessionId');
   if (!sessionId) return { text: 'sessionId required', isError: true };
-  if (!resolveBase(rt)) {
-    return unavailable('PATCHRIGHT_URL is not configured');
+  if (!rt._mesh && !resolveBase(rt)) {
+    return unavailable('No paired Luminara Browser node and PATCHRIGHT_URL is not configured');
   }
   const res = await crawlerFetch(rt, `/session/${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
@@ -485,5 +542,57 @@ async function browseGoal(
       claimLedger: ledger.toJSON(),
     },
     isError: (loop.state.status === 'blocked' || claimedDone) && !verified,
+  };
+}
+
+async function browserExtractRecipe(
+  args: Record<string, unknown>,
+  rt: BrowserActionRuntime,
+): Promise<ToolResult> {
+  if (!rt._mesh) {
+    return unavailable('Pair a Luminara Browser node at /browser to run recipe extraction');
+  }
+  const blocked = await ensureCrawler(rt);
+  if (blocked) return blocked;
+  const method = args.repair === true ? 'repair' : 'extract';
+  const res = await crawlerFetch(rt, '/rpc', {
+    method: 'POST',
+    body: JSON.stringify({ method, params: args }),
+  });
+  if (!res.ok) {
+    return unavailable(String(res.body.error || `recipe ${method} HTTP ${res.status}`));
+  }
+  return {
+    text: `Luminara Browser ${method} completed.`,
+    structuredContent: { measurementStatus: 'measured', ...res.body },
+  };
+}
+
+async function browserSiteBatch(
+  args: Record<string, unknown>,
+  rt: BrowserActionRuntime,
+): Promise<ToolResult> {
+  if (!rt.canUsePaid) {
+    return {
+      text: 'browser_site_batch requires Agency apiAccess or hosted crawler entitlement.',
+      structuredContent: { code: 'PAID_TOOL_FORBIDDEN' },
+      isError: true,
+    };
+  }
+  if (!rt._mesh) {
+    return unavailable('Pair a Luminara Browser node at /browser to run site batches');
+  }
+  const blocked = await ensureCrawler(rt);
+  if (blocked) return blocked;
+  const res = await crawlerFetch(rt, '/rpc', {
+    method: 'POST',
+    body: JSON.stringify({ method: 'scrape', params: args }),
+  });
+  if (!res.ok) {
+    return unavailable(String(res.body.error || `site batch HTTP ${res.status}`));
+  }
+  return {
+    text: 'Luminara Browser site batch completed.',
+    structuredContent: { measurementStatus: 'measured', ...res.body },
   };
 }
