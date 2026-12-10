@@ -5,6 +5,23 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Memory trust tiers (Track MT, MT2 to MT5)
+
+- Every saved memory fact and link records who saved it (`trust_tier`, `origin`; migration
+  `0072_memory_trust_tiers.sql`, which fills in existing rows). The owner's memory list shows
+  it, marks replaced and expired facts, and pages past 100 facts.
+- The owner can Confirm a fact or rule an agent saved, from the Brand Memory panel or the rule
+  list (`POST /api/memory/facts/:id/confirm`).
+- `MEMORY_TRUST_WRITES` (staging on, production off): an agent can no longer change or delete
+  a fact the owner saved, and text pasted or forwarded into chat is not stored as the owner's
+  own words.
+- `MEMORY_TRUST_LABELS` (staging on, production off): recalled facts tell the AI who saved them,
+  web and audit text stays out of chat unless asked for, the owner's facts get reserved room,
+  and only the owner's rules reach the prompt. With it off the prompts are unchanged.
+- A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
+  labels before production; its dry run is free and a paid run needs a spending cap.
+  Verify: `docs/verify/memory-trust.md`.
+
 ### Orbit on in production
 
 - `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older

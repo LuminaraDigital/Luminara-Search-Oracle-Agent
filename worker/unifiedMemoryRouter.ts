@@ -1098,8 +1098,10 @@ export async function recallUnifiedContext(
   }
   if (activeEdges.length) {
     // With trust labels on, an edge says who recorded it rather than its derivation (T6, T7).
+    // Entities are flattened and cleaned like fact text, so an edge cannot print a second line.
     const edgeSource = (e: TemporalMemoryEdge) => (labels ? recallLabel(e.trustTier ?? 'unknown', e.origin) : e.derivation);
-    sections.push(`### Temporal Knowledge Graph (Active Entities & Relationships)\n${activeEdges.map((e) => `- ${e.subjectEntity} -> ${e.predicate} -> ${e.objectEntity} (since ${new Date(e.validFrom).toISOString().slice(0, 10)}, ${edgeSource(e)})`).join('\n')}`);
+    const entity = (text: string) => (labels ? cleanRecalledText(text) : text);
+    sections.push(`### Temporal Knowledge Graph (Active Entities & Relationships)\n${activeEdges.map((e) => `- ${entity(e.subjectEntity)} -> ${entity(e.predicate)} -> ${entity(e.objectEntity)} (since ${new Date(e.validFrom).toISOString().slice(0, 10)}, ${edgeSource(e)})`).join('\n')}`);
   }
   if (facts.length) {
     const factLine = (f: ScopedMemoryFact, i: number) =>

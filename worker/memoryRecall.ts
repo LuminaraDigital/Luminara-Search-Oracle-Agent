@@ -44,8 +44,8 @@ export const RRF_K = 60;
 const CANDIDATES_PER_LIST = 20;
 /** Vector candidates with MEMORY_TRUST_LABELS on, asked for without metadata (T9). */
 const VECTOR_CANDIDATES_BY_TIER = 40;
-/** Of the default 5 slots, up to 3 go to the owner's facts and at most 2 to the rest (T9). */
-const OWNER_SLOTS = 3;
+/** Share of the item cap reserved for the owner's facts: 3 of the default 5 (T9). */
+const OWNER_SLOT_SHARE = 0.6;
 const MAX_QUERY_TERMS = 12;
 const BLOCK_HEADING = '## Account memory (retrieved)';
 
@@ -179,7 +179,7 @@ async function vectorHits(
 }
 
 /**
- * T9: up to OWNER_SLOTS of the item cap go to owner-tier facts, the rest to other tiers, and a
+ * T9: up to 60% of the item cap goes to owner-tier facts, the rest to other tiers, and a
  * slot one group cannot fill goes to the other. An owner fact found only by vector search must
  * score at or above that search's median to take a slot. Returns the chosen hits in RRF order.
  */
@@ -190,8 +190,9 @@ export function fillTrustSlots(
 ): Array<RecallHit & { rrfScore: number }> {
   const owner = ranked.filter((h) => h.trustTier && isOwnerTier(h.trustTier) && relevant(h));
   const other = ranked.filter((h) => !(h.trustTier && isOwnerTier(h.trustTier)));
-  let ownerCount = Math.min(OWNER_SLOTS, owner.length);
-  let otherCount = Math.min(Math.max(0, maxItems - OWNER_SLOTS), other.length);
+  const ownerSlots = Math.ceil(maxItems * OWNER_SLOT_SHARE);
+  let ownerCount = Math.min(ownerSlots, owner.length);
+  let otherCount = Math.min(Math.max(0, maxItems - ownerSlots), other.length);
   const spare = () => maxItems - ownerCount - otherCount;
   ownerCount += Math.min(spare(), owner.length - ownerCount);
   otherCount += Math.min(spare(), other.length - otherCount);
@@ -218,16 +219,19 @@ async function recallWithTrust(env: Env, db: D1Database, accountId: string, quer
     vectorHits(env, db, accountId, query, projectId, true).catch(logged('memory_recall_vector_failed')),
   ]);
   const keep = (hits: RecallHit[]) => hits.filter((h) => keepInProactiveRecall({ text: h.text, trustTier: h.trustTier ?? 'unknown', origin: h.origin }));
-  const fts = [...keep(ftsOwner), ...keep(ftsOther)];
-  const vectors = keep(vec);
-  const ftsIds = new Set(fts.map((h) => h.id));
+  const [owned, others, vectors] = [keep(ftsOwner), keep(ftsOther), keep(vec)];
+  const ftsIds = new Set([...owned, ...others].map((h) => h.id));
   const floor = median(vectors.map((h) => h.score));
   const vectorScore = new Map(vectors.map((h) => [h.id, h.score]));
   const relevant = (h: RecallHit) => ftsIds.has(h.id) || (vectorScore.get(h.id) ?? Number.NEGATIVE_INFINITY) >= floor;
   // The two full-text lists are ranked separately, so each is its own RRF list.
-  const ranked = rrfMerge([keep(ftsOwner), keep(ftsOther), vectors], (h) => h.id);
-  const chosen = fillTrustSlots(ranked, relevant, budget.maxItems);
-  return applyRecallBudget(chosen.map(({ rrfScore, ...hit }) => ({ ...hit, score: rrfScore })), budget);
+  const ranked = rrfMerge([owned, others, vectors], (h) => h.id);
+  const chosen = fillTrustSlots(ranked, relevant, budget.maxItems).map(({ rrfScore, ...hit }) => ({ ...hit, score: rrfScore }));
+  // The character cap takes the owner's facts first, so long agent facts cannot push them out;
+  // the kept lines are then shown in rank order.
+  const isOwner = (h: RecallHit) => Boolean(h.trustTier && isOwnerTier(h.trustTier));
+  const kept = new Set(applyRecallBudget([...chosen.filter(isOwner), ...chosen.filter((h) => !isOwner(h))], budget));
+  return chosen.filter((h) => kept.has(h));
 }
 
 /**
