@@ -51,7 +51,7 @@ import { clientIp } from './security';
 import type { LoopResult } from './oracleAgent/loop';
 import type { ChatMessage } from './oracleAgent/modelCall';
 import { buildAgentToolContext } from './oracleAgent/context';
-import { agentSessionAccess, handleAgentActionDecision } from './oracleAgent/approvals';
+import { agentSessionAccess, handleAgentActionDecision, spendCardContinue } from './oracleAgent/approvals';
 import { agentHistory, runAgentChatTurn, sendAgentAnswer } from './oracleAgent/chatTurn';
 import {
   admitAgentTurn,
@@ -377,7 +377,9 @@ export async function handleOracleChatSse(
   // Daily caps are spent only for a turn the session admitted, so a busy-session 409 costs nothing.
   let admission: AgentAdmission | null = null;
   if (agentCtx) {
-    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue });
+    // Only a real decided card of this account, once, earns a continue turn off the account meter.
+    const freeContinue = isContinue && sessionStub ? await spendCardContinue(sessionStub, String(body.actionId), accountId) : false;
+    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue: freeContinue });
     if (!admission.ok) {
       console.log(JSON.stringify({ event: 'oracle_agent_cap', plan: agentCtx.plan, which: admission.which }));
       if (turnAdmitted && sessionStub) {

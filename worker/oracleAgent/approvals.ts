@@ -100,6 +100,15 @@ async function stubJson<T>(stub: SessionStub, path: string, body: unknown): Prom
   return { res, data };
 }
 
+/**
+ * Uses the one continue turn a decided card of this account allows. False for a made-up,
+ * undecided, other-account or already-continued card; the caller then charges the account meter.
+ */
+export async function spendCardContinue(stub: SessionStub, actionId: string, requesterId: string): Promise<boolean> {
+  const { res, data } = await stubJson<{ ok?: boolean }>(stub, 'action/continue', { actionId, requesterId });
+  return Boolean(res?.ok && data.ok);
+}
+
 async function finish(stub: SessionStub, actionId: string, ok: boolean, summary: string): Promise<AgentActionView | undefined> {
   const { data } = await stubJson<{ action?: AgentActionView }>(stub, 'action/finish', { actionId, ok, summary });
   return data.action;

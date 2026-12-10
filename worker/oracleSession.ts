@@ -16,6 +16,7 @@
 
 import {
   claimGate,
+  continueGate,
   finishGate,
   listViews,
   parkGate,
@@ -304,6 +305,10 @@ export class OracleSession {
     if (request.method === 'POST' && pathname.endsWith('/action/finish')) {
       const body = (await request.json().catch(() => ({}))) as Parameters<typeof finishGate>[1];
       return this.actionStep((actions, now) => finishGate(actions, body, now));
+    }
+    if (request.method === 'POST' && pathname.endsWith('/action/continue')) {
+      const body = (await request.json().catch(() => ({}))) as Parameters<typeof continueGate>[1];
+      return this.actionStep((actions, now) => continueGate(actions, body, now));
     }
 
     if (request.method === 'POST' && pathname.endsWith('/append')) {

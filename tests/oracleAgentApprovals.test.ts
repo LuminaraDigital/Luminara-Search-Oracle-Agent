@@ -337,4 +337,26 @@ describe('action store', () => {
     expect(Object.keys(kept)).toHaveLength(MAX_AGENT_ACTIONS);
     expect(Object.values(kept).filter((g) => g.status === 'pending')).toHaveLength(4);
   });
+
+  it('allows one continue turn per decided card of the same account, and nothing else', async () => {
+    const { parkGate, claimGate, finishGate, continueGate, refreshActions, AGENT_ACTION_TTL_MS } = await import('../worker/oracleAgent/actionStore');
+    const actions = {};
+    const never = () => false;
+    const id = '99999999-9999-4999-8999-999999999999';
+    parkGate(actions, { actionId: id, toolName: 't', requesterId: 'acct_a' }, 1, null, never);
+    expect(continueGate(actions, { actionId: '12345678-1234-4234-8234-123456789012', requesterId: 'acct_a' }, 2).status).toBe(404);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 2).body).toMatchObject({ ok: false, status: 'not_decided' });
+    claimGate(actions, { actionId: id, requesterId: 'acct_a', approved: true }, 3);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 4).body).toMatchObject({ ok: false, status: 'not_decided' });
+    finishGate(actions, { actionId: id, ok: true, summary: 'Watch created.' }, 5);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_b' }, 6).status).toBe(403);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 6)).toMatchObject({ status: 200, changed: true });
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 7).body).toMatchObject({ ok: false, status: 'already_continued' });
+
+    // An expired card was never decided by the user, so it earns no continue turn.
+    const late = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    parkGate(actions, { actionId: late, toolName: 't', requesterId: 'acct_a' }, 10, null, never);
+    refreshActions(actions, 10 + AGENT_ACTION_TTL_MS);
+    expect(continueGate(actions, { actionId: late, requesterId: 'acct_a' }, 11).body).toMatchObject({ ok: false, status: 'not_decided' });
+  });
 });

@@ -176,6 +176,31 @@ describe('Oracle chat with the tool loop on (Free plan)', () => {
     expect(String(lastUser?.content)).not.toContain('email everyone');
   });
 
+  it('charges a continue turn to the account meter unless it names a decided card, once', async () => {
+    const env = await makeEnv();
+    const stub = env.ORACLE_SESSION!.get(env.ORACLE_SESSION!.idFromName('acct_free1:sess_fb:free1'));
+    const post = (path: string, body: unknown) =>
+      stub.fetch(`https://oracle-session/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const cardId = '55555555-5555-4555-8555-555555555555';
+    expect((await post('action/park', { actionId: cardId, toolName: 'create_watch', requesterId: 'acct_free1', args: {} })).status).toBe(200);
+    expect((await post('action/claim', { actionId: cardId, requesterId: 'acct_free1', approved: false })).status).toBe(200);
+
+    for (let i = 0; i < 5; i++) {
+      fakeGroq([{ text: `Answer ${i}.` }]);
+      expect((await chat(env, { message: `q${i}` })).res.status).toBe(200);
+    }
+    // The Free day is used up. A made-up card id does not open a free turn.
+    fakeGroq([{ text: 'should not run' }]);
+    const forged = await chat(env, { kind: 'continue', actionId: '44444444-4444-4444-8444-444444444444' });
+    expect(forged.res.status).toBe(429);
+    expect(JSON.parse(forged.text)).toMatchObject({ code: 'AGENT_CAP', which: 'account' });
+    // The card this account rejected earns exactly one continue turn.
+    fakeGroq([{ text: 'Picked up from the card.' }]);
+    expect((await chat(env, { kind: 'continue', actionId: cardId })).res.status).toBe(200);
+    fakeGroq([{ text: 'should not run' }]);
+    expect((await chat(env, { kind: 'continue', actionId: cardId })).res.status).toBe(429);
+  });
+
   it('gives the turn back and tells the client to fall back when the model is down', async () => {
     const env = await makeEnv();
     globalThis.fetch = vi.fn(async () => new Response('down', { status: 500 })) as unknown as typeof fetch;
