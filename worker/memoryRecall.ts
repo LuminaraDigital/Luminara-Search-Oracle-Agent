@@ -12,7 +12,7 @@
  */
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
-import { resolveVectorProvider, searchMemoryVectors } from './memoryRag';
+import { factIdFromVectorId, resolveVectorProvider, searchActiveMemory, searchMemoryVectors } from './memoryRag';
 import { memoryLlmExtractEnabled } from './memoryExtract';
 import { flagEnabled } from './preprodFlags';
 import { billingId, json, withinBudget } from './workerUtils';
@@ -112,14 +112,6 @@ async function ftsHits(db: D1Database, accountId: string, query: string, project
   return (rows.results || []).map((r) => ({ id: r.id, text: r.text, kind: r.kind || 'fact', score: -r.rank }));
 }
 
-/** Vector ids are `${accountId}:${factId}` (Azure stores ':' as '_'). */
-function factIdFromVectorId(accountId: string, vectorId: string): string {
-  for (const prefix of [`${accountId}:`, `${accountId.replace(/[^a-zA-Z0-9_-]/g, '_')}_`]) {
-    if (vectorId.startsWith(prefix)) return vectorId.slice(prefix.length);
-  }
-  return vectorId;
-}
-
 /**
  * Vector hits, kept only if the fact is still recallable in D1 (same filter as full-text search),
  * with text and kind read from D1 rather than from index metadata. Empty without a vector index.
@@ -196,7 +188,7 @@ export async function recallBlock(
       facts: hits.map((h) => h.text),
     };
   }
-  const hits = await searchMemoryVectors(env, accountId, query, 5);
+  const hits = await searchActiveMemory(env, accountId, query, 5);
   if (!hits.length) return NO_RECALL;
   const lines = hits.map((h, i) => `${i + 1}. (${h.score.toFixed(2)}) ${h.text}`).join('\n');
   // Memory may contain attacker-influenced chat extracts; fence before system prompt merge.

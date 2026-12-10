@@ -57,6 +57,8 @@ const PATH_ALIASES: Record<string, AppView> = {
   lab: AppView.ECOSYSTEM_HUB,
   onboarding: AppView.BUSINESS_DNA,
   'enquiry-desk': AppView.ENQUIRY_DESK,
+  browser: AppView.BROWSER_VM,
+  'browser-vm': AppView.BROWSER_VM,
   desktop: AppView.LANDING,
   ...Object.fromEntries(HUB_PAGES.map((page) => [page.path.slice(1), AppView.COMPARE])),
   [LEARN_PATH.slice(1)]: AppView.LEARN,
@@ -83,6 +85,8 @@ const HASH_TO_VIEW: Record<string, AppView> = {
   LABS: AppView.ECOSYSTEM_HUB,
   ONBOARDING: AppView.BUSINESS_DNA,
   'ENQUIRY-DESK': AppView.ENQUIRY_DESK,
+  BROWSER: AppView.BROWSER_VM,
+  'BROWSER-VM': AppView.BROWSER_VM,
 };
 
 /**
