@@ -5,6 +5,17 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Shared tokens and cards (Track TM0b)
+
+- New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom
+  properties (`tokens.css` imports them; every value is unchanged), a Kotlin `OrbitTokens.kt`
+  for the coming Orbit Android screens, and Telegram theme fallbacks. `shared/cards/` holds the
+  five Orbit cards (Progress, Approval, Result, Suggestion, Question) as TypeScript types, a
+  versioned JSON Schema, fixtures, `validateCard` and `cardToSentence` (one sentence and one
+  `luminarasuite.com` link; a missing number reads "not measured"), plus a generated Kotlin copy.
+  Nothing user-visible changes. Regenerate with `npm run tokens:generate` and
+  `npm run cards:generate`; tests fail when a generated file is stale. See `shared/README.md`.
+
 ### Orbit on in production
 
 - `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older
