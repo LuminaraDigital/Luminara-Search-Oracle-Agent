@@ -113,12 +113,18 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         subjectEntity: { type: 'string' },
         predicate: { type: 'string' },
         objectEntity: { type: 'string' },
+        saidByOwner: {
+          type: 'boolean',
+          description: 'True when the account owner told you this. It is shown as not confirmed until the owner confirms it in Luminara.',
+        },
       },
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
       const scope = resolveRememberScope(args, ctx);
       if (!scope.ok) return scope.error;
+      // The agent sets saidByOwner itself, so it changes only the label, never the tier.
+      const trust = stampForMcp(ctx.credential?.kind, args.saidByOwner === true);
 
       const subjectEntity = typeof args.subjectEntity === 'string' ? args.subjectEntity.trim() : '';
       const predicate = typeof args.predicate === 'string' ? args.predicate.trim() : '';
@@ -138,7 +144,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
           confidence: typeof args.confidence === 'number' ? args.confidence : 0.85,
           derivation: trustWritesEnabled(ctx.env) ? 'model' : 'user',
           sourceRef: 'mcp',
-          trust: stampForMcp(ctx.credential?.kind),
+          trust,
         });
         if (!edgeRes.ok) return toTextResult(edgeRes.error, undefined, true);
         return toTextResult(
@@ -176,7 +182,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         confidence: typeof args.confidence === 'number' ? args.confidence : undefined,
         supersedesFactId: typeof args.supersedesFactId === 'string' ? args.supersedesFactId : null,
         source: 'mcp',
-        trust: stampForMcp(ctx.credential?.kind),
+        trust,
         allowConstraintMutation: false,
         restrictSupersedeProjectId: isHabitat ? scope.projectId : undefined,
       });

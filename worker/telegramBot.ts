@@ -952,7 +952,7 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
       ? filterChatReply(modelReply, {
           plans: plansOfferedToBuyers(),
           // Remembered facts came from this user's own messages, as in the Oracle chat.
-          userTexts: [...memory.facts, ...history.filter((turn) => turn?.role === 'user').map((turn) => String(turn.content ?? '')), text],
+          userTexts: [...memory.honestyFacts, ...history.filter((turn) => turn?.role === 'user').map((turn) => String(turn.content ?? '')), text],
           allowedHosts: [String(env.WEBAPP_URL || '').replace(/^https?:\/\//i, '').split(/[/:?#]/)[0]],
         })
       : null;

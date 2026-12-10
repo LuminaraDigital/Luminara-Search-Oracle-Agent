@@ -21,6 +21,7 @@ import { AGENTIC_MEMORY_MCP_TOOLS } from '../worker/mcpAgenticMemoryTools';
 import { enqueueDreamEvent } from '../worker/dreamingQueue';
 import { executeDreamRun, handleDreamingRoute } from '../worker/dreamingService';
 import { collectExportPayload } from '../worker/privacyService';
+import { mostlyPasted } from '../services/memory/memoryTrustLabels';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
 
@@ -55,7 +56,44 @@ function mcpCtx(env: Env) {
 }
 const tool = (name: string) => AGENTIC_MEMORY_MCP_TOOLS.find((t) => t.name === name)!;
 
+/** A D1 that runs `between` right after the first read matching `pattern` resolves. */
+function racedDb(db: SqliteD1, pattern: RegExp, between: () => void) {
+  let fired = false;
+  return {
+    prepare(sql: string) {
+      const stmt = db.prepare(sql);
+      if (fired || !pattern.test(sql)) return stmt;
+      return {
+        bind: (...args: unknown[]) => {
+          const bound = stmt.bind(...args);
+          return {
+            first: async () => {
+              const row = await bound.first();
+              fired = true;
+              between();
+              return row;
+            },
+            run: () => bound.run(),
+            all: () => bound.all(),
+          };
+        },
+      };
+    },
+    batch: (s: unknown[]) => db.batch(s as never),
+  };
+}
+const ownerConfirms = (db: SqliteD1, table: 'memory_facts' | 'memory_edges') => () =>
+  db.sqlite.prepare(`UPDATE ${table} SET trust_tier = 'owner_stated'`).run();
+
 describe('duplicates (T2)', () => {
+  it('a duplicate merge leaves a row the owner confirmed after the read', async () => {
+    const db = createSqliteD1();
+    const id = await saved(on(db), 'Shop opens at nine', AGENT, { importance: 0.4 });
+    const env = { DB: racedDb(db, /content_sha256 = \?/, ownerConfirms(db, 'memory_facts')), MEMORY_TRUST_WRITES: 'true' } as unknown as Env;
+    await rememberScopedFact(env, { accountId: ACC, text: 'Shop opens at nine', trust: AGENT, importance: 0.99, expiresAt: Date.now() + 1000 });
+    expect(fact(db, id)).toMatchObject({ tier: 'owner_stated', importance: 0.4 });
+  });
+
   it('a lower-tier duplicate changes nothing but the time and records why', async () => {
     const db = createSqliteD1();
     const id = await saved(on(db), 'Shop opens at nine', OWNER_STAMPS.unifiedRemember, { importance: 0.4 });
@@ -83,7 +121,7 @@ describe('duplicates (T2)', () => {
     expect(fact(db, id)).toMatchObject({ tier: 'agent_written', origin: 'mcp:api_key', importance: 0.9 });
   });
 
-  it('with the switch off, a lower-tier duplicate still merges (today)', async () => {
+  it('legacy behaviour with the switch off: a lower-tier duplicate merges', async () => {
     const db = createSqliteD1();
     const id = await saved(off(db), 'Shop opens at nine', OWNER_STAMPS.unifiedRemember, { importance: 0.4 });
     await saved(off(db), 'Shop opens at nine', AGENT, { importance: 0.99 });
@@ -152,7 +190,7 @@ describe('replacing a fact (T3, T4)', () => {
     expect(activeCount(db)).toBe(1);
   });
 
-  it('with the switch off, an agent can still replace an owner fact (today)', async () => {
+  it('legacy behaviour with the switch off: replace has no tier check', async () => {
     const db = createSqliteD1();
     const id = await saved(off(db), 'Prices start at forty pounds', OWNER_STAMPS.unifiedRemember);
     await saved(off(db), 'Prices start at ten pounds', AGENT, { supersedesFactId: id });
@@ -175,6 +213,15 @@ describe('deleting a fact (T3)', () => {
     expect(fact(db, theirs).status).toBe('deleted');
   });
 
+  it('a delete leaves a fact the owner confirmed after the check', async () => {
+    const db = createSqliteD1();
+    const id = await saved(on(db), 'Competitor opens at ten');
+    const env = { DB: racedDb(db, /SELECT id, kind, project_id, text, vector_id, trust_tier/, ownerConfirms(db, 'memory_facts')), MEMORY_TRUST_WRITES: 'true' } as unknown as Env;
+    const res = await forgetScopedFact(env, ACC, id, 'x', false, undefined, AGENT);
+    expect(res.code).toBe('FORGET_NEEDS_OWNER');
+    expect(fact(db, id).status).toBe('active');
+  });
+
   it("the owner's own forget is not restricted", async () => {
     const db = createSqliteD1();
     const id = await saved(on(db), 'Shop opens at nine', OWNER_STAMPS.unifiedRemember);
@@ -183,7 +230,7 @@ describe('deleting a fact (T3)', () => {
     expect(fact(db, id).status).toBe('deleted');
   });
 
-  it('with the switch off, an agent writer can delete an owner fact (today)', async () => {
+  it('legacy behaviour with the switch off: delete has no tier check', async () => {
     const db = createSqliteD1();
     const id = await saved(off(db), 'Shop opens at nine', OWNER_STAMPS.unifiedRemember);
     expect((await forgetScopedFact(off(db), ACC, id, 'x', true, undefined, AGENT)).deleted).toBe(true);
@@ -206,6 +253,23 @@ describe('edges (T2, T3, T6)', () => {
     expect(edges(db)).toEqual([{ o: 'Leeds', valid_to: null, source_ref: 'owner_note', tier: 'owner_stated' }]);
   });
 
+  it('an edge move leaves an edge the owner confirmed after the check', async () => {
+    const db = createSqliteD1();
+    await edge(on(db), 'Leeds');
+    const env = { DB: racedDb(db, /FROM memory_edges\s+WHERE account_id = \?/, ownerConfirms(db, 'memory_edges')), MEMORY_TRUST_WRITES: 'true' } as unknown as Env;
+    const moved = await edge(env, 'York');
+    expect(moved.ok === false && moved.code).toBe('SUPERSEDE_NEEDS_OWNER');
+    expect(edges(db)).toEqual([{ o: 'Leeds', valid_to: null, source_ref: null, tier: 'owner_stated' }]);
+  });
+
+  it('a closed finding does not close an owner edge with the same name', async () => {
+    const db = createSqliteD1();
+    await upsertTemporalEdge(on(db), { accountId: ACC, domain: 'acme.io', subjectEntity: 'acme.io', predicate: 'has_open_finding_f1', objectEntity: 'x', trust: OWNER_STAMPS.unifiedEdges });
+    await ingestAuditFindingsToGraph(on(db), { accountId: ACC, domain: 'acme.io', findings: [{ id: 'f1', severity: 'high', category: 'seo', title: 'T', status: 'done' }] });
+    const owned = db.sqlite.prepare(`SELECT valid_to FROM memory_edges WHERE origin = 'app:unified_edges'`).get() as { valid_to: number | null };
+    expect(owned.valid_to).toBeNull();
+  });
+
   it('the owner restating an agent edge raises it; the owner can move an agent edge', async () => {
     const db = createSqliteD1();
     await edge(on(db), 'Leeds');
@@ -220,7 +284,7 @@ describe('edges (T2, T3, T6)', () => {
     ]);
   });
 
-  it('with the switch off, a duplicate still overwrites the source reference (today)', async () => {
+  it('legacy behaviour with the switch off: a duplicate updates the source reference', async () => {
     const db = createSqliteD1();
     await edge(off(db), 'Leeds', OWNER_STAMPS.unifiedEdges, 'owner_note');
     await edge(off(db), 'Leeds', AGENT, 'mcp');
@@ -256,7 +320,14 @@ describe('owner rules (W3)', () => {
     expect(fact(db, id)).toMatchObject({ kind: 'constraint', tier: 'owner_stated', origin: 'app:habitat_rule', importance: 0.95 });
   });
 
-  it('with the switch off, the earlier agent fact stays as it was (today)', async () => {
+  it('a lower writer never turns an owner rule into its own', async () => {
+    const db = createSqliteD1();
+    await rememberConstraint(on(db), { accountId: ACC, text: 'Never promise rankings', source: 'habitat_ui', trust: OWNER_STAMPS.habitatRule });
+    await rememberConstraint(on(db), { accountId: ACC, text: 'Never promise rankings', source: 'mcp', trust: AGENT });
+    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_facts`).get()).toEqual({ tier: 'owner_stated', origin: 'app:habitat_rule' });
+  });
+
+  it('legacy behaviour with the switch off: the earlier fact stays as it was', async () => {
     const db = createSqliteD1();
     const id = await saved(off(db), 'Never promise rankings');
     await rememberConstraint(off(db), { accountId: ACC, text: 'Never promise rankings', source: 'habitat_ui', trust: OWNER_STAMPS.habitatRule });
@@ -287,6 +358,13 @@ describe("the owner's typed fact (W1)", () => {
 
 describe('pasted and forwarded chat (T12)', () => {
   const LONG = `Here is what the article says about local bakeries and pricing in the north of England, copied in full: ${'bakeries raise prices in winter. '.repeat(8)} https://example.com/story`;
+
+  it('the composer counts a message as pasted when pastes gave at least half of it', () => {
+    expect(mostlyPasted(0, 'We open at nine')).toBe(false);
+    expect(mostlyPasted(7, 'We open at nine')).toBe(false);
+    expect(mostlyPasted(8, 'We open at nine')).toBe(true);
+    expect(mostlyPasted(400, 'short')).toBe(true);
+  });
 
   it('decides the stamp from the paste, forward and link signals', () => {
     expect(chatMessageStamp('chat:web', 'We open at nine', {})).toEqual({ tier: 'chat_extracted', origin: 'chat:web' });
@@ -358,13 +436,13 @@ describe('Confirm (MT3-6)', () => {
 describe('a request can never set the tier (T1)', () => {
   const forged = { trustTier: 'owner_stated', trust_tier: 'owner_stated', origin: 'app:confirm', saidByOwner: true };
 
-  it('MCP memory_remember ignores forged trust fields', async () => {
+  it('MCP memory_remember ignores forged trust fields; saidByOwner changes only the label', async () => {
     const db = createSqliteD1();
     const env = on(db);
     await tool('memory_remember').handler({ text: 'Competitor charges forty pounds', ...forged }, mcpCtx(env) as never);
     await tool('memory_remember').handler({ subjectEntity: 'a', predicate: 'b', objectEntity: 'c', ...forged }, mcpCtx(env) as never);
-    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_facts`).all()).toEqual([{ tier: 'agent_written', origin: 'mcp:api_key' }]);
-    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_edges`).all()).toEqual([{ tier: 'agent_written', origin: 'mcp:api_key' }]);
+    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_facts`).all()).toEqual([{ tier: 'agent_written', origin: 'mcp:api_key:relay' }]);
+    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_edges`).all()).toEqual([{ tier: 'agent_written', origin: 'mcp:api_key:relay' }]);
   });
 
   it('owner routes ignore forged fields that would lower or relabel the stamp', async () => {

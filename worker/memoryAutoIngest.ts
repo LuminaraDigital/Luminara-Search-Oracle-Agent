@@ -28,7 +28,7 @@ import {
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import { SYSTEM_STAMPS, chatStamp, trustWritesEnabled } from './memoryTrust';
 
-/** Finding and weekly-decision text comes from the client, so with trust writes on it is not called verified. */
+/** With trust writes on, finding and weekly-decision edges are derived by rule (plan T6). */
 function findingDerivation(env: Env): MemoryEdgeDerivation {
   return trustWritesEnabled(env) ? 'rule' : 'verified';
 }
@@ -383,7 +383,9 @@ export async function ingestAuditFindingsToGraph(
         await env.DB.prepare(
           `UPDATE memory_edges
            SET valid_to = ?
-           WHERE account_id = ? AND LOWER(domain) = LOWER(?) AND predicate = ? AND valid_to IS NULL`,
+           WHERE account_id = ? AND LOWER(domain) = LOWER(?) AND predicate = ? AND valid_to IS NULL${
+             trustWritesEnabled(env) ? ` AND trust_tier = 'external'` : ''
+           }`,
         )
           .bind(now, input.accountId, domain, openPredicate)
           .run();

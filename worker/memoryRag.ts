@@ -244,6 +244,7 @@ export async function searchMemoryVectors(
   accountId: string,
   query: string,
   topK = 5,
+  opts: { idsOnly?: boolean } = {},
 ): Promise<MemoryVectorHit[]> {
   const provider = resolveVectorProvider(env);
   // With no vector index the keyword search at the end needs no vector, so nothing is embedded.
@@ -252,7 +253,9 @@ export async function searchMemoryVectors(
   if (provider === 'vectorize' && env.MEMORY_VECTORS) {
     const res = await env.MEMORY_VECTORS.query(values, {
       topK,
-      returnMetadata: 'all',
+      // Vectorize returns at most 20 matches with metadata and more without it; a caller that
+      // re-reads the text from D1 asks for ids only.
+      returnMetadata: opts.idsOnly ? 'none' : 'all',
       filter: { accountId },
     });
     return (res.matches || []).map((m) => ({

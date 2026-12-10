@@ -195,6 +195,6 @@ describe('recallBlock', () => {
 
   it('flag on with no match gives no block', async () => {
     const env = envWith(seed([{ id: 'f1', text: 'We prefer short replies' }]), { MEMORY_RECALL_V2: 'true' });
-    expect(await recallBlock(env, 'acc_a', 'pricing for dentists')).toEqual({ block: '', facts: [] });
+    expect(await recallBlock(env, 'acc_a', 'pricing for dentists')).toEqual({ block: '', facts: [], honestyFacts: [] });
   });
 });

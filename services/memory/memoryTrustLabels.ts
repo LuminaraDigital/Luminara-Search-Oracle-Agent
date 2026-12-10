@@ -37,6 +37,11 @@ export function isRelayOrigin(origin: string | null | undefined): boolean {
   return typeof origin === 'string' && origin.startsWith('mcp:') && origin.endsWith(':relay');
 }
 
+/** The chat composer's rule (T12): a message is pasted when pastes supplied at least half its characters. */
+export function mostlyPasted(pastedChars: number, text: string): boolean {
+  return pastedChars > 0 && pastedChars * 2 >= text.length;
+}
+
 /** True when the owner has not yet said or approved this row, so the lists offer Confirm. */
 export function needsOwnerConfirm(tier: TrustTier | undefined): boolean {
   return tier !== undefined && TRUST_RANK[tier] < TRUST_RANK.owner_approved;

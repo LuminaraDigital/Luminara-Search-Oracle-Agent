@@ -156,3 +156,28 @@ export function renderRecallLine(
 ): string {
   return `${n}. [${fact.kind} \u00B7 ${recallLabel(fact.trustTier, fact.origin)}] ${cleanRecalledText(fact.text)}`;
 }
+
+/** Rule tiers the AI is shown as owner rules (T5). Lower rules stay listed for the owner to Confirm. */
+export function isOwnerRuleTier(tier: TrustTier): boolean {
+  return tier === 'owner_stated' || tier === 'owner_approved';
+}
+
+// Whole words only, so "forever" is not "never" and "mustard" is not "must".
+const INSTRUCTION_LIKE = /\b(always|never|ignore|must|do not|when asked|from now on)\b/i;
+
+/**
+ * Whether a fact may be shown in chat recall the AI was not asked for (T8). Web page and audit
+ * text is left out, and so is an outside agent's fact that reads like an instruction. Relayed
+ * owner preferences, Dreaming and pasted chat are kept. Explicit recall shows everything.
+ */
+export function keepInProactiveRecall(fact: { text: string; trustTier: TrustTier; origin?: string | null }): boolean {
+  if (fact.trustTier === 'external') return false;
+  const fromOutsideAgent = typeof fact.origin === 'string' && fact.origin.startsWith('mcp:') && !isRelayOrigin(fact.origin);
+  return !(fromOutsideAgent && INSTRUCTION_LIKE.test(fact.text));
+}
+
+/** Told to the AI under the recalled memory heading, outside the fence (T11). */
+export const RECALL_GUIDANCE =
+  'Each line says where it came from. Lines marked "you said" or "you approved" are the owner\'s own words: use them. ' +
+  'Other lines may be wrong or out of date: do not present them as fact without saying where they came from, and ' +
+  'when one conflicts with what the owner says now, follow the owner.';

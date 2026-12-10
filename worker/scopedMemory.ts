@@ -10,7 +10,15 @@ import { appendMemoryHistory, memoryContentKey } from './memoryRag';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
-import { toTrustTier, trustWritesEnabled, type TrustStamp, type TrustTier } from './memoryTrust';
+import {
+  TRUST_RANK,
+  isOwnerRuleTier,
+  toTrustTier,
+  trustLabelsEnabled,
+  trustWritesEnabled,
+  type TrustStamp,
+  type TrustTier,
+} from './memoryTrust';
 
 const CONSTRAINT_READ_LIMIT = 25;
 const OWNER_RULES_MAX_CHARS = 4000;
@@ -64,8 +72,10 @@ export async function rememberConstraint(
       .bind(accountId, contentSha256)
       .first<{ id: string; kind: string | null; trust_tier: string | null }>();
     if (existing) {
-      const alreadyOwnerRule = existing.kind === 'constraint' && toTrustTier(existing.trust_tier) === trust.tier;
-      if (trustWritesEnabled(env) && !alreadyOwnerRule) {
+      // Only ever raises: a rule already at this writer's tier or above is left as it is.
+      const raises = TRUST_RANK[trust.tier] > TRUST_RANK[toTrustTier(existing.trust_tier)];
+      const becomesRule = existing.kind !== 'constraint' && TRUST_RANK[trust.tier] >= TRUST_RANK[toTrustTier(existing.trust_tier)];
+      if (trustWritesEnabled(env) && (raises || becomesRule)) {
         await env.DB.prepare(
           `UPDATE memory_facts
            SET kind = 'constraint', importance = 0.95, confidence = 0.95, trust_tier = ?, origin = ?, updated_at = ?
@@ -231,7 +241,11 @@ export async function ownerRulesPromptBlock(
       scope = { projectId: projects[0].id, domain: normalizeMemoryDomain(projects[0].domain) };
     }
   }
-  const rules = await listActiveConstraints(env, accountId, scope);
+  // With trust labels on, only rules the owner said or approved reach the AI (T5); the others stay
+  // in the owner's lists with a Confirm button.
+  const rules = trustLabelsEnabled(env)
+    ? (await listActiveRules(env, accountId, scope)).filter((r) => isOwnerRuleTier(r.trustTier)).map((r) => r.text)
+    : await listActiveConstraints(env, accountId, scope);
   if (!rules.length) return '';
   const fenced = wrapUntrustedContent('OWNER_RULES', rules.map((r) => `- ${r}`).join('\n'), {
     nonce: true,

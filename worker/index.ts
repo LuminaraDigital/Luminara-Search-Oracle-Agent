@@ -1777,7 +1777,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         windowSec: 60,
       });
       if (!dual.ok) return withCors(dual.response);
-      return withCors(await confirmMemoryFact(env, who.user, decodeURIComponent(confirmMatch[1])));
+      let factId: string;
+      try {
+        factId = decodeURIComponent(confirmMatch[1]);
+      } catch {
+        return withCors(json({ ok: false, error: 'Invalid fact id' }, 400));
+      }
+      return withCors(await confirmMemoryFact(env, who.user, factId));
     }
     const rag = await handleMemoryRagRoute(request, env, who.user, path);
     if (rag) return withCors(rag);
