@@ -184,12 +184,23 @@
     "BUDGET_ENFORCEMENT": "hard",
     // Homepage hero experiment. Off until the owner turns it on. Staging is the exception.
     "HERO_AB_ENABLED": "false",
+    // Luminara Social in hosted chat. Off until the owner turns it on.
+    "CREW_SOCIAL_ENABLED": "false",
+    // Orbit app shell (Track TM1) for web accounts created on or after ORBIT_SHELL_SINCE. Off until the owner turns it on.
+    "ORBIT_SHELL": "false",
+    "ORBIT_SHELL_SINCE": "",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
-    "CRM_BRIDGE_ENABLED": "true"
+    "CRM_BRIDGE_ENABLED": "true",
+    // Luminara Browser VM Mesh (Cloudflare Service Binding + Durable Object Reverse-WebSocket Fabric).
+    "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
     // Optional secrets (wrangler secret put): SENTRY_DSN, AZURE_AI_SEARCH_KEY, GCP_VERTEX_ACCESS_TOKEN
     // Optional Vectorize: add vectorize binding MEMORY_VECTORS after `wrangler vectorize create luminara-memory`
   },
+
+  "services": [
+    { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+  ],
 
   "durable_objects": {
     "bindings": [
@@ -272,6 +283,9 @@
       "ai": {
         "binding": "AI"
       },
+      "services": [
+        { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+      ],
       "vars": {
         "ENVIRONMENT": "staging",
         "WEBAPP_URL": "https://staging.luminarasuite.com/",
@@ -337,9 +351,15 @@
         "BUDGET_ENFORCEMENT": "soft",
         // Homepage hero experiment. On here so staging can measure it. Production stays off.
         "HERO_AB_ENABLED": "true",
+        // Luminara Social in hosted chat. Off until the owner turns it on.
+        "CREW_SOCIAL_ENABLED": "false",
+        // Orbit app shell (Track TM1): on here for web accounts created on or after ORBIT_SHELL_SINCE. Production stays off.
+        "ORBIT_SHELL": "true",
+        "ORBIT_SHELL_SINCE": "2026-12-10",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
       }
     },
     "production": {
@@ -398,6 +418,9 @@
       "ai": {
         "binding": "AI"
       },
+      "services": [
+        { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
+      ],
       "vars": {
         "ENVIRONMENT": "production",
         "WEBAPP_URL": "https://www.luminarasuite.com/",
@@ -462,9 +485,15 @@
         "BUDGET_ENFORCEMENT": "hard",
         // Homepage hero experiment. Off until the owner turns it on.
         "HERO_AB_ENABLED": "false",
+        // Luminara Social in hosted chat. Off until the owner turns it on.
+        "CREW_SOCIAL_ENABLED": "false",
+        // Orbit app shell (Track TM1): on for web accounts created on or after ORBIT_SHELL_SINCE (UTC day). Owner turned it on 2026-12-10.
+        "ORBIT_SHELL": "true",
+        "ORBIT_SHELL_SINCE": "2026-12-10",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
-        "CRM_BRIDGE_ENABLED": "true"
+        "CRM_BRIDGE_ENABLED": "true",
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
       }
     }
   }

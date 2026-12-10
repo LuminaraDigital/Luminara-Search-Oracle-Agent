@@ -12,6 +12,7 @@ import { QUOTA_CAPACITY_ERROR, refundDailyQuota, spendDailyQuota } from './quota
 import { readRetentionSnapshot } from './referrals';
 import { nichePulseReply } from './ideaScout';
 import { guardPasteReadyCopy } from '../services/audit/healthClaimGuard';
+import { buildCrewStablePrefix } from '../services/prompts/crew';
 import { PUBLIC_PRIVACY_URL, PUBLIC_TERMS_URL } from '../services/legal/privacyCopy';
 import { businessDnaPromptBlock, chatRoute, chatRouteReply, filterChatReply, planPricePromptBlock, TELEGRAM_CHAT_HONESTY_RULES } from './chatHonesty';
 import { formatWeeklyMissionNudge } from '../services/referrals/rules';
@@ -265,15 +266,18 @@ const openAppKeyboard = (env: Env, startParam?: string) => ({
   ]],
 });
 
-export const TELEGRAM_ORACLE_SYSTEM_PROMPT = `Role: You are Oracle Agent for Luminara Suite in Telegram.
-You help founders, marketers, and developers see whether AI answers name their business.
+/**
+ * The bot's system prompt: the Luminara Suite crew prompt for the Oracle on the chat
+ * surface (constitution, role, plain-text rules), then the bot's own notes and the chat
+ * honesty rules. Names only Luminara Suite (tests/crewPrompts.test.ts).
+ */
+export const TELEGRAM_ORACLE_SYSTEM_PROMPT = `${buildCrewStablePrefix('oracle', 'chat')}
 
-Style guidelines:
-- Direct, decisive, and grounded in plain English (8th-grade reading level).
-- Lead with what matters to revenue and what action to ship.
-- Ground advice in search principles: Schema.org JSON-LD structured data, technical crawlability, brand citation velocity, and authoritative third-party references.
-- Keep responses concise (typically 2-4 focused paragraphs or punchy bullet points) suitable for Telegram mobile reading.
-- When an in-depth audit, radar chart, or competitor diff is relevant, remind them they can tap the "Open Luminara Suite" button below for the full visual suite.
+# Notes for this chat
+- You help founders, marketers and developers see whether AI answers name their business.
+- This chat has no tools: it runs no checks and shows no approval cards. For an audit, a fix or an approval, point to the "Open Luminara Suite" button.
+- Lead with what matters to revenue and the one action to ship.
+- Ground advice in search basics: structured data (JSON-LD), pages that crawlers can read, consistent brand facts and trusted third-party mentions.
 
 ${TELEGRAM_CHAT_HONESTY_RULES}`;
 

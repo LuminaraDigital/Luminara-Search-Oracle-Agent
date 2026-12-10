@@ -66,6 +66,7 @@ import { ACCOUNT_MCP_TOOLS } from './mcpAccountTools';
 import { GUIDE_MCP_TOOLS } from './mcpGuideTool';
 import { withRecovery } from './mcpRecovery';
 import { CONVERSION_SPINE_MCP_TOOLS } from './mcpConversionTools';
+import { isBrowserMeshConfigured } from './browserMeshRoute';
 import { PROJECT_HISTORY_MCP_TOOLS } from './mcpProjectHistoryTools';
 import { PROJECT_MONITOR_MCP_TOOLS } from './mcpProjectMonitorTools';
 import { refuseMonitorMeter } from './projectMonitor';
@@ -538,13 +539,13 @@ export function listMcpToolCatalogue(opts: { includeCrmBridge?: boolean } = {}):
 }
 
 /** Tools whose handlers refuse an OAuth connection, so a connector never sees them. */
-const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token', 'compile_review_to_skill']);
+const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token']);
 const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.name));
 
 /** A tool this connection could call and get a real answer from. Directory reviewers run every listed tool. */
 export function isToolListedFor(name: string, ctx: Pick<McpToolContext, 'env' | 'credential'>): boolean {
   if (ctx.credential.kind === 'oauth' && OAUTH_REFUSED_TOOLS.has(name)) return false;
-  if (BROWSER_TOOL_NAMES.has(name) && !(ctx.env.PATCHRIGHT_URL || '').trim()) return false;
+  if (BROWSER_TOOL_NAMES.has(name) && !(ctx.env.PATCHRIGHT_URL || '').trim() && !isBrowserMeshConfigured(ctx.env)) return false;
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) return false;
   return true;
 }

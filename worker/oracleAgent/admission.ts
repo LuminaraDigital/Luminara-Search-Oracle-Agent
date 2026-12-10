@@ -2,8 +2,9 @@
  * Who may start an Oracle agent turn (Blueprint section 6, section 13 items 10, 11, 17).
  *
  * Three daily meters, all failing closed: one global ceiling (a kill switch), per client IP, and
- * per account (by plan). A continue turn after an approval skips the account meter but still
- * counts against the IP and global meters. When a later meter refuses, the earlier ones are given
+ * per account (by plan). A continue turn after a decided card skips the account meter (once per
+ * card, checked by the caller through the session's action/continue) but still counts against the
+ * IP and global meters. When a later meter refuses, the earlier ones are given
  * back; a turn that produced no answer gives all of them back. Over any cap the chat answers
  * AGENT_CAP and the client falls back to today's chat.
  */

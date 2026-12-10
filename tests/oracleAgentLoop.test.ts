@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
-import { GRACE_NOTE, runAgentLoop, stripUncheckedUrls, type LoopEvent } from '../worker/oracleAgent/loop';
+import { GRACE_NOTE, NO_CARD_NOTE, runAgentLoop, stripUncheckedUrls, withoutUnbackedCardClaims, type LoopEvent } from '../worker/oracleAgent/loop';
 import type { CallModel, ChatMessage, ModelRequest, ModelResponse, ModelToolCall } from '../worker/oracleAgent/modelCall';
 import { parseToolCalls } from '../worker/oracleAgent/modelCall';
 import { AGENT_TOOLS, offeredTools, type AgentTool, type AgentToolContext, type ToolOutcome } from '../worker/oracleAgent/toolTable';
@@ -63,6 +63,7 @@ async function runWith(opts: {
   park?: Parameters<typeof runAgentLoop>[0]['park'];
   gone?: () => boolean;
   deadlineAt?: number;
+  cardAlreadyWaiting?: boolean;
 }) {
   const { model, requests } = scripted(opts.responses);
   const events: LoopEvent[] = [];
@@ -78,6 +79,7 @@ async function runWith(opts: {
     park: opts.park ?? (async () => ({ ok: true, actionId: '00000000-0000-4000-8000-000000000000' })),
     isClientGone: opts.gone ?? (() => false),
     deadlineAt: opts.deadlineAt ?? Date.now() + 60_000,
+    cardAlreadyWaiting: opts.cardAlreadyWaiting,
     callModel: model,
     tools: opts.tools,
   });
@@ -428,5 +430,99 @@ describe('check before finishing, narrowed', () => {
       tools: [readTool('get_last_audit'), readTool('live_search')],
     });
     expect(requests).toHaveLength(2);
+  });
+});
+
+describe('approval card claims', () => {
+  // The answer staging sent on 2026-12-10 when rate limits left only the closing call: no card existed.
+  const LIVE_UNBACKED =
+    '**Verdict**  \nA ChatGPT citation watch can be set up for the prompts “best AI visibility audit tool” and “how to get cited by ChatGPT”.\n\n' +
+    '**Next action**  \nI’ll create a watch card that you can approve in Luminara Suite. Approving will start the scheduled checks (no immediate changes to your site, and it can be cancelled anytime).\n\n' +
+    '**Why**  \n- The watch will re‑run AI citation checks for those exact questions on a regular cadence.  \n- No content is altered; only monitoring is added.  \n\n' +
+    '*Please approve the pending watch card in your Inbox to start the monitoring.*';
+
+  it('removes claims of a waiting card when none was stored, and says so', () => {
+    const out = withoutUnbackedCardClaims(LIVE_UNBACKED, false);
+    expect(out).not.toMatch(/approve|pending|inbox|watch card/i);
+    expect(out).toContain('A ChatGPT citation watch can be set up');
+    expect(out).toContain('No content is altered');
+    expect(out.endsWith(NO_CARD_NOTE)).toBe(true);
+  });
+
+  it('leaves the text alone when a card really is waiting', () => {
+    expect(withoutUnbackedCardClaims(LIVE_UNBACKED, true)).toBe(LIVE_UNBACKED);
+  });
+
+  it('leaves honest after-the-card answers alone', () => {
+    // Both seen live on 2026-12-10 after approving and after rejecting a card.
+    const approved =
+      'Watch set up\nYour ChatGPT citation watch for “best AI visibility audit tool” is now active. It will run on the default schedule and alert you whenever ChatGPT starts citing your site.';
+    const rejected = 'Verdict: The citation watch was not approved, so it has not been created.';
+    expect(withoutUnbackedCardClaims(approved, false)).toBe(approved);
+    expect(withoutUnbackedCardClaims(rejected, false)).toBe(rejected);
+  });
+
+  it('keeps everyday sentences that only share words with a card claim', () => {
+    for (const honest of [
+      'Weekly reports land in your inbox every Monday.',
+      'Customers waiting to pay by card leave when checkout is slow.',
+      'Any schema change needs your approval from IT before it ships.',
+      'Ask for approval from your web team, then publish the page.',
+    ]) {
+      expect(withoutUnbackedCardClaims(honest, false)).toBe(honest);
+    }
+  });
+
+  it('keeps an honest claim about a card still waiting from an earlier turn', async () => {
+    const said = 'The card above is still waiting for your approval.';
+    const { result } = await runWith({ responses: [text(said), text(said)], tools: [readTool('get_last_audit')], cardAlreadyWaiting: true });
+    expect(result.text).toBe(said);
+  });
+
+  it('applies the check to the answer the loop returns', async () => {
+    const { result } = await runWith({
+      // The check-before-finish note asks once more; the model repeats the claim.
+      responses: [text('Done. Please approve the pending card above to start it.'), text('Done. Please approve the pending card above to start it.')],
+      tools: [readTool('get_last_audit')],
+    });
+    expect(result.text).not.toMatch(/approve/i);
+    expect(result.text).toContain(NO_CARD_NOTE);
+  });
+
+  const external = (prepare: AgentTool['prepare']): AgentTool => ({
+    name: 'do_outside',
+    description: 'd',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    effect: 'external',
+    paid: false,
+    status: 'Preparing',
+    gate: () => null,
+    prepare,
+    execute: vi.fn(),
+  });
+
+  it('offers no card when the thing already exists, and tells the model it exists', async () => {
+    const park = vi.fn();
+    const { result, requests } = await runWith({
+      responses: [tools(call('do_outside', {}, 'c1')), text('That watch is already running.')],
+      tools: [external(async () => ({ ok: false, exists: true, error: 'A chatgpt watch on acme.com for these prompts is already running' }))],
+      park,
+    });
+    expect(park).not.toHaveBeenCalled();
+    expect(result.receipts[0]).toMatchObject({ status: 'blocked', summary: 'do_outside: no card (already exists)' });
+    const toolMsg = requests[1].messages.find((m) => m.role === 'tool') as Extract<ChatMessage, { role: 'tool' }>;
+    expect(toolMsg.content).toMatch(/already exists and no new card was created/);
+  });
+
+  it('points to the card already waiting instead of adding a second one', async () => {
+    const { result, events } = await runWith({
+      responses: [tools(call('do_outside', {}, 'c1')), text('The card above is still waiting for your approval.')],
+      tools: [external(async () => ({ ok: true, args: { a: 1 }, preview: 'p', costNote: '' }))],
+      park: async () => ({ ok: false, error: 'the same card is already waiting for the user in this chat', alreadyWaiting: true }),
+    });
+    expect(events.some((e) => e.type === 'needs_approval')).toBe(false);
+    expect(result.receipts[0]).toMatchObject({ status: 'blocked', summary: 'do_outside: the same card is already waiting' });
+    // A card really is waiting, so saying so stays.
+    expect(result.text).toBe('The card above is still waiting for your approval.');
   });
 });

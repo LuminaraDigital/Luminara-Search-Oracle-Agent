@@ -3,7 +3,7 @@
  * recurring probes, so it is only ever an approval card until the user approves it).
  */
 import { saveAgentReport } from '../../agentReportService';
-import { createCitationWatch } from '../../citationWatch';
+import { createCitationWatch, findWatchForPromptSet } from '../../citationWatch';
 import { entitlementsFor } from '../../../services/plans/planEntitlements';
 import { parsePromptList } from '../../../services/promptList';
 import { CITATION_WATCH_ENGINES, isCitationWatchEngine, isWatchCadence } from '../../../services/citationWatch/types';
@@ -76,6 +76,10 @@ export const createWatchTool: AgentTool = {
     if (!isCitationWatchEngine(engine)) return { ok: false, error: `engine must be one of ${CITATION_WATCH_ENGINES.join(', ')}.` };
     const parsed = parsePromptList(args.prompts);
     if (!parsed.ok) return { ok: false, error: parsed.error };
+    // An active watch for the same prompt set cannot be created twice, so no card is offered for one.
+    if (await findWatchForPromptSet(ctx.env, ctx.accountId, domain, engine, parsed.prompts)) {
+      return { ok: false, exists: true, error: `A ${engine} watch on ${domain} for these prompts is already running` };
+    }
     const plan = entitlementsFor(ctx.plan);
     const cadenceRaw = str(args.cadence, 20);
     const cadence = cadenceRaw && isWatchCadence(cadenceRaw) ? cadenceRaw : String(plan.scheduledReaudit);

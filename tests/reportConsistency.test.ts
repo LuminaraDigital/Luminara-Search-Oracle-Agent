@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AuditReportArticle } from '../components/audit/AuditReportArticle';
 import { EnquiryDeskView } from '../components/suite/EnquiryDeskView';
 import { crawlerFixes } from '../services/audit/crawlerFixes';
-import { withTopCrawlerMove } from '../services/audit/reportBlocks';
+import { parseAuditReport, reportFixListRows, withTopCrawlerMove } from '../services/audit/reportBlocks';
 import { plainCustomerReport } from '../services/audit/reportColumnGate';
 
 const failedCrawlerChecks = [
@@ -68,6 +68,66 @@ describe('the written report agrees with the top fix', () => {
       domain: 'example.com',
     }));
     expect(html).toContain('No fixes were recorded');
+  });
+});
+
+describe('a shared report with only its markdown', () => {
+  // The /share/<token> page passes the stored markdown and no structured findings or crawler rows.
+  const sharedReport = (fixList: string) => [
+    '# Luminara: Web search check for luminarasuite.com',
+    '',
+    '## 1. One move this week',
+    '',
+    'Write fuller answers on thin pages.',
+    '',
+    '## 2. Plain verdict',
+    '',
+    'The page is reachable.',
+    '',
+    '## 3. Fix list',
+    '',
+    fixList,
+  ].join('\n');
+  const oneRow = sharedReport([
+    '| Task | Plain issue | Priority |',
+    '| --- | --- | --- |',
+    '| Write fuller answers on thin pages | This page is too short | High |',
+  ].join('\n'));
+
+  const render = (markdown: string) => renderToStaticMarkup(createElement(AuditReportArticle, {
+    markdown,
+    measured: true,
+    findings: [],
+    domain: 'luminarasuite.com',
+  }));
+
+  it('counts and lists the fix from the report fix list instead of saying there are none', () => {
+    const html = render(oneRow);
+    expect(html).not.toContain('No fixes on this audit');
+    expect(html).not.toContain('No fixes were recorded');
+    expect(html).toContain('1 fix listed in this report');
+    const fixesSection = html.slice(html.indexOf('id="audit-fixes"'), html.indexOf('</section>', html.indexOf('id="audit-fixes"')));
+    expect(fixesSection).toContain('Write fuller answers on thin pages');
+    expect(fixesSection).toContain('This page is too short');
+  });
+
+  it('still says there are no fixes when the fix list has no real row', () => {
+    const html = render(sharedReport('Not measured.'));
+    expect(html).toContain('No fixes were recorded');
+    expect(html).not.toContain('listed in this report');
+  });
+
+  it('reads the fix list rows by column name and skips placeholder rows', () => {
+    const doc = parseAuditReport(sharedReport([
+      '| Priority | Task | Plain issue |',
+      '| --- | --- | --- |',
+      '| High | Write fuller answers on thin pages | This page is too short |',
+      '| Not measured | Not measured | Not measured |',
+      '| Low |  | Missing task |',
+    ].join('\n')));
+    expect(reportFixListRows(doc)).toEqual([
+      { task: 'Write fuller answers on thin pages', issue: 'This page is too short', priority: 'High' },
+    ]);
   });
 });
 

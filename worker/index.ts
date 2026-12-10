@@ -33,6 +33,7 @@
  */
 
 import type { Env } from './env';
+import { orbitShellHealth } from './orbitShell';
 import type { HostedIdentity } from './userTypes';
 import { validateInitData, createTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, verifyFirebaseIdToken } from './firebaseAuth';
@@ -95,6 +96,7 @@ import { getActiveSubscription, mapHostedEntitlement, readQuotaSnapshot } from '
 import { handleReferralRoute } from './referrals';
 import { handleIdeaScoutRoute } from './ideaScout';
 import { proxySidecar, isSidecarConfigured, type SidecarId } from './sidecarRelay';
+import { handleBrowserMeshRoute, isBrowserMeshConfigured } from './browserMeshRoute';
 import { proxyProvider, PROVIDERS } from './providerRelay';
 import { runSentinelScan, handleSentinelRoute } from './sentinel';
 import { handleEntityEnrichment } from './enrichmentService';
@@ -215,6 +217,7 @@ import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlFo
 import { reportBrandForAccount } from './reportBrand';
 import { createApiKey, listApiKeys, revokeApiKey } from './apiKeyService';
 import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
 
@@ -458,7 +461,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         // The public Stars catalogue. The account panel in the Mini App builds its plan buttons
         // from this; without it the panel has nothing to list.
         plans: publicPlanCatalogue(),
-        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
         // Oracle chat runs its tool loop for every signed-in plan (worker/oracleAgent).
         oracleAgent: isOracleServerEnabled(env) && isOracleAgentEnabled(env),
         trust: { receiptsEnabled: isTrustReceiptsEnabled(env), domainVerifyEnabled: isDomainVerifyEnabled(env) },
@@ -486,6 +489,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         languagetool: isSidecarConfigured(env, 'languagetool'),
         umami: isSidecarConfigured(env, 'umami'),
       },
+      browserMesh: isBrowserMeshConfigured(env),
+      browserMeshUrl: (env.BROWSER_MESH_URL || 'https://browser.luminarasuite.com').replace(/\/+$/, ''),
       telegram: Boolean(env.BOT_TOKEN),
       firebase: Boolean(env.FIREBASE_PROJECT_ID),
       appCheckRequired: String(env.REQUIRE_APP_CHECK || '').toLowerCase() === 'true',
@@ -499,7 +504,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       tonPricing: TON_PRICING,
       jettonPricing: JETTON_PRICING,
       jettonCheckout: JETTON_CHECKOUT_LIVE,
-      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
       chainNetwork,
       xdcRpcOk,
       proofAnchorEnabled: String(env.PROOF_ANCHOR_ENABLED || '').toLowerCase() === 'true',
@@ -1058,6 +1063,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return withCors(proxySidecar(request, env, s[1] as SidecarId, s[2]));
   }
 
+  if (path === '/browser' || path.startsWith('/browser/')) {
+    const res = await handleBrowserMeshRoute(request, env, path);
+    return res.status === 101 ? res : withCors(res);
+  }
+
   if (path === '/telegram/webhook') {
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     if (!env.BOT_TOKEN) return json({ error: 'BOT_TOKEN not configured' }, 503);
@@ -1470,6 +1480,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const body = (read.value || {}) as { promptBody?: string; modelHint?: string; notes?: string };
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
+      }
+      const foreignBrands = findForeignBrands(body.promptBody);
+      if (foreignBrands.length) {
+        return withCors(json({
+          ok: false,
+          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+          code: 'PROMPT_NAMES_OTHER_BRAND',
+        }, 400));
       }
       try {
         const { version } = await upsertAgentSkillVersion(env, {

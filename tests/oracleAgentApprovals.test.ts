@@ -118,6 +118,39 @@ describe('approval cards', () => {
     expect((await watchCount(env))?.n).toBe(1);
   });
 
+  it('offers no second card for a watch that already exists (seen live after approving)', async () => {
+    const env = makeEnv();
+    await addProject(env, 'acct_a', 'proj_1', 'acme.com');
+    const { stub } = sessionStub();
+    const { actionId } = await parkWatch(env, stub);
+    expect(await decideAction({ env, user, stub, actionId, approved: true, byokHeader: null })).toMatchObject({ status: 'approved_done' });
+    const ctx = await buildAgentToolContext({ env, user, projectId: 'proj_1', byokHeader: null, runId: null });
+    const again = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['best plumber near me', 'emergency plumber'] }, ctx);
+    expect(again).toMatchObject({ ok: false, exists: true, error: expect.stringContaining('already running') });
+    // A different prompt set still gets a card.
+    const other = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['plumber open now'] }, ctx);
+    expect(other.ok).toBe(true);
+    // Once the watch is stopped, the same set may be started again (the unique index is active rows only).
+    await env.DB!.prepare(`UPDATE citation_watches SET active = 0`).run();
+    const restart = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['best plumber near me', 'emergency plumber'] }, ctx);
+    expect(restart.ok).toBe(true);
+  });
+
+  it('stores no second card while an identical one is waiting', async () => {
+    const env = makeEnv();
+    await addProject(env, 'acct_a', 'proj_1', 'acme.com');
+    const { stub } = sessionStub();
+    const first = await parkWatch(env, stub);
+    const ctx = await buildAgentToolContext({ env, user, projectId: 'proj_1', byokHeader: null, runId: null });
+    const tool = agentToolByName('create_watch')!;
+    const second = await parkAction({ stub, tool, prepared: first.prepared as Extract<typeof first.prepared, { ok: true }>, ctx, turnId: 'turn_2' });
+    expect(second).toMatchObject({ ok: false, alreadyWaiting: true });
+    // Once the first is decided, the same card may be proposed again (here: after a reject).
+    await decideAction({ env, user, stub, actionId: first.actionId, approved: false, byokHeader: null });
+    const third = await parkAction({ stub, tool, prepared: first.prepared as Extract<typeof first.prepared, { ok: true }>, ctx, turnId: 'turn_3' });
+    expect(third.ok).toBe(true);
+  });
+
   it('runs once when two approvals race', async () => {
     const env = makeEnv();
     await addProject(env, 'acct_a', 'proj_1', 'acme.com');
@@ -336,5 +369,27 @@ describe('action store', () => {
     const kept = refreshActions(many as never, 100).actions;
     expect(Object.keys(kept)).toHaveLength(MAX_AGENT_ACTIONS);
     expect(Object.values(kept).filter((g) => g.status === 'pending')).toHaveLength(4);
+  });
+
+  it('allows one continue turn per decided card of the same account, and nothing else', async () => {
+    const { parkGate, claimGate, finishGate, continueGate, refreshActions, AGENT_ACTION_TTL_MS } = await import('../worker/oracleAgent/actionStore');
+    const actions = {};
+    const never = () => false;
+    const id = '99999999-9999-4999-8999-999999999999';
+    parkGate(actions, { actionId: id, toolName: 't', requesterId: 'acct_a' }, 1, null, never);
+    expect(continueGate(actions, { actionId: '12345678-1234-4234-8234-123456789012', requesterId: 'acct_a' }, 2).status).toBe(404);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 2).body).toMatchObject({ ok: false, status: 'not_decided' });
+    claimGate(actions, { actionId: id, requesterId: 'acct_a', approved: true }, 3);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 4).body).toMatchObject({ ok: false, status: 'not_decided' });
+    finishGate(actions, { actionId: id, ok: true, summary: 'Watch created.' }, 5);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_b' }, 6).status).toBe(403);
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 6)).toMatchObject({ status: 200, changed: true });
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 7).body).toMatchObject({ ok: false, status: 'already_continued' });
+
+    // An expired card was never decided by the user, so it earns no continue turn.
+    const late = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    parkGate(actions, { actionId: late, toolName: 't', requesterId: 'acct_a' }, 10, null, never);
+    refreshActions(actions, 10 + AGENT_ACTION_TTL_MS);
+    expect(continueGate(actions, { actionId: late, requesterId: 'acct_a' }, 11).body).toMatchObject({ ok: false, status: 'not_decided' });
   });
 });

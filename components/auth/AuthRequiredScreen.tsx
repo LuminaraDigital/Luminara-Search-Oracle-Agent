@@ -59,7 +59,9 @@ export const AuthRequiredScreen: React.FC<{
   onClose?: () => void;
   /** Pay by card opened this wall. Copy stays on creating an account, never "Welcome back". */
   forCardCheckout?: boolean;
-}> = ({ auth, featureView, initialMode = 'signin', onBackToMarketing, isModal, onClose, forCardCheckout = false }) => {
+  /** Run Instant Audit opened this wall for a guest. Copy only. */
+  forGuestAudit?: boolean;
+}> = ({ auth, featureView, initialMode = 'signin', onBackToMarketing, isModal, onClose, forCardCheckout = false, forGuestAudit = false }) => {
   const headingId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -190,7 +192,11 @@ export const AuthRequiredScreen: React.FC<{
   const featureNote = featureExplanation(featureView);
   const heading = forCardCheckout
     ? (mode === 'signup' ? 'Create your free account' : 'Sign in to pay by card')
-    : (mode === 'signup' ? 'Create your free account' : 'Welcome back');
+    : mode === 'signup'
+      ? 'Create your free account'
+      : forGuestAudit
+        ? 'Sign in or create a free account'
+        : 'Welcome back';
   const subtitle = forCardCheckout
     ? CARD_CHECKOUT_ACCOUNT_LINE
     : (mode === 'signup'
