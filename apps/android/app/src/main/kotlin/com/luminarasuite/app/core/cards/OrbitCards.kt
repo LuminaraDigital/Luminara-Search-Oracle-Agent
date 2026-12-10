@@ -7,8 +7,8 @@
 // field is always written, and a card that omits one is rejected.
 package com.luminarasuite.app.core.cards
 
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -135,7 +135,10 @@ val OrbitCardJson: Json =
         encodeDefaults = true
     }
 
-/** Reads `version` and `kind` first, then decodes the matching class. Returns null for anything it cannot read; never throws. */
+/**
+ * Reads `version` and `kind` first, then decodes the matching class.
+ * Returns null for anything it cannot read; never throws.
+ */
 fun decodeOrbitCard(json: String): OrbitCard? =
     try {
         val root = OrbitCardJson.parseToJsonElement(json) as? JsonObject
@@ -153,8 +156,8 @@ fun decodeOrbitCard(json: String): OrbitCard? =
                 else -> null
             }
         }
-    } catch (e: SerializationException) {
+    } catch (ignored: SerializationException) {
         null
-    } catch (e: IllegalArgumentException) {
+    } catch (ignored: IllegalArgumentException) {
         null
     }
