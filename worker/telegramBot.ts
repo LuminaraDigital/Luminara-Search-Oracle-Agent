@@ -991,7 +991,7 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
     // and store as the Oracle chat, so web and Telegram fill one account memory.
     if (delivered && env.DB && memoryLlmExtractEnabled(env)) {
       scheduleWaitUntil(
-        extractChatFacts(env, accountId, { message: text, autoStore: true }).catch((err) =>
+        extractChatFacts(env, accountId, { message: text, channel: 'chat:telegram', autoStore: true }).catch((err) =>
           console.warn(JSON.stringify({ event: 'memory_extract_error', surface: 'telegram', error: String(err) })),
         ),
       );

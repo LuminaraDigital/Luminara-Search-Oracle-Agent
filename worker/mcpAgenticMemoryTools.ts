@@ -19,6 +19,7 @@ import {
   verifySnapshotLeaf,
 } from './memoryVaultService';
 import { normalizeMemoryDomain } from './scopedMemory';
+import { stampForMcp } from './memoryTrust';
 
 /**
  * Owner rules (constraint facts and never_bring_up edges) are saved by the owner in Luminara.
@@ -137,6 +138,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
           confidence: typeof args.confidence === 'number' ? args.confidence : 0.85,
           derivation: 'user',
           sourceRef: 'mcp',
+          trust: stampForMcp(ctx.credential?.kind),
         });
         if (!edgeRes.ok) return toTextResult(edgeRes.error, undefined, true);
         return toTextResult(
@@ -174,6 +176,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         confidence: typeof args.confidence === 'number' ? args.confidence : undefined,
         supersedesFactId: typeof args.supersedesFactId === 'string' ? args.supersedesFactId : null,
         source: 'mcp',
+        trust: stampForMcp(ctx.credential?.kind),
         allowConstraintMutation: false,
         restrictSupersedeProjectId: isHabitat ? scope.projectId : undefined,
       });

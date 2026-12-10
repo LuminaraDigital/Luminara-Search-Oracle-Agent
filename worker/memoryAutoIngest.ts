@@ -25,6 +25,7 @@ import {
   type TemporalMemoryEdge,
 } from './unifiedMemoryRouter';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import { SYSTEM_STAMPS, chatStamp } from './memoryTrust';
 
 export interface ChatMemoryExtractionInput {
   accountId: string;
@@ -280,6 +281,7 @@ export async function extractAndStoreChatMemory(
       confidence: classification.confidence,
       supersedesFactId,
       source: input.sessionId ? `oracle_chat:${input.sessionId}` : 'oracle_chat',
+      trust: chatStamp('chat:web'),
     });
 
     if (remembered.ok && remembered.fact) {
@@ -301,6 +303,7 @@ export async function extractAndStoreChatMemory(
         confidence: triple.confidence,
         derivation: 'user',
         sourceRef: (remembered.ok ? remembered.fact.id : null) || input.turnId || input.sessionId || 'oracle_chat',
+        trust: chatStamp('chat:web'),
       });
       if (edgeRes.ok && edgeRes.edge) {
         result.edgesStored.push(edgeRes.edge);
@@ -392,6 +395,7 @@ export async function ingestAuditFindingsToGraph(
         confidence: 0.98,
         derivation: 'verified',
         sourceRef: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
       if (resolvedRes.ok) edgesUpdated++;
 
@@ -404,6 +408,7 @@ export async function ingestAuditFindingsToGraph(
         importance: 0.78,
         confidence: 0.95,
         source: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
     } else if (f.severity === 'critical' || f.severity === 'high') {
       const openRes = await upsertTemporalEdge(env, {
@@ -416,6 +421,7 @@ export async function ingestAuditFindingsToGraph(
         confidence: 0.95,
         derivation: 'verified',
         sourceRef: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
       if (openRes.ok) edgesUpdated++;
     }
@@ -453,6 +459,7 @@ export async function ingestWeeklyDecisionToGraph(
     confidence: 0.95,
     derivation: 'verified',
     sourceRef: input.decisionId ? `weekly_decision:${input.decisionId}` : `weekly_decision:${input.weekStart}`,
+    trust: SYSTEM_STAMPS.weeklyDecision,
   });
 }
 
@@ -469,6 +476,8 @@ export async function ingestDreamProposalToGraph(
     title: string;
     content: string;
     proposalId?: string;
+    /** True only when the owner approved the proposal in Luminara's own screen. */
+    approvedByOwner: boolean;
   },
 ): Promise<void> {
   if (!env.DB) return;
@@ -481,6 +490,7 @@ export async function ingestDreamProposalToGraph(
       : input.memoryType === 'strategy_shift'
         ? 'decision'
         : 'brand_fact';
+  const trust = input.approvedByOwner ? SYSTEM_STAMPS.dreamApproved : SYSTEM_STAMPS.dreamAuto;
 
   await rememberScopedFact(env, {
     accountId: input.accountId,
@@ -491,6 +501,7 @@ export async function ingestDreamProposalToGraph(
     importance: 0.82,
     confidence: 0.88,
     source: input.proposalId ? `dream:${input.proposalId}` : 'dream_consolidation',
+    trust,
   });
 
   await upsertTemporalEdge(env, {
@@ -503,5 +514,6 @@ export async function ingestDreamProposalToGraph(
     confidence: 0.88,
     derivation: 'model',
     sourceRef: input.proposalId ? `dream:${input.proposalId}` : 'dream_consolidation',
+    trust,
   });
 }

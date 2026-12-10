@@ -13,6 +13,7 @@ import {
 } from '../../services/deployment/remediationTierRouter';
 import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { firstVerifiedRivalFromReport } from './CompetitorMap';
+import { trustSourceLabel, type TrustTier } from '../../services/memory/memoryTrustLabels';
 
 interface SelfDrivingHabitatBarProps {
   domain: string;
@@ -42,6 +43,8 @@ interface HabitatRunItem {
 interface HabitatRule {
   id: string;
   text: string;
+  trustTier?: TrustTier;
+  origin?: string;
 }
 
 interface HabitatTokenItem {
@@ -536,7 +539,12 @@ export const SelfDrivingHabitatBar: React.FC<SelfDrivingHabitatBarProps> = ({
                   key={rule.id}
                   className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-[11px] text-gray-300 font-mono"
                 >
-                  <span className="min-w-0 break-words">{rule.text}</span>
+                  <span className="min-w-0 break-words">
+                    {rule.text}
+                    {rule.trustTier && (
+                      <span className="block text-[10px] text-gray-500">{trustSourceLabel(rule.trustTier, rule.origin)}</span>
+                    )}
+                  </span>
                   <button
                     type="button"
                     onClick={() => handleDeleteRule(rule.id)}

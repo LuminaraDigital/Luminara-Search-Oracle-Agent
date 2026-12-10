@@ -22,6 +22,7 @@ import { billingId, json } from './workerUtils';
 import { checkHostedQuota, QUOTA_CAPACITY_ERROR, refundMeteredQuota } from './quotaMiddleware';
 import { UNTRUSTED_CONTENT_RULE, wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import { chatStamp, type ChatChannel } from './memoryTrust';
 
 export const EXTRACTED_FACT_KINDS = ['preference', 'profile', 'instruction', 'event'] as const;
 export type ExtractedFactKind = (typeof EXTRACTED_FACT_KINDS)[number];
@@ -200,7 +201,15 @@ export type ExtractionResult = {
   capped?: boolean;
 };
 
-type ExtractOpts = { message: string; sessionId?: string; turnId?: string; projectId?: string | null; autoStore?: boolean };
+type ExtractOpts = {
+  message: string;
+  /** Where the message was typed; decides the stored facts' trust stamp. */
+  channel: ChatChannel;
+  sessionId?: string;
+  turnId?: string;
+  projectId?: string | null;
+  autoStore?: boolean;
+};
 
 /** Model candidates (PII removed), or null when no model answered. Nothing asserted: no call, no facts. */
 async function modelCandidates(env: Env, message: string, fetcher: Fetcher): Promise<ChatFactCandidate[] | null> {
@@ -232,7 +241,8 @@ export async function extractChatFacts(
   const fromModel = useModel ? await modelCandidates(env, message, fetcher) : null;
   const extractor = fromModel ? 'model' : 'regex';
   const candidates = fromModel ?? regexFactCandidates(message);
-  const saved = await storeChatFacts(env, accountId, candidates, { ...opts, extractor });
+  const { channel, ...storeOpts } = opts;
+  const saved = await storeChatFacts(env, accountId, candidates, { ...storeOpts, extractor, trust: chatStamp(channel) });
   // Success counts, so logs show memory filling as well as failing (no text, no account id).
   console.log(JSON.stringify({ event: 'memory_extract', extractor, candidates: candidates.length, stored: saved.stored, duplicates: saved.duplicates }));
   return { ok: true, extractor, candidates: candidates.length, ...saved };
@@ -265,6 +275,7 @@ export async function handleMemoryExtractRoute(request: Request, env: Env, user:
   try {
     const result = await extractChatFacts(env, billingId(user), {
       message: body.message,
+      channel: 'app:extract',
       sessionId: body.sessionId,
       turnId: body.turnId,
       autoStore: Boolean(body.autoStore),

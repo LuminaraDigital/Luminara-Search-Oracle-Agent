@@ -33,6 +33,7 @@ import { createActionRequest, TOOL_GOVERNANCE } from '../worker/mcpGovernance';
 import { AGENTIC_MEMORY_MCP_TOOLS } from '../worker/mcpAgenticMemoryTools';
 import { rememberScopedFact } from '../worker/unifiedMemoryRouter';
 import { SelfDrivingHabitatBar } from '../components/audit/SelfDrivingHabitatBar';
+import { OWNER_STAMPS } from '../worker/memoryTrust';
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -181,6 +182,7 @@ describe('Review rules', () => {
     const acme = await project(env, 'acmesolar.com.au');
 
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: growthUser.id,
       domain: 'www.AcmeSolar.com.au',
@@ -213,7 +215,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'acme.io');
     const compile = (reason: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
 
     const first = await compile('Never mention the 2019 recall.');
     const repeat = await compile('Never mention the 2019 recall.');
@@ -232,7 +234,7 @@ describe('Review rules', () => {
     const alpha = await project(env, 'alpha.io');
     const beta = await project(env, 'beta.io');
     const save = (reason: string, domain?: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain, reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain, reason });
     await save('Alpha only rule here.', 'alpha.io');
     await save('Rule for every client.');
 
@@ -253,6 +255,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'solo.io');
     await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       domain: 'solo.io',
@@ -269,6 +272,7 @@ describe('Review rules', () => {
     const other = await createProject(env, 'acc_other', { domain: 'other.io', name: 'Other' });
     if (!other.ok) throw new Error('setup');
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       projectId: other.project.id,
@@ -291,6 +295,7 @@ describe('Review rules', () => {
     await updateProjectContext(env, 'acc_growth', full.id, [{ section: 'writing_preferences', content: old }], 'mcp');
 
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       projectId: full.id,
@@ -308,11 +313,11 @@ describe('Review rules', () => {
     const env = makeEnv();
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     await env.DB!.prepare(`DROP TABLE memory_facts`).run();
-    const res = await compileFeedbackIntoSkillRule(env, { accountId: 'a', userId: 'u', reason: 'Long enough rule.' });
+    const res = await compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'a', userId: 'u', reason: 'Long enough rule.' });
     expect(res).toMatchObject({ ok: false, status: 503 });
     errorLog.mockRestore();
 
-    const short = await compileFeedbackIntoSkillRule(env, { accountId: 'a', userId: 'u', reason: 'no' });
+    const short = await compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'a', userId: 'u', reason: 'no' });
     expect(short).toMatchObject({ ok: false, status: 400 });
   });
 
@@ -320,6 +325,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'alpha.io');
     await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       domain: 'alpha.io',
@@ -336,7 +342,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     const acme = await project(env, 'acme.io');
     const compile = (reason: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
     const doomed = await compile('Never mention the old brand.');
     const kept = await compile('Always quote GST.');
     if (!doomed.ok || !kept.ok) throw new Error('compile failed');
@@ -640,6 +646,7 @@ describe('Habitat token scope on /mcp', () => {
     // BLOCKER #2: delegated agents cannot downgrade, supersede, or forget owner constraint rules,
     // and Habitat tokens cannot cross-project supersede facts.
     const ownerRule = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_growth',
       projectId: alpha.id,
       domain: 'alpha.io',
@@ -673,6 +680,7 @@ describe('Habitat token scope on /mcp', () => {
 
     // Habitat token bound to alpha cannot supersede a fact owned by beta.
     const betaFact = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_growth',
       projectId: beta.id,
       domain: 'beta.io',

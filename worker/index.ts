@@ -156,6 +156,7 @@ import { createMemoryFact, listMemoryFacts } from './memoryService';
 import { handleUnifiedMemoryRoute } from './unifiedMemoryRouter';
 import { handleMemoryVaultRoute } from './memoryVaultService';
 import { compileFeedbackIntoSkillRule, handleAgentHabitatRoute } from './selfDrivingHabitat';
+import { OWNER_STAMPS } from './memoryTrust';
 import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
@@ -337,6 +338,7 @@ async function compileDenialIntoRule(
       reason: body.reason,
       targetToolOrAsset: denial.toolName,
       sourceRef: `mcp_deny:${denial.requestId}`,
+      trust: OWNER_STAMPS.mcpDeny,
     });
     return compiled.ok ? { ruleText: compiled.ruleText, factId: compiled.factId } : null;
   } catch (err) {
@@ -1767,7 +1769,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const rag = await handleMemoryRagRoute(request, env, who.user, path);
     if (rag) return withCors(rag);
     if (path === '/memory/facts') {
-      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user));
+      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user, request));
       if (request.method === 'POST') {
         const dual = await enforceDualRateLimit(env, {
           action: 'memory_create',

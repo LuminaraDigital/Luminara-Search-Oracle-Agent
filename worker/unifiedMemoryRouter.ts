@@ -20,6 +20,7 @@ import { getProjectContext } from './projectContextService';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import { OWNER_STAMPS, toTrustTier, type TrustStamp, type TrustTier } from './memoryTrust';
 
 export type MemoryFactKind =
   | 'preference'
@@ -46,6 +47,8 @@ export interface ScopedMemoryFact {
   createdAt: number;
   updatedAt: number | null;
   expiresAt: number | null;
+  trustTier: TrustTier;
+  origin: string;
   score?: number;
 }
 
@@ -64,6 +67,8 @@ export interface TemporalMemoryEdge {
   sourceRef: string | null;
   supersededBy: string | null;
   createdAt: number;
+  trustTier: TrustTier;
+  origin: string;
 }
 
 export interface RememberFactInput {
@@ -77,6 +82,8 @@ export interface RememberFactInput {
   supersedesFactId?: string | null;
   expiresAt?: number | null;
   source?: string;
+  /** Set by the server from the code path that writes. */
+  trust: TrustStamp;
   allowConstraintMutation?: boolean;
   restrictSupersedeProjectId?: string | null;
 }
@@ -92,6 +99,8 @@ export interface UpsertEdgeInput {
   derivation?: MemoryEdgeDerivation;
   sourceRef?: string | null;
   validFrom?: number;
+  /** Set by the server from the code path that writes. */
+  trust: TrustStamp;
 }
 
 export interface UnifiedRecallResult {
@@ -130,6 +139,7 @@ function rowToScopedFact(
   fallback: {
     accountId: string; projectId?: string | null; domain?: string | null; kind?: MemoryFactKind;
     text?: string; importance?: number; confidence?: number; now: number; expiresAt?: number | null;
+    trust?: TrustStamp;
   },
 ): ScopedMemoryFact {
   return {
@@ -146,6 +156,8 @@ function rowToScopedFact(
     createdAt: Number(r.created_at || fallback.now),
     updatedAt: r.updated_at !== undefined && r.updated_at !== null ? Number(r.updated_at) : fallback.now,
     expiresAt: (r.expires_at as number | null) ?? fallback.expiresAt ?? null,
+    trustTier: toTrustTier(r.trust_tier ?? fallback.trust?.tier),
+    origin: String(r.origin ?? fallback.trust?.origin ?? 'legacy'),
   };
 }
 
@@ -165,6 +177,8 @@ function rowToTemporalEdge(r: Record<string, unknown>, fallbackAccountId?: strin
     sourceRef: (r.source_ref as string | null) ?? null,
     supersededBy: (r.superseded_by as string | null) ?? null,
     createdAt: Number(r.created_at),
+    trustTier: toTrustTier(r.trust_tier),
+    origin: String(r.origin ?? 'legacy'),
   };
 }
 
@@ -229,7 +243,7 @@ export async function rememberScopedFact(
     // 1. Check for exact active duplicate in the same scope.
     const existing = await env.DB.prepare(
       `SELECT id, account_id, project_id, domain, kind, text, importance, confidence, status,
-              superseded_by, created_at, updated_at, expires_at
+              superseded_by, created_at, updated_at, expires_at, trust_tier, origin
        FROM memory_facts
        WHERE account_id = ? AND content_sha256 = ? AND (status IS NULL OR status = 'active')
        LIMIT 1`,
@@ -334,8 +348,9 @@ export async function rememberScopedFact(
         `INSERT INTO memory_facts (
           id, account_id, project_id, domain, kind, text, source,
           importance, confidence, content_sha256, status, superseded_by,
-          expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?)`,
+          expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json,
+          trust_tier, origin
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         newId,
         input.accountId,
@@ -360,6 +375,8 @@ export async function rememberScopedFact(
           confidence,
           supersededFactId,
         }),
+        input.trust.tier,
+        input.trust.origin,
       ),
     );
 
@@ -379,7 +396,7 @@ export async function rememberScopedFact(
       supersededFactId,
       fact: rowToScopedFact(
         { id: newId, importance, confidence, created_at: now, updated_at: now },
-        { accountId: input.accountId, projectId, domain, kind, text, now, expiresAt },
+        { accountId: input.accountId, projectId, domain, kind, text, now, expiresAt, trust: input.trust },
       ),
     };
   } catch {
@@ -487,7 +504,8 @@ export async function upsertTemporalEdge(
     // Find active edge with same (account_id, project_id, domain, subject_entity, predicate)
     const active = await env.DB.prepare(
       `SELECT id, project_id, domain, subject_entity, predicate, object_entity,
-              valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at
+              valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at,
+              trust_tier, origin
        FROM memory_edges
        WHERE account_id = ?
          AND COALESCE(project_id, '') = COALESCE(?, '')
@@ -547,11 +565,12 @@ export async function upsertTemporalEdge(
       env.DB.prepare(
         `INSERT INTO memory_edges (
           id, account_id, project_id, domain, subject_entity, predicate, object_entity,
-          valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?)`,
+          valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at,
+          trust_tier, origin
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?)`,
       ).bind(
         newEdgeId, input.accountId, projectId, domain, subjectEntity, predicate, objectEntity,
-        validFrom, confidence, derivation, input.sourceRef || null, now,
+        validFrom, confidence, derivation, input.sourceRef || null, now, input.trust.tier, input.trust.origin,
       ),
     );
 
@@ -567,6 +586,7 @@ export async function upsertTemporalEdge(
           subject_entity: subjectEntity, predicate, object_entity: objectEntity,
           valid_from: validFrom, valid_to: null, confidence, derivation,
           source_ref: input.sourceRef || null, superseded_by: null, created_at: now,
+          trust_tier: input.trust.tier, origin: input.trust.origin,
         },
         input.accountId,
       ),
@@ -628,7 +648,8 @@ export async function queryTemporalTimeline(
   try {
     const res = await env.DB.prepare(
       `SELECT id, account_id, project_id, domain, subject_entity, predicate, object_entity,
-              valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at
+              valid_from, valid_to, confidence, derivation, source_ref, superseded_by, created_at,
+              trust_tier, origin
        FROM memory_edges
        WHERE ${clauses.join(' AND ')}
        ORDER BY valid_from DESC, created_at DESC
@@ -714,7 +735,7 @@ export async function recallUnifiedContext(
     try {
       const rows = await env.DB.prepare(
         `SELECT id, account_id, project_id, domain, kind, text, importance, confidence,
-                status, superseded_by, created_at, updated_at, expires_at
+                status, superseded_by, created_at, updated_at, expires_at, trust_tier, origin
          FROM memory_facts
          WHERE account_id = ?
            AND (status IS NULL OR status = 'active')
@@ -928,6 +949,7 @@ export async function handleUnifiedMemoryRoute(
       supersedesFactId: typeof body.supersedesFactId === 'string' ? body.supersedesFactId : null,
       expiresAt: typeof body.expiresAt === 'number' ? body.expiresAt : null,
       source: 'api',
+      trust: OWNER_STAMPS.unifiedRemember,
     });
     return json(res, res.ok ? 200 : 400);
   }
@@ -975,6 +997,7 @@ export async function handleUnifiedMemoryRoute(
       derivation: 'user',
       sourceRef: typeof body.sourceRef === 'string' ? body.sourceRef : null,
       validFrom: typeof body.validFrom === 'number' ? body.validFrom : undefined,
+      trust: OWNER_STAMPS.unifiedEdges,
     });
     return json(res, res.ok ? 200 : 400);
   }

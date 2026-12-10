@@ -6,29 +6,61 @@ import type { HostedIdentity } from './userTypes';
 import { billingId, json } from './workerUtils';
 import { putCounterBestEffort } from './securityHardening';
 import { randomId } from '../services/projects/projectUtils';
+import { OWNER_STAMPS, toTrustTier } from './memoryTrust';
 
 const DAILY_INSERT_CAP = 100;
 
-export async function listMemoryFacts(env: Env, user: HostedIdentity): Promise<Response> {
+const LIST_PAGE_SIZE = 100;
+
+/** `<createdAt>_<id>` from a previous page, or null for the first page or a malformed value. */
+function parseListCursor(raw: string | null): { createdAt: number; id: string } | null {
+  const match = raw ? /^(\d{1,16})_([A-Za-z0-9_-]{1,80})$/.exec(raw) : null;
+  return match ? { createdAt: Number(match[1]), id: match[2] } : null;
+}
+
+/**
+ * The owner's memory list, newest first. Deleted facts are left out; replaced facts are kept and
+ * marked, so the owner can see what changed. `?before=<nextBefore>` returns the next page.
+ */
+export async function listMemoryFacts(env: Env, user: HostedIdentity, request?: Request): Promise<Response> {
   if (!env.DB) return json({ ok: false, error: 'Database unavailable' }, 503);
   const accountId = billingId(user);
+  const cursor = parseListCursor(request ? new URL(request.url).searchParams.get('before') : null);
   const res = await env.DB.prepare(
-    `SELECT id, account_id, text, source, created_at FROM memory_facts
+    `SELECT id, account_id, text, source, kind, status, created_at, trust_tier, origin FROM memory_facts
      WHERE account_id = ? AND (status IS NULL OR status <> 'deleted')
-     ORDER BY created_at DESC LIMIT 100`,
+       AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
   )
-    .bind(accountId)
-    .all<{ id: string; account_id: string; text: string; source: string; created_at: number }>();
+    .bind(accountId, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, LIST_PAGE_SIZE + 1)
+    .all<{
+      id: string;
+      account_id: string;
+      text: string;
+      source: string;
+      kind: string | null;
+      status: string | null;
+      created_at: number;
+      trust_tier: string | null;
+      origin: string | null;
+    }>();
 
+  const rows = res.results || [];
+  const page = rows.slice(0, LIST_PAGE_SIZE);
   return json({
     ok: true,
-    facts: (res.results || []).map((r) => ({
+    facts: page.map((r) => ({
       id: r.id,
       accountId: r.account_id,
       text: r.text,
       source: r.source,
+      kind: r.kind || 'fact',
+      status: r.status === 'superseded' ? 'superseded' : 'active',
       createdAt: r.created_at,
+      trustTier: toTrustTier(r.trust_tier),
+      origin: r.origin || 'legacy',
     })),
+    nextBefore: rows.length > LIST_PAGE_SIZE ? `${page[page.length - 1].created_at}_${page[page.length - 1].id}` : null,
   });
 }
 
@@ -73,8 +105,8 @@ export async function createMemoryFact(
   const { upsertMemoryVector, appendMemoryHistory } = await import('./memoryRag');
   const vector = await upsertMemoryVector(env, accountId, id, text, { source: 'hosted' });
   await env.DB.prepare(
-    `INSERT INTO memory_facts (id, account_id, text, source, created_at, embedding_provider, vector_id, metadata_json)
-     VALUES (?, ?, ?, 'hosted', ?, ?, ?, ?)`,
+    `INSERT INTO memory_facts (id, account_id, text, source, created_at, embedding_provider, vector_id, metadata_json, trust_tier, origin)
+     VALUES (?, ?, ?, 'hosted', ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -84,6 +116,8 @@ export async function createMemoryFact(
       vector.provider === 'none' ? null : vector.provider,
       vector.vectorId,
       JSON.stringify({ source: 'hosted' }),
+      OWNER_STAMPS.memoryFacts.tier,
+      OWNER_STAMPS.memoryFacts.origin,
     )
     .run();
   await appendMemoryHistory(env, {

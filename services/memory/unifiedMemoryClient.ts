@@ -7,6 +7,7 @@
  */
 import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
 import { mem0MemoryEngine } from '../agentCore/mem0MemoryEngine';
+import type { TrustTier } from './memoryTrustLabels';
 
 export type ClientMemoryFactKind =
   | 'preference'
@@ -31,6 +32,9 @@ export interface ClientScopedFact {
   createdAt: number;
   updatedAt: number | null;
   expiresAt: number | null;
+  /** Server facts only; local fallback facts have no recorded source. */
+  trustTier?: TrustTier;
+  origin?: string;
   score?: number;
 }
 

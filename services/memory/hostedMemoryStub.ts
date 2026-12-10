@@ -3,6 +3,7 @@
  * Vectorize embedding remains optional until an index is provisioned.
  */
 import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
+import { toTrustTier, type TrustTier } from './memoryTrustLabels';
 
 export type MemoryFactStub = {
   id: string;
@@ -10,6 +11,10 @@ export type MemoryFactStub = {
   text: string;
   createdAt: number;
   source: 'local' | 'hosted';
+  /** Hosted facts only: a replaced fact stays listed and is marked. */
+  status?: 'active' | 'superseded';
+  trustTier?: TrustTier;
+  origin?: string;
 };
 
 const LOCAL_KEY = 'luminara_memory_facts_v1';
@@ -50,16 +55,21 @@ export function appendLocalMemoryFact(accountId: string, text: string): MemoryFa
 }
 
 /** Fetch hosted D1 memory facts. Falls back to empty when API unavailable. */
-export async function fetchHostedMemoryFacts(accountId: string): Promise<{
+export async function fetchHostedMemoryFacts(
+  accountId: string,
+  before?: string | null,
+): Promise<{
   facts: MemoryFactStub[];
   code: 'OK' | 'MEMORY_HOSTED_PENDING' | 'AUTH_REQUIRED' | 'ERROR';
+  nextBefore?: string | null;
 }> {
   const base = apiBase();
   if (!base) {
     return { facts: listLocalMemoryFacts(accountId), code: 'MEMORY_HOSTED_PENDING' };
   }
   try {
-    const r = await workerFetchWithAuthRetry(`${base}/api/memory/facts`);
+    const query = before ? `?before=${encodeURIComponent(before)}` : '';
+    const r = await workerFetchWithAuthRetry(`${base}/api/memory/facts${query}`);
     if (r.status === 401) {
       return { facts: listLocalMemoryFacts(accountId), code: 'AUTH_REQUIRED' };
     }
@@ -74,7 +84,11 @@ export async function fetchHostedMemoryFacts(accountId: string): Promise<{
         text: string;
         source?: string;
         createdAt: number;
+        status?: string;
+        trustTier?: string;
+        origin?: string;
       }>;
+      nextBefore?: string | null;
     };
     const facts: MemoryFactStub[] = (data.facts || []).map((f) => ({
       id: f.id,
@@ -82,8 +96,11 @@ export async function fetchHostedMemoryFacts(accountId: string): Promise<{
       text: f.text,
       createdAt: f.createdAt,
       source: 'hosted' as const,
+      status: f.status === 'superseded' ? ('superseded' as const) : ('active' as const),
+      trustTier: toTrustTier(f.trustTier),
+      origin: f.origin,
     }));
-    return { facts, code: 'OK' };
+    return { facts, code: 'OK', nextBefore: data.nextBefore ?? null };
   } catch {
     return { facts: listLocalMemoryFacts(accountId), code: 'ERROR' };
   }

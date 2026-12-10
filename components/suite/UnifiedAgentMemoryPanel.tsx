@@ -8,6 +8,7 @@ import {
   type CreateVaultSnapshotResponse,
 } from '../../services/memory/unifiedMemoryClient';
 import { formatAuDate } from '../../utils/formatAuDate';
+import { trustSourceLabel } from '../../services/memory/memoryTrustLabels';
 
 interface UnifiedAgentMemoryPanelProps {
   domain: string;
@@ -515,7 +516,7 @@ export const UnifiedAgentMemoryPanel: React.FC<UnifiedAgentMemoryPanelProps> = (
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[10px]">
                     <span className="text-gray-400 font-mono">
-                      {fact.domain || 'account'} · {fact.id.slice(0, 12)}
+                      {fact.domain || 'account'} · {fact.trustTier ? trustSourceLabel(fact.trustTier, fact.origin) : fact.id.slice(0, 12)}
                     </span>
                     <div className="flex gap-3">
                       <button

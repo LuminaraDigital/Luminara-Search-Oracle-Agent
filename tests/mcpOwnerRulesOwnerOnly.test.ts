@@ -9,6 +9,7 @@ import { rememberScopedFact } from '../worker/unifiedMemoryRouter';
 import { rememberConstraint } from '../worker/scopedMemory';
 import type { Env } from '../worker/env';
 import type { McpCredential } from '../worker/userTypes';
+import { OWNER_STAMPS } from '../worker/memoryTrust';
 
 const tool = (name: string) => AGENTIC_MEMORY_MCP_TOOLS.find((t) => t.name === name)!;
 type Ctx = Parameters<ReturnType<typeof tool>['handler']>[1];
@@ -57,7 +58,7 @@ describe.each(credentials)('MCP $kind credential', (credential) => {
 
   it('cannot replace or delete an owner rule', async () => {
     const { env, ctx, count } = setup(credential);
-    const rule = await rememberConstraint(env, { accountId: 'acc_1', projectId: 'p_1', domain: 'acme.io', text: 'Never promise rankings', source: 'habitat_ui' });
+    const rule = await rememberConstraint(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_1', projectId: 'p_1', domain: 'acme.io', text: 'Never promise rankings', source: 'habitat_ui' });
     expect(rule.ok).toBe(true);
     if (!rule.ok) return;
     const replace = await tool('memory_remember').handler(
@@ -73,7 +74,7 @@ describe.each(credentials)('MCP $kind credential', (credential) => {
   it('sending the same text as an owner rule changes nothing in it, even an expired rule', async () => {
     const { env, ctx } = setup(credential);
     // Saved the way the app's memory panel saves a rule (POST /api/memory/unified/remember).
-    const rule = await rememberScopedFact(env, { accountId: 'acc_1', projectId: 'p_1', domain: 'acme.io', kind: 'constraint', text: 'Never promise rankings', source: 'api' });
+    const rule = await rememberScopedFact(env, { trust: OWNER_STAMPS.unifiedRemember, accountId: 'acc_1', projectId: 'p_1', domain: 'acme.io', kind: 'constraint', text: 'Never promise rankings', source: 'api' });
     if (!rule.ok) throw new Error('setup');
     const read = () =>
       env.DB!.prepare(`SELECT kind, status, importance, confidence, expires_at, updated_at FROM memory_facts WHERE id = ?`).bind(rule.fact.id).first();
@@ -108,8 +109,8 @@ describe('memory_remember schema', () => {
 describe('owner paths', () => {
   it('the owner still saves rules outside MCP', async () => {
     const env = { DB: createSqliteD1() } as unknown as Env;
-    const viaRule = await rememberConstraint(env, { accountId: 'acc_1', projectId: null, domain: null, text: 'Never discuss refunds', source: 'habitat_ui' });
-    const viaApi = await rememberScopedFact(env, { accountId: 'acc_1', text: 'Always reply in British English', kind: 'constraint', source: 'api' });
+    const viaRule = await rememberConstraint(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_1', projectId: null, domain: null, text: 'Never discuss refunds', source: 'habitat_ui' });
+    const viaApi = await rememberScopedFact(env, { trust: OWNER_STAMPS.unifiedRemember, accountId: 'acc_1', text: 'Always reply in British English', kind: 'constraint', source: 'api' });
     expect(viaRule.ok && viaApi.ok).toBe(true);
   });
 });

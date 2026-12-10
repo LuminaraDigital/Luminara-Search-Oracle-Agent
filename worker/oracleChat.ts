@@ -784,7 +784,13 @@ export async function handleOracleChatSse(
       scheduleWaitUntil(
         import('./memoryExtract')
           .then(({ extractChatFacts }) =>
-            extractChatFacts(env, billingId(user), { message, sessionId, autoStore: true, projectId: body.projectId ?? null }),
+            extractChatFacts(env, billingId(user), {
+              message,
+              channel: 'chat:web',
+              sessionId,
+              autoStore: true,
+              projectId: body.projectId ?? null,
+            }),
           )
           .catch((err) => console.warn(JSON.stringify({ event: 'memory_extract_error', error: String(err) }))),
       );
