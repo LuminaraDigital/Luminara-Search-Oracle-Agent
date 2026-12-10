@@ -17,6 +17,8 @@ export const PREPROD_GATED_FLAGS = [
   'ORACLE_AUTO_TOOLS',
   'MEMORY_RECALL_V2',
   'MEMORY_LLM_EXTRACT',
+  'MEMORY_TRUST_WRITES',
+  'MEMORY_TRUST_LABELS',
   'LAUNCHPAD_ENABLED',
   'LAUNCHPAD_MAINNET_ENABLED',
   'LAUNCHPAD_SKIP_CHAIN_VERIFY',
@@ -26,6 +28,7 @@ export const PREPROD_GATED_FLAGS = [
   'HERO_AB_ENABLED',
   'CREW_SOCIAL_ENABLED',
   'ORBIT_STAGE',
+  'ORBIT_ACTIVITY',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

@@ -61,14 +61,14 @@ export async function fetchAccountMemory(query: string, timeoutMs = ACCOUNT_MEMO
 }
 
 /** Sends the user's own message for fact extraction. Never the assistant's reply. */
-export async function rememberFromMessage(message: string): Promise<void> {
+export async function rememberFromMessage(message: string, opts: { pasted?: boolean } = {}): Promise<void> {
   const base = apiBase();
   if (!base || !message.trim()) return;
   try {
     await workerFetchWithAuthRetry(`${base}/api/memory/extract`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message, autoStore: true }),
+      body: JSON.stringify({ message, autoStore: true, ...(opts.pasted ? { pasted: true } : {}) }),
     });
   } catch {
     /* best-effort */
