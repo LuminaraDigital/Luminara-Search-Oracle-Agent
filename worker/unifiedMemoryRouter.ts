@@ -239,6 +239,25 @@ export async function rememberScopedFact(
 
     const allowConstraintMutation = input.allowConstraintMutation !== false;
 
+    if (existing && typeof existing.id === 'string' && existing.kind === 'constraint' && !allowConstraintMutation) {
+      // The same text as an owner rule: report the rule as it is and change nothing (expiry,
+      // importance, confidence and updated_at stay the owner's).
+      return {
+        ok: true,
+        deduplicated: true,
+        supersededFactId: null,
+        fact: rowToScopedFact(existing, {
+          accountId: input.accountId,
+          projectId,
+          domain,
+          kind: 'constraint',
+          text,
+          now,
+          expiresAt: typeof existing.expires_at === 'number' ? existing.expires_at : null,
+        }),
+      };
+    }
+
     if (existing && typeof existing.id === 'string') {
       const effectiveKind: MemoryFactKind = existing.kind === 'constraint' ? 'constraint' : kind;
       const mergedImportance = Math.max(Number(existing.importance ?? 0.5), importance);

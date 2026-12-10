@@ -70,6 +70,25 @@ describe.each(credentials)('MCP $kind credential', (credential) => {
     expect(await count(rules)).toBe(1);
   });
 
+  it('sending the same text as an owner rule changes nothing in it, even an expired rule', async () => {
+    const { env, ctx } = setup(credential);
+    // Saved the way the app's memory panel saves a rule (POST /api/memory/unified/remember).
+    const rule = await rememberScopedFact(env, { accountId: 'acc_1', projectId: 'p_1', domain: 'acme.io', kind: 'constraint', text: 'Never promise rankings', source: 'api' });
+    if (!rule.ok) throw new Error('setup');
+    const read = () =>
+      env.DB!.prepare(`SELECT kind, status, importance, confidence, expires_at, updated_at FROM memory_facts WHERE id = ?`).bind(rule.fact.id).first();
+    await env.DB!.prepare(`UPDATE memory_facts SET expires_at = 1, importance = 0.3, confidence = 0.4, updated_at = 7 WHERE id = ?`).bind(rule.fact.id).run();
+    const before = await read();
+    const res = await tool('memory_remember').handler(
+      { text: 'Never promise rankings', kind: 'fact', importance: 1, confidence: 1, projectId: 'p_1', domain: 'acme.io' },
+      ctx,
+    );
+    expect(res.isError).toBeFalsy();
+    expect((res.structuredContent?.fact as { id: string }).id).toBe(rule.fact.id);
+    expect(await read()).toEqual(before);
+    expect(before).toMatchObject({ kind: 'constraint', expires_at: 1, importance: 0.3 });
+  });
+
   it('still saves an ordinary fact', async () => {
     const { ctx } = setup(credential);
     const res = await tool('memory_remember').handler({ text: 'Acme ships to Leeds', kind: 'brand_fact', domain: 'acme.io' }, ctx);
