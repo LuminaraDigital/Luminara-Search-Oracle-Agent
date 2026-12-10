@@ -28,6 +28,9 @@ TYPESAFE_API_KEY=
 NVIDIA_API_KEY=
 NVIDIA_ORG_ID=
 OLLAMA_API_KEY=
+# Luminara Edge Gateway (Option A Worker-to-Worker proxy to luminara-code-distill)
+LUMINARA_EDGE_URL=
+# LUMINARA_EDGE_SERVICE_TOKEN=
 # Self-hosted helpers (see README "Writing check and results tracking"). URLs are plain config;
 # the key and password are secrets. Umami: set UMAMI_API_KEY, or UMAMI_USERNAME + UMAMI_PASSWORD.
 LANGUAGETOOL_URL=

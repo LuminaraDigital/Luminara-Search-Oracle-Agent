@@ -183,7 +183,7 @@ import { handleDomainVerificationRoute, isDomainVerifyEnabled, recheckVerifiedDo
 import { isReceiptSigningConfigured } from './receiptSigning';
 import { handleMemoryRagRoute } from './memoryRag';
 import { handleBudgetReconcileRoute } from './invoiceReconcile';
-import { handleCreateStripeCheckoutSession, handleStripeWebhook, isStripeCheckoutLive } from './stripePayment';
+import { handleCreateStripeCheckoutSession, handleStripeSessionStatus, handleBillingSummary, handleStripeWebhook, isStripeCheckoutLive } from './stripePayment';
 import { enforceAppCheckRequest } from './appCheck';
 import { bindWorkerSentry, reportWorkerException } from './sentry';
 import {
@@ -214,7 +214,8 @@ import { runOutcomeFollowUpTick } from './outcomeFollowups';
 import { getProjectContext, updateProjectContext, seedContextFromDna } from './projectContextService';
 import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlForAccount } from './agentReportService';
 import { reportBrandForAccount } from './reportBrand';
-import { createApiKey, listApiKeys, revokeApiKey } from './apiKeyService';
+import { createApiKey, listApiKeys, resolveRequestApiKey, revokeApiKey } from './apiKeyService';
+import { normalizePlanId as normalizeEntitlementPlanId, entitlementsFor } from '../services/plans/planEntitlements';
 import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
 import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
@@ -382,7 +383,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }),
     );
   };
-  if (path !== '/telegram/webhook') {
+  const bearerTok = bearerFromAuthorization(request.headers.get('authorization'));
+  const isApiKeySurface =
+    path.startsWith('/providers/') || path === '/mcp' || path.startsWith('/mcp/');
+  const skipKeyResolve = path.startsWith('/providers/') && Boolean(request.headers.get('x-provider-key')?.trim());
+  const validApiKey =
+    isApiKeySurface && !skipKeyResolve && bearerTok?.startsWith('lm_live_')
+      ? await resolveRequestApiKey(request, env, bearerTok)
+      : null;
+
+  if (path !== '/telegram/webhook' && !validApiKey) {
     const hit = limited('api', RATE_API_PER_MIN);
     if (hit) return hit;
 
@@ -404,7 +414,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     path === '/audit/run' ||
     path === '/enrichment/entity' ||
     path === '/pagespeed';
-  if (isHighCostPath) {
+  if (isHighCostPath && !validApiKey) {
     const edgeHigh = await enforceEdgeBindingLimit(env.HIGH_COST_RATE_LIMITER, `hc:${ip}:${path.split('/')[1] || 'root'}`, {
       action: 'high_cost_edge',
       limit: RATE_HIGH_COST_EDGE,
@@ -1038,17 +1048,19 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
   const m = path.match(/^\/providers\/([a-z]+)(\/.*)$/);
   if (m) {
-    const hit = limited('relay', RATE_PROVIDER_PER_MIN);
-    if (hit) return hit;
-    const who = await identify(request, env);
-    const dual = await enforceDualRateLimit(env, {
-      action: 'provider_relay',
-      accountId: who.user ? billingId(who.user) : null,
-      ip,
-      limitPerKey: RATE_PROVIDER_PER_MIN,
-      windowSec: 60,
-    });
-    if (!dual.ok) return withCors(dual.response);
+    if (!validApiKey) {
+      const hit = limited('relay', RATE_PROVIDER_PER_MIN);
+      if (hit) return hit;
+      const who = await identify(request, env);
+      const dual = await enforceDualRateLimit(env, {
+        action: 'provider_relay',
+        accountId: who.user ? billingId(who.user) : null,
+        ip,
+        limitPerKey: RATE_PROVIDER_PER_MIN,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
     return withCors(proxyProvider(request, env, m[1], m[2]));
   }
 
@@ -1271,6 +1283,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (path === '/stripe/webhook') {
     if (request.method !== 'POST') return withCors(json({ error: 'Method not allowed' }, 405));
     return withCors(handleStripeWebhook(request, env));
+  }
+
+  if (path === '/stripe/session-status') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(handleStripeSessionStatus(request, env));
+  }
+
+  if (path === '/billing/summary') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(handleBillingSummary(request, env));
   }
 
   // Temporary License Key Activation (growth trial passes & enterprise licenses)
@@ -2399,10 +2421,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     // Only minting needs Growth or Agency: a lapsed plan still lists and revokes its keys.
     const sub = await getActiveSubscription(env, who.user);
     const caps = planCapsFor(sub?.plan);
+    const activePlan = normalizeEntitlementPlanId(sub && sub.expiresAt && sub.expiresAt > Date.now() ? sub.plan : 'free');
+    const ent = entitlementsFor(activePlan);
     if (path === '/api-keys' && request.method === 'GET') {
       return withCors(json({
         ok: true,
         mcpAccess: caps.mcpAccess,
+        plan: activePlan,
+        allowedScopes: ent.allowedKeyScopes,
+        apiKeyRpmLimit: ent.apiKeyRpmLimit,
+        monthlyHostedCapCents: ent.monthlyHostedCapCents,
         keys: await listApiKeys(env, who.user),
         tools: listMcpToolCatalogue({ includeCrmBridge: isCrmBridgeEnabled(env) }),
       }));
@@ -2426,9 +2454,24 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (!dual.ok) return withCors(dual.response);
       const body = await readBody(request, MAX_SMALL_BODY_BYTES);
       if (!body.ok) return withCors(json({ error: body.error }, body.status));
-      const raw = (body.value || {}) as { name?: string };
-      const created = await createApiKey(env, who.user, raw.name || 'MCP key');
-      if (!created.ok) return withCors(json({ ok: false, error: created.error }, created.status));
+      const raw = (body.value || {}) as {
+        name?: string;
+        scopes?: unknown;
+        expiresAt?: unknown;
+        rpmLimit?: unknown;
+        monthlyBudgetCents?: unknown;
+      };
+      const created = await createApiKey(env, who.user, raw.name || 'MCP key', {
+        scopes: raw.scopes,
+        expiresAt: raw.expiresAt,
+        rpmLimit: raw.rpmLimit,
+        monthlyBudgetCents: raw.monthlyBudgetCents,
+        allowedScopes: ent.allowedKeyScopes,
+        maxRpmLimit: ent.apiKeyRpmLimit,
+      });
+      if (!created.ok) {
+        return withCors(json({ ok: false, error: created.error, ...(created.code ? { code: created.code } : {}) }, created.status));
+      }
       return withCors(withRateLimitHeaders(json({ ok: true, key: created.key, meta: created.meta }), dual.headers));
     }
     const keyMatch = path.match(/^\/api-keys\/([^/]+)$/);

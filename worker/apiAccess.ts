@@ -8,8 +8,10 @@ import { SESSION_MCP_CREDENTIAL } from './userTypes';
 import { getActiveSubscription } from './quotaMiddleware';
 import { planCapsFor } from './telegramBot';
 import { identify, json } from './workerUtils';
-import { identifyApiKey } from './apiKeyService';
+import { resolveRequestApiKey } from './apiKeyService';
 import { bearerFromAuthorization } from './firebaseAuth';
+import { enforceDualKeySlidingLimit } from './securityHardening';
+import { entitlementsFor, normalizePlanId } from '../services/plans/planEntitlements';
 import { identifyMcpOAuthToken } from './mcpOAuth';
 import { mcpResourceMetadataUrl } from './mcpOAuthDiscovery';
 import { acceptedMcpResources } from './mcpOAuthResource';
@@ -115,12 +117,50 @@ export async function resolveMcpUser(
     return { user: habitat.user, credential: habitat.credential };
   }
 
-  const apiUser = await identifyApiKey(env, bearer);
-  if (apiUser) {
-    const denied = await requireMcpAccess(env, apiUser);
+  const apiIdentity = await resolveRequestApiKey(request, env, bearer);
+  if (apiIdentity) {
+    const denied = await requireMcpAccess(env, apiIdentity.user);
     if (denied) return { response: denied };
-    const keyId = apiUser.id.startsWith('apk:') ? apiUser.id.slice(4) : null;
-    return { user: apiUser, credential: { kind: 'api_key', id: keyId, scopes: null } };
+    if (
+      !apiIdentity.scopes.includes('mcp:free') &&
+      !apiIdentity.scopes.includes('seo:audit')
+    ) {
+      return {
+        response: json(
+          {
+            ok: false,
+            error: 'API key lacks required scope "mcp:free".',
+            code: 'SCOPE_INSUFFICIENT',
+            requiredScope: 'mcp:free',
+          },
+          403,
+        ),
+      };
+    }
+    const sub = await getActiveSubscription(env, apiIdentity.user);
+    const planId = normalizePlanId(sub?.plan);
+    const rpmCap = apiIdentity.rpmLimit ?? entitlementsFor(planId).apiKeyRpmLimit;
+    if (rpmCap > 0) {
+      const ip = (request.headers.get('cf-connecting-ip') || '').trim() || 'unknown';
+      const rpm = await enforceDualKeySlidingLimit(env, {
+        action: `apikey_mcp_${apiIdentity.keyId}`,
+        uid: apiIdentity.keyId,
+        ip,
+        maxRequests: rpmCap,
+        windowSeconds: 60,
+      });
+      if (!rpm.ok) return { response: rpm.response };
+    }
+    return {
+      user: apiIdentity.user,
+      credential: {
+        kind: 'api_key',
+        id: apiIdentity.keyId,
+        scopes: apiIdentity.scopes,
+        rpmLimit: apiIdentity.rpmLimit,
+        monthlyBudgetCents: apiIdentity.monthlyBudgetCents,
+      },
+    };
   }
 
   const oauth = bearer ? await identifyMcpOAuthToken(env, bearer) : null;

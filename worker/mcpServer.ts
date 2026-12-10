@@ -45,6 +45,7 @@ import { gateMcpTenant } from './tenantGate';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
+  checkPlanMonthlyCap,
   finalizePaidToolBudget,
   getBudgetStatus,
   isBudgetHalted,
@@ -631,6 +632,17 @@ async function callTool(
   // Budget gate runs BEFORE the governance decideToolCall; when the account is
   // budget-halted the budget block wins over every governance outcome.
   if (await isBudgetHalted(ctx.env, ctx.accountId, now)) return budgetExhaustedBlock(ctx, name, now);
+  if (ctx.credential.kind === 'api_key' && (creditClass === 'paid' || ctx.credential.monthlyBudgetCents)) {
+    const capCheck = await checkPlanMonthlyCap(ctx.env, {
+      accountId: ctx.accountId,
+      plan: ctx.planId,
+      apiKeyId: ctx.credential.id,
+      apiKeyMonthlyBudgetCents: ctx.credential.monthlyBudgetCents,
+      now,
+      failClosedOnMissingDb: true,
+    });
+    if (!capCheck.ok) return budgetExhaustedBlock(ctx, name, now);
+  }
 
   // Free and Starter get MCP with a daily call cap; Growth+ is unmetered.
   // The key is the account id, so a new token does not reset the count.

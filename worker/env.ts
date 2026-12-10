@@ -112,6 +112,10 @@ export interface Env extends DataPlaneEnv {
   OLLAMA_API_KEY?: string;
   /** Sovereign Ollama endpoint override (e.g. https://my-ollama.internal:11434). Defaults to https://ollama.com */
   OLLAMA_BASE_URL?: string;
+  /** Hardened Luminara Edge Gateway URL (luminara-code-distill Worker), e.g. https://edge.luminara.digital */
+  LUMINARA_EDGE_URL?: string;
+  /** Internal service Bearer token shared with LUMINARA_EDGE_URL (wrangler secret put). */
+  LUMINARA_EDGE_SERVICE_TOKEN?: string;
   TAVILY_API_KEY?: string;
   /**
    * Free-check live answer samples (Tavily include_answer) per UTC day, all callers.

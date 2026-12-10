@@ -5,6 +5,16 @@
 
 export type PlanId = 'free' | 'starter' | 'growth' | 'agency';
 
+export const API_KEY_SCOPES = [
+  'mcp:free',
+  'inference:free',
+  'inference:invoke',
+  'tools:managed',
+  'seo:audit',
+] as const;
+
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
 /** Daily caps that keep free sharing and MCP cheap to give away. */
 export const FREE_SHARE_DAILY_LIMIT = 3;
 export const FREE_MCP_DAILY_CALL_LIMIT = 100;
@@ -39,6 +49,12 @@ export interface PlanEntitlements {
   shareDailyLimit: number;
   /** MCP tool calls per UTC day. 0 = unlimited. */
   mcpDailyCallLimit: number;
+  /** Hosted AI/tool cost ceiling per UTC month in cents (0 on Free; paid plans use hard stop caps). */
+  monthlyHostedCapCents: number;
+  /** Default & max RPM allowed on user-minted lm_live_* API keys for this tier. */
+  apiKeyRpmLimit: number;
+  /** Scopes a user on this plan is allowed to mint onto an lm_live_* API key. */
+  allowedKeyScopes: readonly ApiKeyScope[];
 }
 
 export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
@@ -60,6 +76,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
     teamSeats: 1,
     shareDailyLimit: FREE_SHARE_DAILY_LIMIT,
     mcpDailyCallLimit: FREE_MCP_DAILY_CALL_LIMIT,
+    monthlyHostedCapCents: 0,
+    apiKeyRpmLimit: 20,
+    allowedKeyScopes: ['mcp:free', 'inference:free'],
   },
   starter: {
     id: 'starter',
@@ -79,6 +98,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
     teamSeats: 1,
     shareDailyLimit: 10,
     mcpDailyCallLimit: 300,
+    monthlyHostedCapCents: 1500,
+    apiKeyRpmLimit: 60,
+    allowedKeyScopes: ['mcp:free', 'inference:free', 'inference:invoke'],
   },
   growth: {
     id: 'growth',
@@ -98,6 +120,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
     teamSeats: 3,
     shareDailyLimit: 0,
     mcpDailyCallLimit: 0,
+    monthlyHostedCapCents: 5000,
+    apiKeyRpmLimit: 180,
+    allowedKeyScopes: ['mcp:free', 'inference:free', 'inference:invoke', 'tools:managed'],
   },
   agency: {
     id: 'agency',
@@ -117,6 +142,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
     teamSeats: 10,
     shareDailyLimit: 0,
     mcpDailyCallLimit: 0,
+    monthlyHostedCapCents: 15000,
+    apiKeyRpmLimit: 600,
+    allowedKeyScopes: ['mcp:free', 'inference:free', 'inference:invoke', 'tools:managed', 'seo:audit'],
   },
 };
 

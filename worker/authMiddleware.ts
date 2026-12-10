@@ -119,6 +119,8 @@ export const PROTECTED_API_ROUTES: ProtectedRouteSpec[] = [
   { pattern: /^\/license\/activate$/, methods: ['POST'] },
   { pattern: /^\/ton\/(invoice|verify)$/, methods: ['POST'] },
   { pattern: /^\/stripe\/create-checkout-session$/, methods: ['POST'] },
+  { pattern: /^\/stripe\/session-status$/, methods: ['GET'] },
+  { pattern: /^\/billing\/summary$/, methods: ['GET'] },
   { pattern: /^\/agent\/attest$/, methods: ['POST'] },
   { pattern: /^\/proof\/anchor$/, methods: ['POST'] },
   { pattern: /^\/sentinel\/(register|status)$/ },

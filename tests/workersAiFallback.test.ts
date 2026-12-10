@@ -1453,6 +1453,11 @@ describe('Workers AI fallback (SW0a-11)', () => {
       /** One hosted call per other provider: the path, the keys that configure it, a valid body. */
       const OTHER_PROVIDERS: Record<string, { path: string; keys: Partial<Env>; body: unknown }> = {
         nim: { path: '/chat/completions', keys: { NVIDIA_API_KEY: 'nv_test_key' }, body: chatBody() },
+        luminara: {
+          path: '/v1/chat/completions',
+          keys: { LUMINARA_EDGE_URL: 'https://edge.luminara.example', LUMINARA_EDGE_SERVICE_TOKEN: 'svc_test_token' },
+          body: chatBody(),
+        },
         ollama: { path: '/v1/chat/completions', keys: { OLLAMA_API_KEY: 'ol_test_key' }, body: chatBody() },
         openrouter: { path: '/chat/completions', keys: { OPENROUTER_API_KEY: 'or_test_key' }, body: chatBody() },
         gemini: {
