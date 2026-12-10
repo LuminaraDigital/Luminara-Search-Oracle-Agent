@@ -102,11 +102,20 @@ export function actionTypeFor(toolName: string): ActionType | null {
 /**
  * The action type of one call. Usually the tool's own type. browser_extract_recipe reads a page
  * (draft), but when its arguments ask to save or repair a recipe it stores something that later
- * runs are built on, so that call is publish.
+ * runs are built on, so that call is publish. So is a call with any argument outside the tool's
+ * declared schema (`declaredKeys`).
  */
-export function actionTypeForCall(toolName: string, args: Record<string, unknown>): ActionType | null {
+export function actionTypeForCall(
+  toolName: string,
+  args: Record<string, unknown>,
+  declaredKeys: readonly string[] | null = null,
+): ActionType | null {
   const base = actionTypeFor(toolName);
-  if (toolName === 'browser_extract_recipe' && (Boolean(args.save_recipe) || Boolean(args.repair))) return 'publish';
+  if (toolName === 'browser_extract_recipe') {
+    if (Boolean(args.save_recipe) || Boolean(args.repair)) return 'publish';
+    // An argument the tool does not declare might be honoured as an alias for save or repair, so it is never classed lighter.
+    if (declaredKeys && Object.keys(args).some((key) => !declaredKeys.includes(key))) return 'publish';
+  }
   return base;
 }
 

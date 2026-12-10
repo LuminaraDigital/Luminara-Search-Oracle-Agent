@@ -14,6 +14,8 @@ import { mintHabitatToken } from '../worker/selfDrivingHabitat';
 import { auditOrgIdFor } from '../worker/auditLog';
 import { eraseAccountRows } from '../worker/privacyService';
 import { strictestAccountMode, writeProjectRule } from '../worker/projectActionRules';
+import { listMcpToolCatalogue } from '../worker/mcpServer';
+import { recordAuditLogBestEffort } from '../worker/auditLog';
 import { TOOL_ACTION_TYPES, actionTypeForCall, enforcedMode, OWN_APPROVAL_GATE } from '../worker/mcpActionMap';
 import { ACTION_TYPES, modeLabel, NEVER_ALLOW, allowedModes, type ActionType, type RuleMode } from '../services/orbit/actionRules';
 import { applySavedRow, defaultRulesMap, ruleRows } from '../components/orbit/orbitRules';
@@ -187,8 +189,8 @@ describe('2. account-wide actions take the strictest rule across the account', (
     await setRule(env, a.id, 'send', 'allow'); // a bad row
     expect(await strictestAccountMode(env, 'acct_gov', 'send')).toBe('ask');
     await env.DB!.prepare('DROP TABLE project_action_rules').run();
-    expect(await strictestAccountMode(env, 'acct_gov', 'delete')).toBe('ask');
-    expect(await strictestAccountMode({ DB: undefined }, 'acct_gov', 'publish')).toBe('ask');
+    expect(await strictestAccountMode(env, 'acct_gov', 'delete')).toBeNull();
+    expect(await strictestAccountMode({ DB: undefined }, 'acct_gov', 'publish')).toBeNull();
   });
 });
 
@@ -255,7 +257,7 @@ describe('4. an approval is spent only after every other gate has passed', () =>
     const refused = await call(env, 'prepare_cms_mcp_call', incomplete);
     expect(refused.data.requiresApproval).toBeUndefined();
     const kept = await env.DB!.prepare('SELECT status FROM mcp_action_requests WHERE id = ?').bind(asked.data.actionRequestId).first<{ status: string }>();
-    expect(kept?.status === 'approved' || kept?.status === 'consumed').toBe(true);
+    expect(kept?.status).toBe('approved');
   });
 
   it('is spent when the call runs, exactly once', async () => {
@@ -447,5 +449,90 @@ describe('11 and 12. the panel and the wording', () => {
       expect(approvalConsequence(name)).not.toMatch(/below|\$\{|undefined/i);
     }
     expect(ACTION_TYPES).toContain('publish');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('round 3', () => {
+  it('7. an argument outside the declared schema makes browser_extract_recipe a publish', () => {
+    const declared = Object.keys(((listMcpToolCatalogue().find((t) => t.name === 'browser_extract_recipe')?.inputSchema as { properties?: object })?.properties) ?? {});
+    expect(actionTypeForCall('browser_extract_recipe', {}, declared)).toBe('draft');
+    expect(actionTypeForCall('browser_extract_recipe', { [declared[0] ?? 'x']: 'v' }, declared)).toBe('draft');
+    expect(actionTypeForCall('browser_extract_recipe', { persist: true }, declared)).toBe('publish');
+    expect(actionTypeForCall('browser_extract_recipe', { saveRecipe: 1 }, ['saveRecipe2'])).toBe('publish');
+    // Other tools are not affected by unknown keys.
+    expect(actionTypeForCall('list_reports', { whatever: 1 }, ['projectId'])).toBe('read');
+  });
+
+  it('7. in a live call, an unknown argument is held to the publish rule', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, 'acct_gov', 'acme.io');
+    await setRule(env, p.id, 'publish', 'block');
+    const odd = await call(env, 'browser_extract_recipe', { projectId: p.id, mysteryFlag: true });
+    expect(odd.data).toMatchObject({ code: 'GOVERNANCE_BLOCKED', reason: 'rule_blocked' });
+    const plain = await call(env, 'browser_extract_recipe', { projectId: p.id });
+    expect(plain.data.code).not.toBe('GOVERNANCE_BLOCKED');
+  });
+
+  it('10. the spend help says free and own-key calls never ask', () => {
+    expect(ruleRows(defaultRulesMap()).find((row) => row.type === 'spend')!.help).toContain('Free and own-key calls never ask');
+  });
+
+  it('3. deleting a project works with no rules table, and removes the rows when there is one', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, '88001', 'acme.io');
+    await setRule(env, p.id, 'send', 'block');
+    expect((await deleteProject(env, '88001', p.id, 'u')).ok).toBe(true);
+    expect(await count(env, 'SELECT COUNT(*) AS n FROM project_action_rules WHERE project_id = ?', p.id)).toBe(0);
+    const bare = makeEnv();
+    const q = await newProject(bare, '88001', 'second.io');
+    await bare.DB!.prepare('DROP TABLE project_action_rules').run();
+    expect((await deleteProject(bare, '88001', q.id, 'u')).ok).toBe(true);
+    expect(await count(bare, 'SELECT COUNT(*) AS n FROM projects WHERE id = ?', q.id)).toBe(0);
+  });
+
+  it('4. at most one denied entry per actor, project and reason per minute; the refusal itself is unchanged', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, '88001', 'acme.io');
+    const q = await newProject(env, '88001', 'second.io');
+    const denied = () => count(env, `SELECT COUNT(*) AS n FROM org_audit_logs WHERE action = 'project_action_rule_denied'`);
+    for (let i = 0; i < 4; i++) {
+      const res = await worker.fetch(putRule(p.id, { type: 'delete', mode: 'allow' }, as(88001)), env, ctx);
+      expect(res.status).toBe(400);
+    }
+    expect(await denied()).toBe(1);
+    // A different project is a different key.
+    await worker.fetch(putRule(q.id, { type: 'delete', mode: 'allow' }, as(88001)), env, ctx);
+    expect(await denied()).toBe(2);
+  });
+
+  it('5. the logged "from" is the mode the batch replaced, even after a retry', async () => {
+    const env = makeEnv();
+    const p = await newProject(env, '88001', 'acme.io');
+    const orgId = auditOrgIdFor('88001');
+    const real = env.DB!;
+    let first = true;
+    env.DB = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === 'batch') {
+          return async (statements: unknown[]) => {
+            if (first) {
+              first = false;
+              // A competing change lands first: it sets the rule to ask and moves the audit chain head.
+              await real.prepare('INSERT INTO project_action_rules (project_id, action_type, mode, updated_at, updated_by) VALUES (?, ?, ?, 1, ?)').bind(p.id, 'read', 'ask', 'other').run();
+              await recordAuditLogBestEffort(env, { org_id: orgId, actor_id: 'other', action: 'noise', target_id: p.id });
+            }
+            return (target as unknown as { batch: (s: unknown[]) => Promise<unknown> }).batch(statements);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const res = await writeProjectRule(env, { projectId: p.id, type: 'read', mode: 'block', updatedBy: 'u', audit: { orgId, actorId: 'u' } });
+    expect(res).toMatchObject({ ok: true, changed: true, previous: 'ask', mode: 'block' });
+    env.DB = real;
+    const row = await env.DB!.prepare(`SELECT details FROM org_audit_logs WHERE action = 'project_action_rule_change'`).first<{ details: string }>();
+    expect(JSON.parse(row!.details)).toEqual({ actionType: 'read', from: 'ask', to: 'block' });
   });
 });

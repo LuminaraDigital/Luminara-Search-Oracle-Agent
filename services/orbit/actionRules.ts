@@ -69,7 +69,7 @@ export const ACTION_TYPE_LABELS: Readonly<Record<ActionType, { label: string; he
   publish: { label: 'Publish to your website', help: 'Change something your visitors can see.' },
   spend: {
     label: 'Spend paid credits or ad money',
-    help: 'Use paid research credits or a paid crawler. Ask means your budget: calls run until it is reached, then you are asked. Block does not cover opening a hosted browser page to look at it.',
+    help: 'Use paid research credits or a paid crawler. Ask means your budget: calls run until it is reached, then you are asked. Free and own-key calls never ask. Block does not cover opening a hosted browser page to look at it.',
   },
   send: { label: 'Send email or messages', help: 'Contact someone or act on another site.' },
   delete: { label: 'Delete anything', help: 'Remove or close something.' },

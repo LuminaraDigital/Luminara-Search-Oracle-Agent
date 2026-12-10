@@ -6,7 +6,9 @@
 -- publish, spend, send and delete a stored 'allow' is refused on write and treated as 'ask' on
 -- read (worker/projectActionRules.ts); the CHECKs below only pin the vocabulary.
 -- Additive only: one new table, no change to an existing table. Safe to run twice.
--- Rollback: the Worker with ORBIT_RULES off never reads this table; dropping it is optional.
+-- Run this before ORBIT_RULES is turned on: with the flag on and no table, MCP tool calls are refused
+-- (retryable) because the rules cannot be read. Rollback: the Worker with ORBIT_RULES off never reads
+-- this table (project delete tolerates it missing); dropping it is optional.
 
 CREATE TABLE IF NOT EXISTS project_action_rules (
   project_id  TEXT    NOT NULL,

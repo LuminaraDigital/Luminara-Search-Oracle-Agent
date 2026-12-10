@@ -36,7 +36,7 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 Off everywhere until the owner turns it on, after migration 0073 is applied to that environment (the slice writes the migration; it does not run it).
 
 1. Flag off: `/api/health` has `orbit.rules: false`. `GET /api/projects/<id>/action-rules` answers exactly as a path with no route (401 signed out) and Inbox has no Rules panel. Agent approvals behave as before (only destructive tools ask).
-2. Apply `migrations/0073_project_action_rules.sql` to staging, set `ORBIT_RULES` to "true" for that deploy only, and check `/api/health` shows `orbit.rules: true`.
+2. Apply `migrations/0073_project_action_rules.sql` to staging (the flag must never be on before this has run: tool calls are refused with `rules_unavailable` while the table is missing), set `ORBIT_RULES` to "true" for that deploy only, and check `/api/health` shows `orbit.rules: true`.
 3. Sign in, open Inbox: the Rules panel lists six rows (Read and audit, Draft a fix, Publish to your website, Spend paid credits or ad money, Send email or messages, Delete anything). Read and draft offer Allow, Ask me first and Block; publish, send and delete offer only Ask me first and Block, and spend offers "Ask when your budget is reached" and Block. Tab to a row and use the arrow keys: the choice changes and "Saving…" appears.
 4. Set "Send email or messages" to Block, reload: it stays. Set it back to Ask me first.
 5. Go offline and change a row: the control goes back and a message says the rule is back to its old choice.

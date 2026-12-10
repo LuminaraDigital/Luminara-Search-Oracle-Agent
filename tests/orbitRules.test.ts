@@ -312,7 +312,8 @@ describe('project rules store', () => {
     const read = await readProjectRules(env, 'p1');
     expect(read.readFailed).toBe(true);
     for (const type of NEVER_ALLOW) expect(read.rules[type]).toBe('ask');
-    expect(await ruleModeForCall(env, 'p1', 'spend')).toBe('ask');
+    // A caller that cannot read the rules refuses the call; there is no default to fall back to.
+    expect(await ruleModeForCall(env, 'p1', 'spend')).toBeNull();
     expect(await writeProjectRule(env, { projectId: 'p1', type: 'publish', mode: 'block', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, status: 503 });
 
     const noDb = await readProjectRules({ DB: undefined }, 'p1');
@@ -618,6 +619,20 @@ describe('MCP tool calls with rules on', () => {
     expect(next.data.requiresApproval).toBe(true);
   });
 
+  it('flag off: an approved destructive call refused by a later check leaves the approval unspent, then spends it once when it runs', async () => {
+    // The order (peek, then spend just before the handler) applies with the flag off too.
+    const env = makeEnv();
+    const incomplete = {};
+    const asked = await call(env, 'browse_close', incomplete);
+    expect(asked.data.requiresApproval).toBe(true);
+    await env.DB!.prepare(`UPDATE mcp_action_requests SET status = 'approved' WHERE id = ?`).bind(asked.data.actionRequestId).run();
+    const refused = await call(env, 'browse_close', incomplete);
+    expect(refused.isError).toBe(true);
+    expect(refused.data.requiresApproval).toBeUndefined();
+    const kept = await env.DB!.prepare('SELECT status FROM mcp_action_requests WHERE id = ?').bind(asked.data.actionRequestId).first<{ status: string }>();
+    expect(kept?.status).toBe('approved');
+  });
+
   it('Block refuses the call with a plain message, creates no request, and spends no approval', async () => {
     const env = on();
     const p = await newProject(env, 'acct_gov', 'acme.io');
@@ -681,14 +696,23 @@ describe('MCP tool calls with rules on', () => {
     expect(out.data.requiresApproval).toBe(true);
   });
 
-  it('fails closed when the rules table cannot be read: the risky types still ask', async () => {
+  it('refuses every call, with a retryable error and no approval request, when the rules cannot be read', async () => {
     const env = on();
     const p = await newProject(env, 'acct_gov', 'acme.io');
     await env.DB!.prepare('DROP TABLE project_action_rules').run();
-    const out = await call(env, 'set_project_monitor', monitorArgs(p.id));
-    expect(out.data.requiresApproval).toBe(true);
-    // Reads are not shut out by a broken rules table.
-    expect((await call(env, 'list_reports', { projectId: p.id })).data.requiresApproval).toBeUndefined();
+    for (const [tool, args] of [
+      ['set_project_monitor', monitorArgs(p.id)],
+      ['list_reports', { projectId: p.id }],
+      ['memory_forget', { factId: 'f' }],
+    ] as const) {
+      const out = await call(env, tool, { ...args });
+      expect(out.isError).toBe(true);
+      expect(out.data).toMatchObject({ code: 'rules_unavailable' });
+      expect(out.text.split('\n')[0]).toBe('Approval rules could not be checked. Try again.');
+      expect(out.data.retry).toBe('now');
+      expect(out.data.requiresApproval).toBeUndefined();
+    }
+    expect((await env.DB!.prepare('SELECT COUNT(*) AS n FROM mcp_action_requests').first<{ n: number }>())?.n).toBe(0);
   });
 
   it('an account-level call (no project) uses the defaults', async () => {

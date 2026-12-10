@@ -72,12 +72,17 @@ export async function readProjectRules(
 
 /**
  * The strictest mode stored for a type across one account's own projects, for a call that names
- * no project (an account-wide action). With no rows the default applies. A failed read gives the
- * default, so the four risky types still ask. One bounded query, scoped to the account.
+ * no project (an account-wide action). With no rows the default applies. Null when the rules
+ * cannot be read (no database, a missing table, a D1 error): the caller then refuses the call
+ * instead of guessing. One bounded query, scoped to the account.
  */
-export async function strictestAccountMode(env: Pick<Env, 'DB'>, accountId: string, type: ActionType): Promise<RuleMode> {
+export async function strictestAccountMode(
+  env: Pick<Env, 'DB'>,
+  accountId: string,
+  type: ActionType,
+): Promise<RuleMode | null> {
   let mode: RuleMode = DEFAULT_RULE_MODES[type];
-  if (!env.DB) return mode;
+  if (!env.DB) return null;
   try {
     const res = await env.DB.prepare(
       `SELECT DISTINCT r.mode AS mode FROM project_action_rules r
@@ -88,22 +93,26 @@ export async function strictestAccountMode(env: Pick<Env, 'DB'>, accountId: stri
       .all<{ mode: unknown }>();
     for (const row of res.results ?? []) mode = stricterMode(mode, effectiveMode(type, row.mode));
   } catch {
-    /* defaults */
+    return null;
   }
   return mode;
 }
 
 /**
  * The mode for one tool call: the named project's rule, else (no project) the strictest rule across
- * the account's projects when an account id is given, else the default.
+ * the account's projects when an account id is given, else the default. Null when the rules could
+ * not be read: the call is refused with a retryable error.
  */
 export async function ruleModeForCall(
   env: Pick<Env, 'DB'>,
   projectId: string | null,
   type: ActionType,
   accountId: string | null = null,
-): Promise<RuleMode> {
-  if (projectId) return (await readProjectRules(env, projectId)).rules[type];
+): Promise<RuleMode | null> {
+  if (projectId) {
+    const read = await readProjectRules(env, projectId);
+    return read.readFailed ? null : read.rules[type];
+  }
   if (accountId) return strictestAccountMode(env, accountId, type);
   return DEFAULT_RULE_MODES[type];
 }
@@ -144,13 +153,14 @@ export async function writeProjectRule(
   const type = params.type;
   const mode = params.mode;
   try {
-    const row = await db.prepare('SELECT mode FROM project_action_rules WHERE project_id = ? AND action_type = ?')
-      .bind(params.projectId, type)
-      .first<{ mode: unknown }>();
-    const previous = effectiveMode(type, row?.mode);
-    if (previous === mode) return { ok: true, type, previous, mode, changed: false };
     for (let attempt = 0; attempt < AUDIT_ATTEMPTS; attempt++) {
       if (attempt > 0) await new Promise<void>((done) => setTimeout(done, Math.floor(Math.random() * 10 * (attempt + 1))));
+      // Read inside the loop so the logged "from" is what the batch replaces, not what was there before a retry.
+      const row = await db.prepare('SELECT mode FROM project_action_rules WHERE project_id = ? AND action_type = ?')
+        .bind(params.projectId, type)
+        .first<{ mode: unknown }>();
+      const previous = effectiveMode(type, row?.mode);
+      if (previous === mode) return { ok: true, type, previous, mode, changed: false };
       const audit = await prepareAuditInsert(env, {
         org_id: params.audit.orgId,
         actor_id: params.audit.actorId,

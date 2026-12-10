@@ -722,34 +722,50 @@ async function callTool(
     if (contextGate) return contextGate;
   }
 
-  // Per-project approval rules (Track TM3). Off: ruleMode stays null and the decision below is exactly
-  // what it was before. On: the rule for this tool's action type can only tighten it. A call that names
-  // no project of this account takes the strictest rule across the account's projects.
+  // Per-project approval rules (Track TM3). Off: no rule is read and ruleMode stays null. On: the rule for
+  // this tool's action type can only tighten the decision. A call that names no project of this account
+  // takes the strictest rule across the account's projects. If the rules cannot be read the call is
+  // refused with a retryable error: nothing runs and no approval request is made.
   let ruleMode: RuleMode | null = null;
   let actionType: ActionType | null = null;
   if (tool && rulesEnabled(ctx.env)) {
     // A tool with no map entry would fail the catalogue test; if one slipped through it asks (publish).
-    actionType = actionTypeForCall(name, args) ?? 'publish';
-    const ruleProject = await ruleProjectId(ctx, tenant.dataAccountId, args, projectId);
-    ruleMode = enforcedMode(name, actionType, await ruleModeForCall(ctx.env, ruleProject, actionType, tenant.dataAccountId));
+    const declared = Object.keys(((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}) as Record<string, unknown>);
+    actionType = actionTypeForCall(name, args, declared) ?? 'publish';
+    let stored: RuleMode | null = null;
+    try {
+      const ruleProject = await ruleProjectId(ctx, tenant.dataAccountId, args, projectId);
+      stored = await ruleModeForCall(ctx.env, ruleProject, actionType, tenant.dataAccountId);
+    } catch {
+      stored = null;
+    }
+    if (stored === null) {
+      return textResult('Approval rules could not be checked. Try again.', { code: 'rules_unavailable', retryable: true }, true);
+    }
+    ruleMode = enforcedMode(name, actionType, stored);
   }
   const policyContext = { subscriptionActive, creditClass, identityPlan: ctx.planId };
   let decision = decideToolCall(name, policyContext, false, ruleMode);
   // An approval is only looked for here. It is spent last, after every other gate has passed, so a
-  // call refused by a later gate leaves it for the retry.
+  // call refused by a later gate leaves it for the retry. This order applies with the flag off too:
+  // an approval is now used up only when the call actually runs (before, a call refused by a later
+  // check still used it up).
   let spendApproval = false;
   if (decision.action === 'require_approval' && (await hasApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args))) {
     decision = decideToolCall(name, policyContext, true, ruleMode);
     spendApproval = decision.action === 'allow';
   }
 
-  await recordAuditLogBestEffort(ctx.env, {
-    org_id: auditOrgIdFor(ctx.accountId),
-    actor_id: ctx.user.id,
-    action: `mcp_tool_${decision.action}`,
-    target_id: name,
-    details: mcpToolAuditDetails(name, decision.action, decision.action === 'allow' ? undefined : decision.reason),
-  });
+  const auditDecision = async (d: ReturnType<typeof decideToolCall>) =>
+    recordAuditLogBestEffort(ctx.env, {
+      org_id: auditOrgIdFor(ctx.accountId),
+      actor_id: ctx.user.id,
+      action: `mcp_tool_${d.action}`,
+      target_id: name,
+      details: mcpToolAuditDetails(name, d.action, d.action === 'allow' ? undefined : d.reason),
+    });
+  // A call that will spend an approval is logged as allowed only once the approval is really spent.
+  if (!spendApproval) await auditDecision(decision);
 
   // The answer that asks the owner, with the Approval card when rules are on.
   const approvalAnswer = async (): Promise<McpToolResult> => {
@@ -848,9 +864,20 @@ async function callTool(
   if (!reservation.ok) return budgetExhaustedBlock(ctx, name, now);
   // Every other gate has passed: only now is the single-use approval spent. If another call spent it
   // first, this one waits for a new approval and its budget reservation is given back.
-  if (spendApproval && !(await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args))) {
-    await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
-    return approvalAnswer();
+  if (spendApproval) {
+    let spent = false;
+    try {
+      spent = await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args);
+    } catch (err) {
+      await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
+      throw err;
+    }
+    if (!spent) {
+      await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
+      await auditDecision({ action: 'require_approval', reason: 'approval_already_used' });
+      return approvalAnswer();
+    }
+    await auditDecision(decision);
   }
 
   const billingAccountId = ctx.accountId;
