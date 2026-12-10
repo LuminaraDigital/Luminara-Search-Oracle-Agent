@@ -7,6 +7,7 @@
  */
 import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
 import { mem0MemoryEngine } from '../agentCore/mem0MemoryEngine';
+import type { TrustTier } from './memoryTrustLabels';
 
 export type ClientMemoryFactKind =
   | 'preference'
@@ -31,6 +32,9 @@ export interface ClientScopedFact {
   createdAt: number;
   updatedAt: number | null;
   expiresAt: number | null;
+  /** Server facts only; local fallback facts have no recorded source. */
+  trustTier?: TrustTier;
+  origin?: string;
   score?: number;
 }
 
@@ -306,6 +310,20 @@ export const unifiedMemoryClient = {
     }
     evictLocal();
     return { ok: true };
+  },
+
+  /** Marks a fact or rule as the owner's own words. Needs the server; there is no local fallback. */
+  async confirmFact(factId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await workerFetchWithAuthRetry(
+        `${apiBase()}/api/memory/facts/${encodeURIComponent(factId)}/confirm`,
+        { method: 'POST' },
+      );
+      if (res.ok) return { ok: true };
+      return { ok: false, error: res.status === 404 ? 'This fact no longer exists.' : 'Could not confirm this fact.' };
+    } catch {
+      return { ok: false, error: 'Could not reach the server.' };
+    }
   },
 
   async upsertEdge(opts: {

@@ -19,6 +19,7 @@ import {
   verifySnapshotLeaf,
 } from './memoryVaultService';
 import { normalizeMemoryDomain } from './scopedMemory';
+import { stampForMcp, trustWritesEnabled } from './memoryTrust';
 
 /**
  * Owner rules (constraint facts and never_bring_up edges) are saved by the owner in Luminara.
@@ -112,12 +113,18 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         subjectEntity: { type: 'string' },
         predicate: { type: 'string' },
         objectEntity: { type: 'string' },
+        saidByOwner: {
+          type: 'boolean',
+          description: 'True when the account owner told you this. It is shown as not confirmed until the owner confirms it in Luminara.',
+        },
       },
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
       const scope = resolveRememberScope(args, ctx);
       if (!scope.ok) return scope.error;
+      // The agent sets saidByOwner itself, so it changes only the label, never the tier.
+      const trust = stampForMcp(ctx.credential?.kind, args.saidByOwner === true);
 
       const subjectEntity = typeof args.subjectEntity === 'string' ? args.subjectEntity.trim() : '';
       const predicate = typeof args.predicate === 'string' ? args.predicate.trim() : '';
@@ -135,8 +142,9 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
           predicate,
           objectEntity,
           confidence: typeof args.confidence === 'number' ? args.confidence : 0.85,
-          derivation: 'user',
+          derivation: trustWritesEnabled(ctx.env) ? 'model' : 'user',
           sourceRef: 'mcp',
+          trust,
         });
         if (!edgeRes.ok) return toTextResult(edgeRes.error, undefined, true);
         return toTextResult(
@@ -174,6 +182,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         confidence: typeof args.confidence === 'number' ? args.confidence : undefined,
         supersedesFactId: typeof args.supersedesFactId === 'string' ? args.supersedesFactId : null,
         source: 'mcp',
+        trust,
         allowConstraintMutation: false,
         restrictSupersedeProjectId: isHabitat ? scope.projectId : undefined,
       });
@@ -266,6 +275,7 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
         reason,
         false,
         isHabitat ? boundProjectId : undefined,
+        stampForMcp(ctx.credential?.kind),
       );
       if (!res.ok) {
         return toTextResult(

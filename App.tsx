@@ -139,6 +139,8 @@ interface SendOptions {
   skipSearch?: boolean;
   /** Oracle step-by-step mode: continue after this approval card was decided (the server builds the text). */
   continueAfterAction?: string;
+  /** Most of the message was pasted into the composer, so it is not stored as the owner's own words. */
+  pasted?: boolean;
 }
 
 import { parseUrlSwapRoute, type UrlSwapRouteParams } from './utils/urlSwapRouting';
@@ -822,6 +824,7 @@ const App: React.FC = () => {
           projectId: projectId ?? undefined,
           history: history.map((h) => ({ role: h.role, content: h.content })),
           continueAfterAction: opts.continueAfterAction,
+          pasted: opts.pasted,
           signal: controller.signal,
         })) {
           if (controller.signal.aborted) break;
@@ -929,7 +932,7 @@ const App: React.FC = () => {
       );
       const extras = usedServerOracle ? turnExtras.extras() : null;
       if (extras) setMessages((prev) => prev.map((m) => (m.id === modelId ? { ...m, ...extras } : m)));
-      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content);
+      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content, { pasted: opts.pasted });
     } catch (error: any) {
       console.error('Luminara Search Error:', error);
       const reason = error?.message || 'Unknown error';

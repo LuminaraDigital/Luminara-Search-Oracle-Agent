@@ -1109,6 +1109,8 @@ export async function* streamOracleChat(input: {
   confirmTool?: boolean;
   /** A continue turn after an approval card: only the action id is sent, never text. */
   continueAfterAction?: string;
+  /** Most of the message was pasted into the composer. */
+  pasted?: boolean;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: 'token'; text: string }
@@ -1176,6 +1178,7 @@ export async function* streamOracleChat(input: {
         projectId: input.projectId,
         history: input.history,
         surface: isDesktopShell() ? 'desktop' : 'web',
+        ...(input.pasted ? { pasted: true } : {}),
         ...(input.invokeTool ? { invokeTool: input.invokeTool, confirmTool: Boolean(input.confirmTool) } : {}),
         ...(input.continueAfterAction ? { kind: 'continue', actionId: input.continueAfterAction } : {}),
       }),

@@ -278,6 +278,10 @@ export interface Env extends DataPlaneEnv {
   MEMORY_RECALL_V2?: string;
   /** When "true", chat facts are extracted by a model into typed kinds (worker/memoryExtract.ts); the regex stays as fallback. */
   MEMORY_LLM_EXTRACT?: string;
+  /** When "true", memory writes respect trust tiers: a lower source cannot change, confirm or delete a higher one (worker/memoryTrust.ts). */
+  MEMORY_TRUST_WRITES?: string;
+  /** When "true", recalled memory is labelled by where it came from and the honesty check trusts only the owner's facts (worker/memoryTrust.ts). */
+  MEMORY_TRUST_LABELS?: string;
   AUDIT_QUEUE_ENABLED?: string;
   /** Google PageSpeed Insights API key (optional hosted). */
   PAGESPEED_API_KEY?: string;

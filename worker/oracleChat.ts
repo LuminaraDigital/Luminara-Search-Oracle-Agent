@@ -102,6 +102,8 @@ type OracleChatBody = {
   actionId?: string;
   /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
   surface?: string;
+  /** True when most of the message was pasted into the composer; facts from it are not the owner's own words. */
+  pasted?: boolean;
 };
 
 /**
@@ -873,7 +875,14 @@ export async function handleOracleChatSse(
       scheduleWaitUntil(
         import('./memoryExtract')
           .then(({ extractChatFacts }) =>
-            extractChatFacts(env, billingId(user), { message, sessionId, autoStore: true, projectId: body.projectId ?? null }),
+            extractChatFacts(env, billingId(user), {
+              message,
+              channel: 'chat:web',
+              pasted: body.pasted === true,
+              sessionId,
+              autoStore: true,
+              projectId: body.projectId ?? null,
+            }),
           )
           .catch((err) => console.warn(JSON.stringify({ event: 'memory_extract_error', error: String(err) }))),
       );
