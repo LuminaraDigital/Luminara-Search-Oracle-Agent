@@ -24,6 +24,10 @@ The five Orbit cards (Progress, Approval, Result, Suggestion, Question), as in `
 
 **Direction rule.** The Worker builds cards. Clients only render them and answer by id (a card `id`, an approval's `requestId`, a question option `id`). A client never sends a card. The Worker-side check that an id belongs to a stored request, and that the person may answer it, is a later slice (TM1 and TM3); nothing here does it.
 
+**Approving never happens from a card.** An Approval card is a pointer. A client that shows one must open the signed-in approval view (`/?mcp_approval=<requestId>`), where the full details and the too-long-to-review rule live, before anyone can approve or decline. A host that cannot open that view shows the sentence and the link only. A card never carries the raw arguments of an action.
+
+**Card text is plain text.** The Worker cleans stored text (no control characters, angle brackets, `://`, `www.`, Markdown link or code syntax, or `mailto:`/`javascript:` schemes), but that is not an escape. Every client must escape card text for its own surface (HTML, Telegram, Compose, Markdown) and render it with link previews off.
+
 - `card.schema.json` is the source: fields, limits, version, each card's buttons (`x-buttons`) and one text rule for all free text (no control or format characters, no `<` or `>`, no `://`, no `www.`).
 - `types.generated.ts` (TypeScript interfaces) and `OrbitCards.kt` in `apps/android/.../core/cards/` (kotlinx.serialization classes, `OrbitCardJson`, `decodeOrbitCard`) are generated from the schema. `types.ts` adds `CARD_SCHEMA_VERSION`, the kind list and the buttons.
 - `validate.ts` has `validateCard(unknown)`, which checks input against the schema, says why it failed, and also checks cross-field rules (real calendar dates by round trip, `done <= total`, unique option ids and labels, evidence links only on `luminarasuite.com`). `sentence.ts` has `cardToSentence(card)`: one sentence and one `luminarasuite.com` link, for hosts that cannot draw buttons. A missing number reads "not measured", never 0.
