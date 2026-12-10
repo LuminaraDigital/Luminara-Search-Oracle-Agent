@@ -2,22 +2,40 @@ import React from 'react';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import { CrewMark } from './Crew';
 import { STEP_LABELS, TEAMMATES, hostOf, stepReached, workLines, type AuditPhase } from './orbitActivity';
+import { stepsDone as countStepsDone, type WeekTile } from './orbitStage';
+import { TypedLine } from './TypedLine';
+import { WeekTiles, type WeekSync } from './WeekTiles';
 
 /**
  * "Watch it work" (plan 4.4): the audit's own events as a ledger, newest at the bottom. Every
  * line is an event the crew sent; nothing here is written for effect.
+ *
+ * With `stage` (TM1.5) the panel also types out the current step with a caret and shows the
+ * week's tiles; `forced` keeps it open below wide screens when the owner asked to watch.
  */
-export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase: AuditPhase; url: string | null }> = ({
-  events, phase, url,
+export interface WorkStage {
+  animate: boolean;
+  forced: boolean;
+  tiles: readonly WeekTile[];
+  sync: WeekSync;
+}
+
+export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase: AuditPhase; url: string | null; stage?: WorkStage }> = ({
+  events, phase, url, stage,
 }) => {
   const lines = workLines(events);
   const step = stepReached(events);
   const names = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name]));
   // A finished report covers every step; otherwise the count is the step the events reached.
-  const stepsDone = phase === 'report' ? STEP_LABELS.length : phase === 'idle' ? 0 : step;
+  const stepsDone = countStepsDone(events, phase);
+  const current = phase === 'running' ? lines[lines.length - 1] : undefined;
 
   return (
-    <aside className={`ob-work ob-work--${phase}`} aria-labelledby="ob-work-title">
+    <aside
+      className={`ob-work ob-work--${phase}${stage?.forced ? ' ob-work--forced' : ''}`}
+      aria-labelledby="ob-work-title"
+      {...(stage ? { id: 'ob-work', tabIndex: -1 } : {})}
+    >
       <header className="ob-work-head">
         <p className="ob-eyebrow">Watch it work</p>
         <h2 id="ob-work-title" className="ob-serif">{url ? hostOf(url) : 'Nothing running'}</h2>
@@ -27,6 +45,7 @@ export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase:
             <span> of {STEP_LABELS.length} steps{phase === 'running' ? ` · ${STEP_LABELS[step]}` : ''}</span>
           </p>
         )}
+        {stage && current && <TypedLine text={current.text} animate={stage.animate} live />}
       </header>
       {phase !== 'idle' && (
         <ol className="ob-steps" aria-label="Audit steps">
@@ -61,6 +80,7 @@ export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase:
           ))}
         </ol>
       )}
+      {stage && <WeekTiles tiles={stage.tiles} sync={stage.sync} />}
     </aside>
   );
 };

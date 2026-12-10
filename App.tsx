@@ -1316,6 +1316,7 @@ const App: React.FC = () => {
         <OrbitShell
           dna={dna}
           accountLabel={appAuth.label}
+          stage={orbit.stage}
           onOpenClassic={(target) => {
             orbit.openClassic();
             setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);

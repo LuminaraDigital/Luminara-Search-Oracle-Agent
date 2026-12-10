@@ -5,6 +5,18 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit stage (Track TM1.5)
+
+- The rest of the Orbit design on web, behind the new Worker flag `ORBIT_STAGE` (on in staging, off in
+  production and by default; shown only while Orbit itself is active, `/api/health` `orbit.stage`):
+  a mission-control Home (planet horizon, the crew in orbit, one speech line each from real audit
+  events and open requests), a command bar with the moves that work today, "This week, together"
+  tiles in the Work panel (a tile with no stored rows reads "not measured"), character motion with
+  a Calm mode switch, a receipt seal that draws once, and decision cards on Home ("Ship it", "Show
+  me first", "Not this one"; anything that publishes, spends, sends, deletes or acts on a site asks
+  twice). The comet fires on a real Auditor to Fixer hand-off in the audit's events. With the flag
+  off Orbit is exactly as before. Verify: `docs/verify/orbit.md`.
+
 ### Orbit on in production
 
 - `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older

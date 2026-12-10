@@ -1,13 +1,20 @@
 import React, { useCallback, useState } from 'react';
 import './orbit.css';
+import './orbitStage.css';
 import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAuditView';
 import { McpApprovalDialog } from '../settings/McpApprovalDialog';
 import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
+import { CommandBar } from './CommandBar';
+import { DecisionCard } from './DecisionCard';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
+import { Stage } from './Stage';
 import { WorkPanel } from './WorkPanel';
+import { useWeekTiles } from './WeekTiles';
+import { liveHandoff, stageCrewStates, stageSpeech, stepsDone } from './orbitStage';
+import { useOrbitMotion } from './orbitMotion';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
 import { actionQuestion, useActionRequests } from './useActionRequests';
 
@@ -27,6 +34,8 @@ export interface OrbitShellProps {
   /** Leave Orbit on this device (?orbit=1 brings it back). */
   onLeaveOrbit: () => void;
   onSignOut: () => void;
+  /** TM1.5 (Worker flag ORBIT_STAGE): mission-control stage, command bar, week tiles, motion, seal, decision cards. Off: exactly TM1. */
+  stage?: boolean;
 }
 
 type Audit = { key: number; url: string; events: AgentActivityEvent[]; phase: AuditPhase; outcome: InstantAuditOutcome | null };
@@ -37,12 +46,15 @@ const PLACES: Array<{ id: OrbitPlace; label: string }> = [
   { id: 'inbox', label: 'Inbox' },
 ];
 
-export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpenClassic, onLeaveOrbit, onSignOut }) => {
+export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpenClassic, onLeaveOrbit, onSignOut, stage = false }) => {
   const [place, setPlace] = useState<OrbitPlace>('home');
   const [audit, setAudit] = useState<Audit | null>(null);
   const [reportShown, setReportShown] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const inbox = useActionRequests(true);
+  const motion = useOrbitMotion();
+  const week = useWeekTiles(stage);
+  const [workOpen, setWorkOpen] = useState(false);
 
   const startAudit = useCallback((url: string) => {
     setReportShown(false);
@@ -56,11 +68,22 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
   }, []);
 
   const phase: AuditPhase = audit?.phase ?? 'idle';
-  const states = crewStates(audit?.events ?? [], phase);
   const openCount = inbox.open.length;
+  const auditStates = crewStates(audit?.events ?? [], phase);
+  const states = stage ? stageCrewStates(auditStates, openCount) : auditStates;
+
+  const watchLive = useCallback(() => {
+    setWorkOpen(true);
+    // The panel may only just have been shown: focus it after it paints.
+    window.requestAnimationFrame(() => {
+      const panel = document.getElementById('ob-work');
+      panel?.scrollIntoView?.({ block: 'nearest' });
+      panel?.focus();
+    });
+  }, []);
 
   return (
-    <div className="ob-app">
+    <div className={`ob-app${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}`}>
       <a className="ob-skip" href="#ob-main">Skip to content</a>
       <aside className="ob-rail" aria-label="Orbit">
         <div className="ob-brand">
@@ -77,6 +100,11 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
         </nav>
         <div className="ob-rail-foot">
           {accountLabel && <p className="ob-muted ob-account">{accountLabel}</p>}
+          {stage && (
+            <button type="button" role="switch" aria-checked={motion.calm} className="ob-link ob-calm" onClick={() => motion.setCalm(!motion.calm)}>
+              Calm mode: {motion.calm ? 'on' : 'off'}
+            </button>
+          )}
           <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
           <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
           <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
@@ -91,6 +119,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
             openCount={openCount}
             dnaName={dna?.name}
             reportShown={reportShown}
+            stage={stage ? { animate: motion.animate, open: inbox.open, inboxState: inbox.state, onShowMe: setReviewing, onDecided: () => void inbox.refresh() } : undefined}
             onStart={startAudit}
             onShowReport={() => setReportShown((v) => !v)}
             onReset={() => { setAudit(null); setReportShown(false); }}
@@ -98,7 +127,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
           />
         )}
         {place === 'teammates' && (
-          <Teammates states={states} onAudit={() => setPlace('home')} onChat={() => onOpenClassic('chat')} />
+          <Teammates stage={stage} states={states} onAudit={() => setPlace('home')} onChat={() => onOpenClassic('chat')} />
         )}
         {place === 'inbox' && (
           <Inbox open={inbox.open} state={inbox.state} onReview={setReviewing} />
@@ -119,9 +148,24 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({ dna, accountLabel, onOpe
             />
           </div>
         )}
+
+        {stage && (
+          <CommandBar
+            busyHost={audit?.phase === 'running' ? hostOf(audit.url) : null}
+            onAudit={(url) => { setPlace('home'); startAudit(url); }}
+            onFix={() => onOpenClassic('workspace')}
+            onPlan={() => onOpenClassic('chat')}
+            onWatch={watchLive}
+          />
+        )}
       </main>
 
-      <WorkPanel events={audit?.events ?? []} phase={phase} url={audit?.url ?? null} />
+      <WorkPanel
+        events={audit?.events ?? []}
+        phase={phase}
+        url={audit?.url ?? null}
+        stage={stage ? { animate: motion.animate, forced: workOpen, tiles: week.tiles, sync: week.sync } : undefined}
+      />
 
       <nav className="ob-tabbar" aria-label="Places">
         {PLACES.map((p) => (
@@ -155,17 +199,29 @@ const CrewRow: React.FC<{ states: Record<TeammateId, ReturnType<typeof crewState
   </ul>
 );
 
+/** What Home needs for the TM1.5 stage and decision cards. Absent: Home is exactly TM1. */
+interface HomeStage {
+  animate: boolean;
+  open: ReturnType<typeof useActionRequests>['open'];
+  inboxState: ReturnType<typeof useActionRequests>['state'];
+  onShowMe: (id: string) => void;
+  onDecided: () => void;
+}
+
+const MAX_DECISIONS = 3;
+
 const Home: React.FC<{
   audit: Audit | null;
   states: ReturnType<typeof crewStates>;
   openCount: number;
   dnaName?: string;
   reportShown: boolean;
+  stage?: HomeStage;
   onStart: (url: string) => void;
   onShowReport: () => void;
   onReset: () => void;
   onInbox: () => void;
-}> = ({ audit, states, openCount, dnaName, reportShown, onStart, onShowReport, onReset, onInbox }) => {
+}> = ({ audit, states, openCount, dnaName, reportShown, stage, onStart, onShowReport, onReset, onInbox }) => {
   const [site, setSite] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const lines = workLines(audit?.events ?? []);
@@ -185,9 +241,31 @@ const Home: React.FC<{
   return (
     <div className="ob-home">
       <h1 className="ob-sr">Home</h1>
-      <CrewRow states={states} say={say} />
+      {stage ? (
+        <>
+          <Stage
+            states={states}
+            speech={stageSpeech(audit?.events ?? [], audit?.phase ?? 'idle', openCount)}
+            phase={audit?.phase ?? 'idle'}
+            stepsDone={stepsDone(audit?.events ?? [], audit?.phase ?? 'idle')}
+            pendingCount={openCount}
+            handoff={liveHandoff(audit?.events ?? [], audit?.phase ?? 'idle')}
+            businessName={dnaName || (audit ? hostOf(audit.url) : 'Your business')}
+            animate={stage.animate}
+          />
+          {stage.inboxState === 'error' && <p className="ob-warn" role="alert">I could not check your Inbox just now. I will try again in a minute.</p>}
+          {stage.open.slice(0, MAX_DECISIONS).map((row, i) => (
+            <DecisionCard key={row.id} row={row} first={i === 0} onShowMe={stage.onShowMe} onDecided={stage.onDecided} />
+          ))}
+          {stage.open.length > MAX_DECISIONS && (
+            <button type="button" className="ob-link" onClick={onInbox}>{stage.open.length - MAX_DECISIONS} more waiting in your Inbox</button>
+          )}
+        </>
+      ) : (
+        <CrewRow states={states} say={say} />
+      )}
 
-      {openCount > 0 && (
+      {!stage && openCount > 0 && (
         <section className="ob-card ob-card--needs" aria-label="Needs you">
           <p><b>{openCount === 1 ? 'One action is' : `${openCount} actions are`} waiting for your OK.</b> Nothing happens until you decide.</p>
           <button type="button" className="ob-btn ob-btn--gold" onClick={onInbox}>Open Inbox</button>
@@ -227,7 +305,7 @@ const Home: React.FC<{
 
       {receipt && (
         <>
-          <ReceiptCard receipt={receipt} dnaName={dnaName} onShowReport={onShowReport} reportShown={reportShown} />
+          <ReceiptCard receipt={receipt} dnaName={dnaName} onShowReport={onShowReport} reportShown={reportShown} stage={Boolean(stage)} />
           <button type="button" className="ob-link" onClick={onReset}>Audit another site</button>
         </>
       )}
@@ -251,13 +329,13 @@ const Home: React.FC<{
   );
 };
 
-const Teammates: React.FC<{ states: ReturnType<typeof crewStates>; onAudit: () => void; onChat: () => void }> = ({ states, onAudit, onChat }) => (
+const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates>; onAudit: () => void; onChat: () => void }> = ({ stage, states, onAudit, onChat }) => (
   <div className="ob-list-page">
     <h1 className="ob-serif">Teammates</h1>
     <ul className="ob-list">
       {TEAMMATES.map((t) => (
         <li key={t.id} className="ob-card ob-teammate">
-          <CrewMark id={t.id} name={t.name} state={states[t.id]} />
+          <CrewMark id={t.id} name={t.name} state={states[t.id]} stage={stage} />
           <div>
             <h2>{t.name} <span className="ob-crew-state">· {CREW_STATE_WORDS[states[t.id]]}</span></h2>
             <p className="ob-muted">{t.job}</p>

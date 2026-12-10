@@ -1,0 +1,467 @@
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { orbitShellHealth } from '../worker/orbitShell';
+import { parseJsonc } from '../scripts/lib/jsonc.mjs';
+import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
+import { orbitStageOn } from '../services/orbit/orbitFlag';
+import { CREW_STATE_WORDS, type CrewState, type TeammateId } from '../components/orbit/orbitActivity';
+import {
+  handoffs, liveHandoff, parseFindingsBoard, sealFields, stageCrewStates, stageLiveLine, stageSpeech, stepsDone, weekTiles,
+} from '../components/orbit/orbitStage';
+import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand } from '../components/orbit/orbitCommands';
+import { DECISION_MESSAGES, decisionTarget, loadDetail, needsConfirm, sendDecision } from '../components/orbit/orbitDecisions';
+import { CALM_KEY, motionAllowed, readCalm, writeCalm } from '../components/orbit/orbitMotion';
+import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types';
+
+const ev = (role: AgentRole, message: string, id = `${role}-${message}`): AgentActivityEvent => ({
+  id, timestamp: 1, agentRole: role, agentName: role, phase: 'p', message, status: 'running',
+});
+
+const resting: Record<TeammateId, CrewState> = { auditor: 'resting', fixer: 'resting', coach: 'resting' };
+
+describe('ORBIT_STAGE flag', () => {
+  it('health says stage only when the shell is on and the stage flag is on', () => {
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_STAGE: 'true', ORBIT_SHELL_SINCE: '2026-12-10' }).stage).toBe(true);
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_STAGE: 'false' }).stage).toBe(false);
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true' }).stage).toBe(false);
+    // The shell is the kill switch: no stage without it.
+    expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_STAGE: 'true' }).stage).toBe(false);
+    expect(orbitShellHealth({ ORBIT_STAGE: 'true' }).stage).toBe(false);
+  });
+
+  it('the client treats an absent or off stage as off, and never on without Orbit', () => {
+    expect(orbitStageOn(undefined)).toBe(false);
+    expect(orbitStageOn({ enabled: true, since: null })).toBe(false);
+    expect(orbitStageOn({ enabled: true, since: null, stage: false })).toBe(false);
+    expect(orbitStageOn({ enabled: false, since: null, stage: true })).toBe(false);
+    expect(orbitStageOn({ enabled: true, since: null, stage: true })).toBe(true);
+  });
+
+  it('is off at the top level and in production, on in staging, and gated before production', () => {
+    const wrangler = parseJsonc(readFileSync('wrangler.jsonc', 'utf8')) as {
+      vars: Record<string, string>;
+      env: { production: { vars: Record<string, string> }; staging: { vars: Record<string, string> } };
+    };
+    expect(wrangler.vars.ORBIT_STAGE).toBe('false');
+    expect(wrangler.env.staging.vars.ORBIT_STAGE).toBe('true');
+    expect(wrangler.env.production.vars.ORBIT_STAGE).toBe('false');
+    expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('ORBIT_STAGE');
+  });
+
+  it('the shell shows none of the stage with the flag off', () => {
+    const shell = readFileSync('components/orbit/OrbitShell.tsx', 'utf8');
+    // Every stage piece sits behind the prop; Home gets its stage object only when on.
+    expect(shell).toContain('stage = false');
+    expect(shell).toMatch(/\{stage && \(\s*<CommandBar/);
+    expect(shell).toContain('stage={stage ? {');
+    expect(shell).toContain('{stage ? (\n        <>\n          <Stage');
+    expect(shell).toMatch(/\{!stage && openCount > 0/);
+    const app = readFileSync('App.tsx', 'utf8');
+    expect(app).toContain('stage={orbit.stage}');
+    const hook = readFileSync('services/orbit/useOrbitShell.ts', 'utf8');
+    expect(hook).toContain('stage: eligible && !classicForNow && orbitStageOn(health)');
+  });
+});
+
+describe('stage speech and state come only from real state', () => {
+  it('idle: Auditor invites, nobody else speaks; no progress', () => {
+    expect(stageSpeech([], 'idle', 0)).toEqual({ auditor: 'Give me your website and I will start.' });
+    expect(stepsDone([], 'idle')).toBe(0);
+  });
+
+  it('running: the working teammate says its latest step', () => {
+    const events = [ev('scout', 'Reading your site')];
+    expect(stageSpeech(events, 'running', 0)).toEqual({ auditor: 'Reading your site' });
+    expect(stageSpeech([], 'running', 0)).toEqual({ auditor: 'Starting.' });
+    expect(stepsDone(events, 'running')).toBe(0);
+    expect(stepsDone([ev('scout', 'Reading your site'), ev('serp_radar', 'Web search for your brand')], 'running')).toBe(1);
+  });
+
+  it('after a hand-off Auditor says so and Fixer says its step', () => {
+    const events = [ev('scout', 'Reading your site'), ev('remediation_architect', 'Writing your fixes')];
+    expect(stageSpeech(events, 'running', 0)).toEqual({ auditor: 'Handed what I found to Fixer.', fixer: 'Writing your fixes' });
+  });
+
+  it('a finished run says so; a run with no report does not claim one', () => {
+    expect(stageSpeech([ev('scout', 'a')], 'report', 0)).toEqual({ auditor: 'The report is ready.' });
+    expect(stageSpeech([ev('scout', 'a'), ev('remediation_architect', 'b')], 'report', 0).fixer).toBe('My fixes are in the report.');
+    expect(stageSpeech([ev('scout', 'a')], 'no_report', 0)).toEqual({ auditor: 'I could not finish a report this time.' });
+    expect(stepsDone([ev('scout', 'a')], 'report')).toBe(4);
+    expect(stepsDone([ev('scout', 'a')], 'no_report')).toBe(0);
+  });
+
+  it('open requests are Fixer\'s: the state is needs you and the line says how many', () => {
+    expect(stageCrewStates(resting, 0)).toEqual(resting);
+    expect(stageCrewStates(resting, 2).fixer).toBe('needs');
+    expect(stageSpeech([], 'idle', 1).fixer).toBe('One thing needs your OK.');
+    expect(stageSpeech([], 'idle', 3).fixer).toBe('3 things need your OK.');
+  });
+
+  it('Coach has no activity source, so Coach never speaks', () => {
+    for (const phase of ['idle', 'running', 'report', 'no_report'] as const) {
+      expect(stageSpeech([ev('scout', 'a'), ev('remediation_architect', 'b')], phase, 2).coach).toBeUndefined();
+    }
+  });
+
+  it('the live region names every teammate, its state in words, and what it said', () => {
+    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
+    const line = stageLiveLine(names, CREW_STATE_WORDS, { ...resting, auditor: 'working' }, { auditor: 'Reading your site' });
+    expect(line).toBe('Auditor, working: Reading your site. Fixer, resting. Coach, resting.');
+  });
+});
+
+describe('hand-offs: the comet has a real trigger', () => {
+  it('a single teammate or no events is no hand-off', () => {
+    expect(handoffs([])).toEqual([]);
+    expect(handoffs([ev('scout', 'a'), ev('serp_radar', 'b')])).toEqual([]);
+    expect(liveHandoff([ev('scout', 'a')], 'running')).toBeNull();
+  });
+
+  it('Auditor to Fixer in the event stream is a hand-off, live only while it is the newest line', () => {
+    const events = [ev('scout', 'Reading your site'), ev('remediation_architect', 'Writing your fixes', 'fix-1')];
+    expect(handoffs(events)).toEqual([{ id: 'fix-1', from: 'auditor', to: 'fixer' }]);
+    expect(liveHandoff(events, 'running')).toEqual({ id: 'fix-1', from: 'auditor', to: 'fixer' });
+    // A later step by the same teammate is not another hand-off, and the old one is no longer live.
+    expect(liveHandoff([...events, ev('remediation_architect', 'Another fix')], 'running')).toBeNull();
+    expect(liveHandoff(events, 'report')).toBeNull();
+    expect(liveHandoff(events, 'idle')).toBeNull();
+  });
+});
+
+describe('"This week, together" tiles hide a zero', () => {
+  const now = Date.parse('2026-12-11T03:00:00Z');
+  const day = 24 * 60 * 60 * 1000;
+  const byId = (tiles: ReturnType<typeof weekTiles>) => Object.fromEntries(tiles.map((t) => [t.id, t.value]));
+
+  it('no rows at all: every tile is not measured (null), never 0', () => {
+    expect(byId(weekTiles({ audits: [], board: {}, now }))).toEqual({ fixes: null, audits: null, answers: null });
+  });
+
+  it('counts only stored rows from the last seven days', () => {
+    const audits = [
+      { measuredAt: now - day, savedView: { mentions: { total: 8 } } },
+      { measuredAt: now - 3 * day, savedView: { mentions: { total: 5 } } },
+      { measuredAt: now - 2 * day },
+      { measuredAt: now - 9 * day, savedView: { mentions: { total: 40 } } },
+      { measuredAt: now + day, savedView: { mentions: { total: 99 } } },
+    ];
+    const board = {
+      'acme.com': [
+        { status: 'done', doneOn: '2026-12-10' },
+        { status: 'done', doneOn: '2026-12-05' },
+        { status: 'done', doneOn: '2026-12-04' },
+        { status: 'open', doneOn: '2026-12-10' },
+        { status: 'done' },
+      ],
+      'b.com': [{ status: 'done', doneOn: '2026-12-11' }],
+    };
+    expect(byId(weekTiles({ audits, board, now }))).toEqual({ fixes: 3, audits: 3, answers: 13 });
+  });
+
+  it('audits with no AI answer count leave that tile not measured', () => {
+    const tiles = byId(weekTiles({ audits: [{ measuredAt: now - day }, { measuredAt: now - day, savedView: { mentions: null } }, { measuredAt: now - day, savedView: { mentions: { total: 0 } } }], board: {}, now }));
+    expect(tiles).toEqual({ fixes: null, audits: 3, answers: null });
+  });
+
+  it('a damaged or missing findings board is an empty board', () => {
+    expect(parseFindingsBoard(null)).toEqual({});
+    expect(parseFindingsBoard('{not json')).toEqual({});
+    expect(parseFindingsBoard('[1,2]')).toEqual({});
+    expect(byId(weekTiles({ audits: [], board: parseFindingsBoard('{"a.com":"oops"}'), now })).fixes).toBeNull();
+  });
+});
+
+describe('receipt seal fields come from the receipt only', () => {
+  it('states the day and the checks run (pages read plus sources cited); no checks, no count', () => {
+    const r = { checkedAt: '2026-12-10T09:00:00Z', pagesRead: 12, sources: [{ uri: 'a', title: 'a' }] };
+    expect(sealFields(r).checks).toBe(13);
+    expect(sealFields(r).date).toContain('2026');
+    expect(sealFields({ ...r, pagesRead: 0, sources: [] }).checks).toBeNull();
+    expect(sealFields({ ...r, pagesRead: -3, sources: [] }).checks).toBeNull();
+    expect(sealFields({ ...r, checkedAt: 'not a date' }).date).toBe('not a date');
+  });
+});
+
+describe('command bar: every move routes to something real', () => {
+  it('a pasted link or /audit with a site is an Instant Audit', () => {
+    expect(parseCommand('acme.com')).toEqual({ kind: 'audit', url: 'acme.com' });
+    expect(parseCommand('  https://www.acme.com/pricing ')).toEqual({ kind: 'audit', url: 'https://www.acme.com/pricing' });
+    expect(parseCommand('/audit rival.com')).toEqual({ kind: 'audit', url: 'rival.com' });
+  });
+
+  it('the other chips route to Fixer, Coach and the Work panel', () => {
+    expect(parseCommand('/fix')).toEqual({ kind: 'fix' });
+    expect(parseCommand('/FIX the top issue')).toEqual({ kind: 'fix' });
+    expect(parseCommand('/plan my week')).toEqual({ kind: 'plan' });
+    expect(parseCommand('/watch live')).toEqual({ kind: 'watch' });
+  });
+
+  it('empty, unknown and unsafe input says why instead of doing something', () => {
+    expect(parseCommand('   ')).toEqual({ kind: 'empty' });
+    expect(parseCommand('/audit').kind).toBe('problem');
+    expect(parseCommand('/dance')).toMatchObject({ kind: 'problem' });
+    expect(parseCommand('what should I do?')).toMatchObject({ kind: 'problem' });
+    expect(parseCommand('localhost')).toMatchObject({ kind: 'problem' });
+    expect(parseCommand('http://192.168.1.1')).toMatchObject({ kind: 'problem' });
+    expect(parseCommand('/audit not a site')).toMatchObject({ kind: 'problem' });
+  });
+
+  it('shows the four chips from the plan, no voice and no @mentions', () => {
+    expect(CHIPS.map((c) => c.label)).toEqual(['/audit a competitor', '/fix the top issue', '/plan my week', '/watch live']);
+    expect(chipNeedsInput('audit')).toBe(true);
+    expect(chipNeedsInput('watch')).toBe(false);
+    const bar = readFileSync('components/orbit/CommandBar.tsx', 'utf8');
+    expect(bar).not.toMatch(/getUserMedia|SpeechRecognition|isVoiceActive|startsWith\(.@.\)/);
+  });
+
+  it('the bar wears the face of the teammate the line is for', () => {
+    expect(answeringTeammate('')).toBe('auditor');
+    expect(answeringTeammate('acme.com')).toBe('auditor');
+    expect(answeringTeammate('/fix')).toBe('fixer');
+    expect(answeringTeammate('/plan my week')).toBe('coach');
+  });
+});
+
+describe('decision cards: what needs a confirm step, and how a decision fails', () => {
+  it('publish, spend, send, delete and anything that acts on a site or is unknown need a confirm', () => {
+    for (const tool of ['prepare_cms_mcp_call', 'browse_goal', 'browse_close', 'decide_booking_signoff', 'publish_post', 'send_email', 'delete_page', 'spend_budget', 'brand_new_tool', 'get_and_send_report']) {
+      expect(needsConfirm(tool), tool).toBe(true);
+    }
+  });
+  it('read and draft tools take one tap', () => {
+    for (const tool of ['draft_fix', 'get_project_context', 'ask_auditor', 'list_enquiries', 'classify_cms_remediation']) {
+      expect(needsConfirm(tool), tool).toBe(false);
+    }
+  });
+  it('names the site, or the action when no site is tied', () => {
+    expect(decisionTarget({ domain: 'acme.com', toolName: 'browse_goal' }, 'browse_goal')).toBe('acme.com');
+    expect(decisionTarget({ domain: null, toolName: 'browse_goal' }, 'browse_goal')).toBe('browse goal');
+    expect(decisionTarget(null, 'browse_goal')).toBe('browse goal');
+  });
+
+  const reply = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
+  it('maps each response to a result, and a failure never reads as approved', async () => {
+    expect(await sendDecision('r1', 'approve', reply(200))).toBe('approved');
+    expect(await sendDecision('r1', 'deny', reply(200))).toBe('denied');
+    expect(await sendDecision('r1', 'approve', reply(409, { code: 'ALREADY_DECIDED' }))).toBe('conflict');
+    expect(await sendDecision('r1', 'approve', reply(409, { code: 'TOO_LONG_TO_REVIEW' }))).toBe('tooLong');
+    expect(await sendDecision('r1', 'approve', reply(404))).toBe('conflict');
+    expect(await sendDecision('r1', 'approve', reply(401))).toBe('signedOut');
+    expect(await sendDecision('r1', 'approve', reply(500))).toBe('error');
+    expect(await sendDecision('r1', 'approve', async () => { throw new Error('offline'); })).toBe('error');
+    for (const result of ['conflict', 'tooLong', 'signedOut', 'error'] as const) {
+      expect(DECISION_MESSAGES[result]).not.toMatch(/approved/i);
+    }
+  });
+
+  it('posts to the existing approve and deny routes with the request id escaped', async () => {
+    const seen: Array<{ url: string; method?: string }> = [];
+    const spy = async (url: string, init?: RequestInit) => { seen.push({ url, method: init?.method }); return new Response('{}', { status: 200 }); };
+    await sendDecision('a/b', 'approve', spy);
+    await sendDecision('r2', 'deny', spy);
+    expect(seen[0]).toEqual({ url: expect.stringMatching(/\/api\/mcp-action-requests\/a%2Fb\/approve$/), method: 'POST' });
+    expect(seen[1].url).toMatch(/\/api\/mcp-action-requests\/r2\/deny$/);
+  });
+
+  it('loads the detail, and says so when it cannot', async () => {
+    const detail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', argsTruncated: false, status: 'pending', expiresAt: 1 };
+    expect(await loadDetail('r1', reply(200, { request: detail }))).toEqual({ kind: 'ready', detail });
+    expect(await loadDetail('r1', reply(200, {}))).toEqual({ kind: 'error' });
+    expect(await loadDetail('r1', reply(404))).toEqual({ kind: 'notFound' });
+    expect(await loadDetail('r1', reply(401))).toEqual({ kind: 'signedOut' });
+    expect(await loadDetail('r1', reply(500))).toEqual({ kind: 'error' });
+    expect(await loadDetail('r1', async () => { throw new Error('offline'); })).toEqual({ kind: 'error' });
+  });
+
+  it('the card cannot approve before it has loaded and shown what approving does', async () => {
+    const { DecisionCard } = await import('../components/orbit/DecisionCard');
+    const row = { id: 'r1', project_id: null, tool_name: 'browse_goal', status: 'pending' as const, kind: 'tool' as const, expires_at: Date.now() + 60000, created_at: 1 };
+    const html = renderToStaticMarkup(createElement(DecisionCard, { row, first: true, onShowMe: () => {}, onDecided: () => {} }));
+    expect(html).toContain('Loading what this does.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ship it to browse goal<\/button>/);
+    expect(html).toContain('Show me first');
+    expect(html).toContain('Not this one');
+    expect(html).toContain('ob-card--needs');
+    const later = renderToStaticMarkup(createElement(DecisionCard, { row, first: false, onShowMe: () => {}, onDecided: () => {} }));
+    expect(later).not.toContain('ob-card--needs');
+  });
+
+  it('a failed send returns to the buttons with the error shown; nothing swipes to approve', () => {
+    const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
+    expect(card).toContain("setStep(outcome === 'error' ? 'ask' : 'done')");
+    expect(card).toContain('DECISION_MESSAGES[result]');
+    // Only buttons approve: no touch or pointer gesture handlers.
+    expect(card).not.toMatch(/onTouch|onPointer|onDrag|onSwipe|onWheel/);
+    // A sensitive tool asks twice: the named button, then the confirm step, then the decision.
+    expect(card).toContain("confirm && step === 'ask' ? setStep('confirm')");
+  });
+});
+
+describe('Calm mode and motion', () => {
+  it('persists in localStorage and survives a blocked store', () => {
+    const store = new Map<string, string>();
+    const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    expect(readCalm(fake)).toBe(false);
+    writeCalm(fake, true);
+    expect(store.get(CALM_KEY)).toBe('on');
+    expect(readCalm(fake)).toBe(true);
+    writeCalm(fake, false);
+    expect(readCalm(fake)).toBe(false);
+    const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(readCalm(blocked)).toBe(false);
+    expect(() => writeCalm(blocked, true)).not.toThrow();
+    expect(readCalm(null)).toBe(false);
+  });
+
+  it('scripted motion runs only when neither Calm mode nor the OS asks for stillness', () => {
+    expect(motionAllowed(false, false)).toBe(true);
+    expect(motionAllowed(true, false)).toBe(false);
+    expect(motionAllowed(false, true)).toBe(false);
+  });
+
+  const css = readFileSync('components/orbit/orbitStage.css', 'utf8');
+  it('uses only transform and opacity in keyframes, and honours Calm and reduced motion', () => {
+    expect((css.match(/@keyframes/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    const props = new Set<string>();
+    for (const block of css.match(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g) ?? []) {
+      for (const m of block.matchAll(/([a-z-]+)\s*:/g)) props.add(m[1]);
+    }
+    for (const p of props) expect(['transform', 'opacity', 'stroke-dashoffset']).toContain(p);
+    expect(css).toContain('.ob-app--calm');
+    expect(css).toContain('prefers-reduced-motion: reduce');
+    expect(css).toContain('.ob-app--hidden');
+  });
+
+  it('only the resting breath loops forever', () => {
+    const infinite = css.split('\n').filter((l) => /animation:[^;]*\binfinite\b/.test(l));
+    expect(infinite).toHaveLength(1);
+    expect(infinite[0]).toContain('.ob-crew--resting');
+  });
+
+  it('needs bobs exactly three times; no animated blur, glow or filter, no italics, no gradient text', () => {
+    expect(css).toMatch(/\.ob-crew--needs svg \{ animation: ob-bob [\d.]+s ease-in-out 3;/);
+    expect(css).not.toMatch(/@keyframes[^}]*(filter|blur|box-shadow|text-shadow)/);
+    expect(css).not.toMatch(/font-style:\s*italic|background-clip:\s*text|backdrop-filter/);
+  });
+});
+
+describe('characters', () => {
+  it('stage eyes are slits and crescents, different per character, never round dots', async () => {
+    const { CrewMark } = await import('../components/orbit/Crew');
+    const html = (id: TeammateId) => renderToStaticMarkup(createElement(CrewMark, { id, name: id, state: 'resting', stage: true }));
+    expect(html('auditor')).toMatch(/<rect[^>]*class="ob-eye"/);
+    expect(html('fixer')).toContain('M17 21.2 L22.4 23.4');
+    expect(html('coach')).toContain('Q20.3 20.2');
+    for (const id of ['auditor', 'fixer', 'coach'] as const) expect(html(id)).not.toMatch(/<circle[^>]*class="ob-eye/);
+    expect(new Set(['auditor', 'fixer', 'coach'].map((id) => html(id as TeammateId).match(/<(?:rect|path)[^>]*ob-eye[^>]*>/g)?.join('|'))).size).toBe(3);
+  });
+
+  it('every state keeps an accessible name in words; needs-you names the count; the word dot is never used', async () => {
+    const { CrewMark } = await import('../components/orbit/Crew');
+    for (const state of ['resting', 'working', 'needs', 'done'] as const) {
+      const html = renderToStaticMarkup(createElement(CrewMark, { id: 'fixer', name: 'Fixer', state, stage: true }));
+      expect(html).toContain(`aria-label="Fixer, ${CREW_STATE_WORDS[state]}"`);
+    }
+    const needs = renderToStaticMarkup(createElement(CrewMark, { id: 'fixer', name: 'Fixer', state: 'needs', stage: true, count: 2 }));
+    expect(needs).toContain('aria-label="Fixer, needs you, 2 waiting"');
+    expect(needs).toContain('ob-crew-count');
+    const notNeeding = renderToStaticMarkup(createElement(CrewMark, { id: 'fixer', name: 'Fixer', state: 'working', stage: true, count: 2 }));
+    expect(notNeeding).not.toContain('ob-crew-count');
+    for (const file of ['Crew.tsx', 'Stage.tsx', 'orbitStage.ts']) expect(readFileSync(`components/orbit/${file}`, 'utf8')).not.toMatch(/\bdots?\b/i);
+  });
+
+  it('without the stage the mark is exactly the TM1 mark', async () => {
+    const { CrewMark } = await import('../components/orbit/Crew');
+    const html = renderToStaticMarkup(createElement(CrewMark, { id: 'auditor', name: 'Auditor', state: 'working' }));
+    expect(html).toContain('width="2.6" height="6"');
+    expect(html).not.toContain('ob-crew--auditor');
+    expect(html).not.toContain('ob-eye-line');
+  });
+});
+
+describe('stage rendering', () => {
+  const props = {
+    states: resting, speech: {}, phase: 'idle' as const, stepsDone: 0, pendingCount: 0, handoff: null, businessName: 'Acme', animate: true,
+  };
+
+  it('idle: the planet, the crew with state in words, no numeral, no comet, no Coach line', async () => {
+    const { Stage } = await import('../components/orbit/Stage');
+    const html = renderToStaticMarkup(createElement(Stage, { ...props, speech: stageSpeech([], 'idle', 0) }));
+    expect(html).toContain('ob-planet');
+    expect(html).toContain('Acme');
+    expect(html).toContain('Give me your website and I will start.');
+    expect(html).not.toContain('ob-stage-numeral');
+    expect(html).not.toContain('ob-comet');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Coach, resting.');
+  });
+
+  it('running with a real hand-off draws the comet once; Calm mode or no hand-off draws none', async () => {
+    const { Stage, Comet } = await import('../components/orbit/Stage');
+    const handoff = { id: 'fix-1', from: 'auditor' as const, to: 'fixer' as const };
+    const running = { ...props, phase: 'running' as const, stepsDone: 3, handoff };
+    const html = renderToStaticMarkup(createElement(Stage, running));
+    expect(html).toContain('ob-comet');
+    expect(html).toContain('--x0:16.67');
+    expect(html).toContain('--x1:50');
+    expect(html).toContain('>3</span>');
+    expect(renderToStaticMarkup(createElement(Stage, { ...running, animate: false }))).not.toContain('ob-comet');
+    expect(renderToStaticMarkup(createElement(Stage, { ...running, handoff: null }))).not.toContain('ob-comet');
+    expect(renderToStaticMarkup(createElement(Comet, { handoff: null, animate: true }))).toBe('');
+  });
+
+  it('open requests show Fixer needing you with the count', async () => {
+    const { Stage } = await import('../components/orbit/Stage');
+    const html = renderToStaticMarkup(createElement(Stage, { ...props, states: stageCrewStates(resting, 2), pendingCount: 2, speech: stageSpeech([], 'idle', 2) }));
+    expect(html).toContain('Fixer, needs you, 2 waiting');
+    expect(html).toContain('2 things need your OK.');
+  });
+
+  it('Work panel: tiles read "not measured" with no rows, the step is typed, and flag off shows neither', async () => {
+    const { WorkPanel } = await import('../components/orbit/WorkPanel');
+    const events = [ev('scout', 'Reading your site')];
+    const tiles = weekTiles({ audits: [], board: {}, now: Date.now() });
+    const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false, forced: false, tiles, sync: 'ready' } }));
+    expect(on).toContain('This week, together');
+    expect(on.match(/not measured/g)).toHaveLength(3);
+    expect(on).not.toMatch(/ob-tile-value/);
+    expect(on).toContain('ob-caret');
+    expect(on).toContain('Reading your site');
+    const withRows = renderToStaticMarkup(createElement(WorkPanel, {
+      events, phase: 'running', url: 'acme.com',
+      stage: { animate: false, forced: true, tiles: [{ id: 'audits', label: 'Audits run', value: 4 }, { id: 'fixes', label: 'Fixes shipped', value: null }, { id: 'answers', label: 'AI answers checked', value: null }], sync: 'failed' },
+    }));
+    expect(withRows).toContain('ob-tile-value">4<');
+    expect(withRows).toContain('ob-work--forced');
+    expect(withRows).toContain('did not load');
+    const off = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com' }));
+    expect(off).not.toContain('This week, together');
+    expect(off).not.toContain('ob-caret');
+    expect(off).not.toContain('ob-work--forced');
+  });
+
+  it('receipt: the seal draws once with its date and checks only on the stage', async () => {
+    const { ReceiptCard } = await import('../components/orbit/ReceiptCard');
+    const receipt = { url: 'https://acme.com', markdownText: '# r', sources: [], pagesRead: 12, checkedAt: '2026-12-10T09:00:00Z' };
+    const on = renderToStaticMarkup(createElement(ReceiptCard, { receipt, onShowReport: () => {}, reportShown: false, stage: true }));
+    expect(on).toContain('ob-seal--draw');
+    expect(on).toContain('Sealed ');
+    expect(on).toContain('12 checks');
+    const none = renderToStaticMarkup(createElement(ReceiptCard, { receipt: { ...receipt, pagesRead: 0 }, onShowReport: () => {}, reportShown: false, stage: true }));
+    expect(none).toContain('Sealed ');
+    expect(none).not.toMatch(/\d+ checks?</);
+    const off = renderToStaticMarkup(createElement(ReceiptCard, { receipt, onShowReport: () => {}, reportShown: false }));
+    expect(off).not.toContain('ob-seal--draw');
+    expect(off).not.toContain('Sealed ');
+  });
+
+  it('copy rules: no competitor names, no emoji, no em dash in the new files', () => {
+    const files = ['CommandBar.tsx', 'DecisionCard.tsx', 'Stage.tsx', 'WeekTiles.tsx', 'TypedLine.tsx', 'orbitStage.ts', 'orbitCommands.ts', 'orbitDecisions.ts', 'orbitMotion.ts', 'orbitStage.css'];
+    for (const f of files) {
+      const text = readFileSync(`components/orbit/${f}`, 'utf8');
+      expect(text, f).not.toMatch(/grok|muse\b|dots\b|—|\p{Extended_Pictographic}/iu);
+    }
+  });
+});

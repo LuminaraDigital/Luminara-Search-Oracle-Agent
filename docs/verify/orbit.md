@@ -1,4 +1,4 @@
-# Verify recipe: Orbit app shell (Track TM1)
+# Verify recipe: Orbit app shell (Track TM1) and stage (TM1.5)
 
 Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 9.
 
@@ -30,3 +30,27 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 7. Teammates and Inbox open from the rail (desktop) or the tab bar (phone width). Inbox shows "Inbox zero" or the open requests; "Review" opens the approve-or-decline dialog.
 8. "All tools" opens the classic workspace with a "Back to Orbit" button; "Switch to classic" turns Orbit off on this device (`?orbit=1` brings it back).
 9. Production check: `/api/health` there has `orbit: {enabled: true, since: "2026-12-10"}`. An account created before that day keeps the classic app unless it opens `?orbit=1`; a guest sees the landing page.
+
+## Orbit stage (TM1.5)
+
+Worker var `ORBIT_STAGE` (`"true"`/`"false"`). Staging: on. Top level and production: off. It is in `PREPROD_GATED_FLAGS`, so turning it on in production is its own change. `/api/health` shows `orbit: { enabled, since, stage }`; `stage` is true only when the shell is on too. Off: Orbit is exactly TM1.
+
+| Piece | What it does | Where |
+|---|---|---|
+| Stage | Planet horizon, crew in orbit, one speech line per teammate from real audit events or open requests (Coach has no source, so no line), the progress numeral | `Stage.tsx`, `orbitStage.ts` |
+| Comet | Plays once when the audit's events move from Auditor to Fixer; nothing else triggers it; not drawn in Calm mode | `Stage.tsx` (`Comet`), `liveHandoff` |
+| Command bar | Pill with the answering teammate's face; chips `/audit a competitor` (audits the pasted site), `/fix the top issue` (All tools), `/plan my week` (classic chat), `/watch live` (opens and focuses the Work panel). No voice (D6), no `@teammate` (no threads yet) | `CommandBar.tsx`, `orbitCommands.ts` |
+| Live panel | Big numeral, the current step typed with a caret, "This week, together" tiles: fixes marked done, audits run and AI answers checked in the last seven days, from the audit history and findings board already on the account. No rows: "not measured" | `WorkPanel.tsx`, `WeekTiles.tsx` |
+| Motion | Resting breathes; working gestures; needs you bobs 3 times then a still ring and count; done glows twice. Calm mode switch in the rail (stored in `lx_orbit_calm`); `prefers-reduced-motion` does the same | `orbitStage.css`, `orbitMotion.ts` |
+| Seal | Draws once on the receipt: the day and the checks (pages read plus sources cited), only when measured | `ReceiptCard.tsx` |
+| Decision cards | Open requests on Home. Details load first (the Worker's own wording and site); "Ship it" approves, "Show me first" opens the approval dialog, "Not this one" denies. Publish, spend, send, delete and anything that acts on a site: a button naming the target, then a confirm step. No swipe | `DecisionCard.tsx`, `orbitDecisions.ts` |
+
+Steps (staging, signed in with Orbit on):
+
+1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.stage` is `true`. On production it is `false`.
+2. Home shows the stage with Auditor saying "Give me your website and I will start." Start an audit from the command bar (paste a site, press Send): the numeral counts and the current step types in the Work panel. When the events move to Fixer, one comet crosses.
+3. The Work panel's tiles read "not measured" on a fresh account, and numbers once audits or done fixes exist.
+4. Press "Calm mode" in the rail: nothing moves. Reload: it is still on. With the OS "reduce motion" on, nothing moves either.
+5. When the report is ready the seal on the receipt draws once and shows the day.
+6. With an open agent request, Fixer shows "needs you" with the count and a card appears. "Ship it" is disabled until the details load. For a site-changing tool it asks again naming the site. A failed send shows the error and keeps the buttons.
+7. Set `ORBIT_STAGE` to `"false"` (or open production): Home is the TM1 crew row, no command bar, no tiles.
