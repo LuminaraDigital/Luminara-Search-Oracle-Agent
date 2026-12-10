@@ -277,14 +277,10 @@ export async function assembleMemoryVaultBundle(
           .bind(...factBinds)
           .all<Record<string, unknown>>();
         return factRows.results || [];
-      } catch {
-        const legacyRows = await env.DB!.prepare(
-          `SELECT id, text, created_at FROM memory_facts WHERE account_id = ? ORDER BY id ASC LIMIT 250`,
-        )
-          .bind(opts.accountId)
-          .all<Record<string, unknown>>()
-          .catch(() => ({ results: [] as Record<string, unknown>[] }));
-        return legacyRows.results || [];
+      } catch (err) {
+        // No unfiltered retry: that would put deleted and expired facts in the bundle.
+        console.warn(JSON.stringify({ event: 'memory_vault_facts_failed', error: String(err) }));
+        return [];
       }
     };
 

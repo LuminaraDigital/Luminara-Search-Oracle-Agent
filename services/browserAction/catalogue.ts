@@ -81,9 +81,50 @@ export const BROWSE_CLOSE_TOOL: ToolDefinitionMeta = {
   },
 };
 
+export const BROWSER_EXTRACT_RECIPE_TOOL: ToolDefinitionMeta = {
+  name: 'browser_extract_recipe',
+  description:
+    'Extract schema-validated structured records from a shared Luminara Browser tab, replay saved column recipes, or request bounded Pi repair on drifted columns.',
+  creditClass: 'free',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      target_id: { type: 'string' },
+      schema: { type: 'object' },
+      recipe: { type: 'object' },
+      save_recipe: { type: 'boolean' },
+      repair: { type: 'boolean' },
+      evidence: { type: 'array' },
+      projectId: { type: 'string' },
+    },
+    additionalProperties: false,
+  },
+};
+
+export const BROWSER_SITE_BATCH_TOOL: ToolDefinitionMeta = {
+  name: 'browser_site_batch',
+  description:
+    'Run a bounded, origin-limited multi-page extraction batch across same-origin URLs using the paired Luminara Browser VM node.',
+  creditClass: 'paid',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      urls: { type: 'array', items: { type: 'string' } },
+      schema: { type: 'object' },
+      recipe: { type: 'object' },
+      concurrency: { type: 'number' },
+      projectId: { type: 'string' },
+    },
+    required: ['urls'],
+    additionalProperties: false,
+  },
+};
+
 export const BROWSER_ACTION_CATALOGUE: ToolDefinitionMeta[] = [
   BROWSE_OBSERVE_TOOL,
   BROWSE_ACT_TOOL,
   BROWSE_GOAL_TOOL,
   BROWSE_CLOSE_TOOL,
+  BROWSER_EXTRACT_RECIPE_TOOL,
+  BROWSER_SITE_BATCH_TOOL,
 ];

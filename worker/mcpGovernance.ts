@@ -54,6 +54,8 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   browse_act: { risk: 'destructive', status: 'active' },
   browse_goal: { risk: 'destructive', status: 'active' },
   browse_close: { risk: 'destructive', status: 'active' },
+  browser_extract_recipe: { risk: 'read', status: 'active' },
+  browser_site_batch: { risk: 'read', status: 'active' },
   // Dreaming memory catalogue
   dream_status: { risk: 'read', status: 'active' },
   get_business_memory: { risk: 'read', status: 'active' },
@@ -68,7 +70,6 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   classify_cms_remediation: { risk: 'read', status: 'active' },
   prepare_cms_mcp_call: { risk: 'destructive', status: 'active' },
   create_dev_ticket_from_finding: { risk: 'write', status: 'active' },
-  compile_review_to_skill: { risk: 'write', status: 'active' },
   mint_habitat_token: { risk: 'write', status: 'active' },
   draft_fix: { risk: 'read', status: 'active' },
   // Named agents (spec 0031): each reads stored rows for one project
