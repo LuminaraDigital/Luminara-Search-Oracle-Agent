@@ -63,6 +63,7 @@ async function runWith(opts: {
   park?: Parameters<typeof runAgentLoop>[0]['park'];
   gone?: () => boolean;
   deadlineAt?: number;
+  cardAlreadyWaiting?: boolean;
 }) {
   const { model, requests } = scripted(opts.responses);
   const events: LoopEvent[] = [];
@@ -78,6 +79,7 @@ async function runWith(opts: {
     park: opts.park ?? (async () => ({ ok: true, actionId: '00000000-0000-4000-8000-000000000000' })),
     isClientGone: opts.gone ?? (() => false),
     deadlineAt: opts.deadlineAt ?? Date.now() + 60_000,
+    cardAlreadyWaiting: opts.cardAlreadyWaiting,
     callModel: model,
     tools: opts.tools,
   });
@@ -458,6 +460,23 @@ describe('approval card claims', () => {
     const rejected = 'Verdict: The citation watch was not approved, so it has not been created.';
     expect(withoutUnbackedCardClaims(approved, false)).toBe(approved);
     expect(withoutUnbackedCardClaims(rejected, false)).toBe(rejected);
+  });
+
+  it('keeps everyday sentences that only share words with a card claim', () => {
+    for (const honest of [
+      'Weekly reports land in your inbox every Monday.',
+      'Customers waiting to pay by card leave when checkout is slow.',
+      'Any schema change needs your approval from IT before it ships.',
+      'Ask for approval from your web team, then publish the page.',
+    ]) {
+      expect(withoutUnbackedCardClaims(honest, false)).toBe(honest);
+    }
+  });
+
+  it('keeps an honest claim about a card still waiting from an earlier turn', async () => {
+    const said = 'The card above is still waiting for your approval.';
+    const { result } = await runWith({ responses: [text(said), text(said)], tools: [readTool('get_last_audit')], cardAlreadyWaiting: true });
+    expect(result.text).toBe(said);
   });
 
   it('applies the check to the answer the loop returns', async () => {

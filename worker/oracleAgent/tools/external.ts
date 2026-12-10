@@ -76,16 +76,9 @@ export const createWatchTool: AgentTool = {
     if (!isCitationWatchEngine(engine)) return { ok: false, error: `engine must be one of ${CITATION_WATCH_ENGINES.join(', ')}.` };
     const parsed = parsePromptList(args.prompts);
     if (!parsed.ok) return { ok: false, error: parsed.error };
-    // A watch for the same prompt set cannot be created twice, so no card is offered for one.
-    const existing = await findWatchForPromptSet(ctx.env, ctx.accountId, domain, engine, parsed.prompts);
-    if (existing) {
-      return {
-        ok: false,
-        exists: true,
-        error: existing.active
-          ? `A ${engine} watch on ${domain} for these prompts is already running`
-          : `A ${engine} watch on ${domain} for these prompts was stopped earlier and cannot be started again from chat`,
-      };
+    // An active watch for the same prompt set cannot be created twice, so no card is offered for one.
+    if (await findWatchForPromptSet(ctx.env, ctx.accountId, domain, engine, parsed.prompts)) {
+      return { ok: false, exists: true, error: `A ${engine} watch on ${domain} for these prompts is already running` };
     }
     const plan = entitlementsFor(ctx.plan);
     const cadenceRaw = str(args.cadence, 20);

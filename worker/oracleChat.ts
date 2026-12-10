@@ -306,6 +306,8 @@ export async function handleOracleChatSse(
   }
 
   let doHistory: SessionTurn[] = [];
+  // Tool-loop mode: an approval card from an earlier turn is still waiting in this session.
+  let cardAlreadyWaiting = false;
   let rememberedTools: string[] = [];
   let localOffset = 1;
   let activeTurnId = 'turn_1';
@@ -319,8 +321,10 @@ export async function handleOracleChatSse(
         const histJson = (await histRes.json()) as {
           turns?: SessionTurn[];
           rememberedTools?: string[];
+          actions?: Array<{ status?: string }>;
         };
         doHistory = Array.isArray(histJson.turns) ? histJson.turns : [];
+        cardAlreadyWaiting = Array.isArray(histJson.actions) && histJson.actions.some((a) => a?.status === 'pending');
         rememberedTools = Array.isArray(histJson.rememberedTools)
           ? histJson.rememberedTools
           : [];
@@ -790,6 +794,7 @@ export async function handleOracleChatSse(
           sessionStub,
           turnId: activeTurnId,
           isClientGone: () => clientGone,
+          cardAlreadyWaiting,
         });
         if (!agentResult.ok && !agentResult.text.trim()) {
           // No answer at all: give the caps back and let the client answer in the simple mode.

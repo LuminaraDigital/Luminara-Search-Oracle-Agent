@@ -201,6 +201,21 @@ describe('Oracle chat with the tool loop on (Free plan)', () => {
     expect((await chat(env, { kind: 'continue', actionId: cardId })).res.status).toBe(429);
   });
 
+  it('keeps "the card is waiting" when a card from an earlier turn really is pending', async () => {
+    const env = await makeEnv();
+    const stub = env.ORACLE_SESSION!.get(env.ORACLE_SESSION!.idFromName('acct_free1:sess_fb:free1'));
+    await stub.fetch('https://oracle-session/action/park', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ actionId: '66666666-6666-4666-8666-666666666666', toolName: 'create_watch', requesterId: 'acct_free1', args: {} }),
+    });
+    const said = 'The watch card above is still waiting for your approval.';
+    fakeGroq([{ text: said }, { text: said }]);
+    const { streamed } = await chat(env, { message: 'Did you start the watch?', projectId: 'proj_1' });
+    expect(streamed).toContain(said);
+    expect(streamed).not.toContain('No approval card was created');
+  });
+
   it('gives the turn back and tells the client to fall back when the model is down', async () => {
     const env = await makeEnv();
     globalThis.fetch = vi.fn(async () => new Response('down', { status: 500 })) as unknown as typeof fetch;

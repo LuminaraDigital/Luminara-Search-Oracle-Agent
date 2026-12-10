@@ -92,6 +92,8 @@ export type LoopInput = {
   isClientGone: () => boolean;
   /** Absolute time (ms) after which no new tool round starts. */
   deadlineAt: number;
+  /** A card from an earlier turn is still pending in this session, so saying so is true. */
+  cardAlreadyWaiting?: boolean;
   callModel?: CallModel;
   /** Tests only: replace the frozen table. */
   tools?: readonly AgentTool[];
@@ -127,12 +129,13 @@ export function plainStatusWords(text: string): string {
 }
 
 /** Sentences that tell the user an approval card is waiting for them. */
+const CARD = String.raw`(?:approval|watch|action)\s+card|card\s+(?:above|below)`;
 const CARD_CLAIM_RES: RegExp[] = [
-  /\b(pending|waiting|awaiting)\b[^.!?\n]*\b(card|approval)\b/i,
-  /\b(card|approval)\b[^.!?\n]*\b(pending|waiting|awaiting)\b/i,
-  /\b(please approve|once you approve|approving (it|this|will)|needs your approval|in your inbox)\b/i,
-  /\bapprove (it|the|this|that)\b[^.!?\n]*\b(card|watch|action)\b/i,
-  /\bI(?:['\u2019]ll|['\u2019]ve| will| have)\s+(?:create|created|set up|prepared|made|added)\b[^.!?\n]*\bcard\b/i,
+  new RegExp(String.raw`\b(?:pending|waiting|awaiting)\b[^.!?\n]*\b(?:approval|${CARD})\b`, 'i'),
+  new RegExp(String.raw`\b(?:${CARD})\b[^.!?\n]*\b(?:pending|waiting|awaiting)\b`, 'i'),
+  /\b(?:please approve|once you approve|approving (?:it|this) will|approving will|waiting for your approval)\b/i,
+  /\bapprove (?:it|this|that|the (?:card|watch|action))\b/i,
+  new RegExp(String.raw`\bI(?:['\u2019]ll|['\u2019]ve| will| have)\s+(?:create|created|set up|prepared|made|added)\b[^.!?\n]*\b(?:${CARD}|card)\b`, 'i'),
 ];
 
 export const NO_CARD_NOTE = 'No approval card was created in this reply, so nothing will run. Ask again if you want one.';
@@ -215,7 +218,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
   };
   const seen = new Set<string>();
   // True once an approval card is really waiting for the user (stored this turn, or already there).
-  let cardWaiting = false;
+  let cardWaiting = input.cardAlreadyWaiting === true;
   const errorsByTool = new Map<string, number>();
   const disabled = new Set<string>();
   let toolCallsUsed = 0;
@@ -249,7 +252,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), false);
+        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;

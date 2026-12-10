@@ -130,6 +130,10 @@ describe('approval cards', () => {
     // A different prompt set still gets a card.
     const other = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['plumber open now'] }, ctx);
     expect(other.ok).toBe(true);
+    // Once the watch is stopped, the same set may be started again (the unique index is active rows only).
+    await env.DB!.prepare(`UPDATE citation_watches SET active = 0`).run();
+    const restart = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['best plumber near me', 'emergency plumber'] }, ctx);
+    expect(restart.ok).toBe(true);
   });
 
   it('stores no second card while an identical one is waiting', async () => {

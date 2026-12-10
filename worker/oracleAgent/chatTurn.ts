@@ -92,6 +92,8 @@ export async function runAgentChatTurn(opts: {
   sessionStub: SessionStub | null;
   turnId: string;
   isClientGone: () => boolean;
+  /** A card from an earlier turn is still pending in this session. */
+  cardAlreadyWaiting?: boolean;
 }): Promise<LoopResult> {
   const { ctx, sessionStub } = opts;
   return runAgentLoop({
@@ -104,6 +106,7 @@ export async function runAgentChatTurn(opts: {
         ? parkAction({ stub: sessionStub, tool, prepared, ctx, turnId: opts.turnId })
         : Promise.resolve({ ok: false as const, error: 'approval cards need the session store' }),
     isClientGone: opts.isClientGone,
+    cardAlreadyWaiting: opts.cardAlreadyWaiting,
     deadlineAt: Date.now() + AGENT_TURN_BUDGET_MS,
   });
 }
