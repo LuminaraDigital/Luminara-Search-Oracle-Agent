@@ -1,0 +1,99 @@
+/**
+ * Which of the six action types (services/orbit/actionRules.ts) each MCP tool is (Track TM3).
+ * One entry per tool in the catalogue; tests/mcpActionMap.test.ts fails when a tool has no entry,
+ * so there is no silent default. A tool that fits two types takes the stricter one.
+ *
+ * Pure: no imports from the Worker, so the rules check stays easy to test.
+ */
+import type { ActionType } from '../services/orbit/actionRules';
+
+export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
+  // read: looks at stored or public data, changes nothing
+  whoami: 'read',
+  run_site_check: 'read',
+  get_guide: 'read',
+  list_industries: 'read',
+  list_projects: 'read',
+  get_project_context: 'read',
+  get_project_history: 'read',
+  compare_snapshots: 'read',
+  get_project_outcomes: 'read',
+  get_outcome_report: 'read',
+  get_project_monitor: 'read',
+  list_project_alerts: 'read',
+  list_reports: 'read',
+  get_report: 'read',
+  dream_status: 'read',
+  get_business_memory: 'read',
+  list_enquiries: 'read',
+  get_outcomes_funnel: 'read',
+  classify_cms_remediation: 'read',
+  memory_recall: 'read',
+  memory_timeline: 'read',
+  memory_vault_verify_leaf: 'read',
+  ask_auditor: 'read',
+  ask_fixer: 'read',
+  ask_coach: 'read',
+  browse_observe: 'read',
+  browser_extract_recipe: 'read',
+  crm_briefing_today: 'read',
+  crm_leads_search: 'read',
+  crm_contacts_search: 'read',
+  crm_products_search: 'read',
+  crm_bridge_connections_list: 'read',
+  crm_bridge_pull_context: 'read',
+  crm_bridge_sync_preview: 'read',
+  crm_bridge_handoff_packet: 'read',
+
+  // draft: writes something that stays inside Luminara and is not live anywhere
+  draft_fix: 'draft',
+  create_project: 'draft',
+  update_project_context: 'draft',
+  save_report: 'draft',
+  mark_project_action_done: 'draft',
+  ack_project_alert: 'draft',
+  dream_consolidate: 'draft',
+  ingest_enquiry: 'draft',
+  propose_booking_slots: 'draft',
+  create_dev_ticket_from_finding: 'draft',
+  memory_remember: 'draft',
+  memory_vault_snapshot: 'draft',
+  crm_activate_workspace: 'draft',
+  crm_intake_capture: 'draft',
+  crm_quotes_draft: 'draft',
+  // Stages a push that Luminara CRM's own approval gate then holds (see CRM_BRIDGE_TOOL_GOVERNANCE).
+  // Mapped to draft so one action is not approved twice.
+  crm_bridge_push_record: 'draft',
+
+  // publish: changes something outside Luminara that other people can see, or grants access
+  prepare_cms_mcp_call: 'publish',
+  // Gives an outside agent a credential for a project; no type fits, so the stricter class.
+  mint_habitat_token: 'publish',
+
+  // spend: uses paid research credits
+  research_keywords: 'spend',
+  get_domain_overview: 'spend',
+  get_serp_results: 'spend',
+  get_backlinks_overview: 'spend',
+  get_visibility_snapshot: 'spend',
+  get_pagespeed_summary: 'spend',
+  browser_site_batch: 'spend',
+
+  // send: contacts someone, or acts on another site
+  browse_act: 'send',
+  browse_goal: 'send',
+  decide_booking_signoff: 'send',
+  // Can switch the email digest on, so it is send rather than draft (the stricter of the two).
+  set_project_monitor: 'send',
+
+  // delete: removes or closes something
+  memory_forget: 'delete',
+  browse_close: 'delete',
+  // Approving or rejecting a proposal changes what Luminara remembers, or discards it.
+  review_dream_proposal: 'delete',
+};
+
+/** The action type of a tool, or null when the tool has no entry (the test makes that impossible for real tools). */
+export function actionTypeFor(toolName: string): ActionType | null {
+  return Object.prototype.hasOwnProperty.call(TOOL_ACTION_TYPES, toolName) ? TOOL_ACTION_TYPES[toolName] : null;
+}

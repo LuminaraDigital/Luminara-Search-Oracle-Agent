@@ -46,7 +46,7 @@ export interface ServerHealth {
   stripeCheckout?: boolean;
   lumens?: boolean;
   /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. */
-  orbit?: { enabled: boolean; since: string | null };
+  orbit?: { enabled: boolean; since: string | null; rules?: boolean };
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };

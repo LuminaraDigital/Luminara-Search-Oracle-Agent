@@ -25,6 +25,7 @@ export const PREPROD_GATED_FLAGS = [
   'GSC_OAUTH_ENABLED',
   'HERO_AB_ENABLED',
   'CREW_SOCIAL_ENABLED',
+  'ORBIT_RULES',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

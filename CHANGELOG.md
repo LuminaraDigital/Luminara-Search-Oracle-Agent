@@ -5,6 +5,12 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Approval rules per project (Track TM3)
+
+- Behind `ORBIT_RULES` ("false" in every environment; needs migration 0073 first). Each project can set, per action type (read, draft, publish, spend, send, delete), whether a connected agent may act alone (Allow), must ask the owner (Ask) or is refused (Block). Defaults with the flag on: read and draft allow; publish, spend, send and delete ask. Publish, spend, send and delete can be set to Ask or Block, never Allow, and a stored Allow for them is read as Ask. A rule only ever makes a decision stricter: destructive tools still ask, a paid tool without a subscription is still refused, and approvals stay single-use and bound to their arguments. A missing rules table keeps the four risky types on Ask.
+- New map from every MCP tool to its action type (`worker/mcpActionMap.ts`, tested against the catalogue), `project_action_rules` table (`migrations/0073_project_action_rules.sql`, written but not run), `GET,PUT /api/projects/:id/action-rules` (owner session writes; agent tokens read only; every change audit-logged) and a Rules panel above the Inbox list.
+- With the flag on, an MCP approval answer also carries the validated Approval card in `structuredContent.card`, and its text is one sentence plus the one approval link. Existing fields are unchanged. `/api/health` shows `orbit.rules`.
+
 ### Shared tokens and cards (Track TM0b)
 
 - New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom

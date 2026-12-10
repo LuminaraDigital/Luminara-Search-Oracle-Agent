@@ -306,6 +306,12 @@ export interface Env extends DataPlaneEnv {
   ORBIT_SHELL?: string;
   /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
   ORBIT_SHELL_SINCE?: string;
+  /**
+   * "true" turns on per-project approval rules (Track TM3): publish, spend, send and delete ask by
+   * default, and the Rules API and panel work. It changes what connected agents may do and needs
+   * migration 0073 first. Off, absent or any other value: governance is exactly as before.
+   */
+  ORBIT_RULES?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

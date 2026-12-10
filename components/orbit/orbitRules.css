@@ -1,0 +1,18 @@
+/* Rules panel (Track TM3). New file on purpose: orbit.css is owned by the shell. */
+.ob-rules { display: flex; flex-direction: column; gap: 4px; }
+.ob-rules h2.ob-serif { font-size: 1.6rem; line-height: 1.15; margin: 0 0 4px; }
+.ob-rules-project { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; font-size: 0.875rem; color: var(--ob-ink-2); }
+.ob-rules-project select { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ob-rule-strong); background: #000; color: var(--ob-ink); font: inherit; }
+.ob-rules-grid { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.ob-rule { margin: 0; padding: 14px 16px; border: 1px solid var(--ob-rule); border-radius: var(--ob-r-md); min-width: 0; }
+.ob-rule:disabled { opacity: 0.7; }
+.ob-rule legend { padding: 0 6px; font-size: 1rem; color: var(--ob-ink); }
+.ob-rule-help { margin: 0 0 10px !important; font-size: 0.85rem; }
+.ob-rule-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-rule-option { position: relative; display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.ob-rule-option input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.ob-rule-option span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--ob-rule-strong); color: var(--ob-ink-2); }
+.ob-rule-option input:checked + span { background: var(--ob-gold); border-color: var(--ob-gold); color: #000; font-weight: 600; }
+.ob-rule-option input:focus-visible + span { outline: 2px solid var(--color-focus, var(--ob-gold-hi)); outline-offset: 2px; }
+.ob-rule-option:hover span { border-color: var(--ob-gold); }
+.ob-rules-status { min-height: 1.4em; margin: 4px 0 0 !important; font-size: 0.85rem; }

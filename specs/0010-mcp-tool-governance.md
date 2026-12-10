@@ -32,4 +32,16 @@ Layer governance over the existing `worker/mcpServer.ts` tools/call path: risk-c
 - New tests `tests/mcpGovernance.test.ts` (>= 20 cases: each decision branch, dedupe, expiry, lifecycle) and integration assertion in existing MCP test path style; `npx vitest run tests/mcpGovernance.test.ts tests/apsMcp.test.ts tests/browserActionMcp.test.ts` green with no regressions in the full `npm run test` suite (report any pre-existing failures separately, do not fix unrelated tests).
 - Migration file syntactically valid SQL, consistent with existing migration style (read 0006 for the pattern).
 
+## Addendum: per-project approval rules (Track TM3, `ORBIT_RULES`)
+
+Behind the Worker var `ORBIT_RULES` ("false" in every environment until the owner turns it on, after migration 0073). With the flag off, `decideToolCall` and the MCP answers are exactly as above.
+
+- **Action types.** `worker/mcpActionMap.ts` maps every tool in the catalogue to one of `read`, `draft`, `publish`, `spend`, `send`, `delete`. `tests/mcpActionMap.test.ts` fails when a tool has no entry. A tool that fits two types takes the stricter one.
+- **Rules.** `project_action_rules` (migration 0073) holds one mode per project and type: `allow`, `ask` or `block`. Defaults with no row: read and draft `allow`; publish, spend, send and delete `ask`. Rules only tighten: read and draft may be `allow`, `ask` or `block`; the other four may be `ask` or `block`, never `allow` (owner decision D4). That is checked when a rule is written and again when it is read (a stored `allow` for the four counts as `ask`). The shared table is `services/orbit/actionRules.ts`.
+- **Decision.** `decideToolCall(tool, ctx, approved, ruleMode)` returns the stricter of today's decision (quarantine, destructive approval, paid class without a subscription) and the rule. `block` refuses with `rule_blocked` and creates no approval request and spends no approval. `ask` needs an approved request, the same single-use, args-bound approval a destructive tool uses. A rule never turns a refusal or an approval requirement into an allow.
+- **Which project.** The call's `projectId`, or the project that owns the `domain` it names; with neither, the defaults apply.
+- **Fails closed.** A missing table or a failed read gives the defaults, so publish, spend, send and delete still ask. Nothing is opened.
+- **Answers.** An approval answer also carries the validated Approval card (`structuredContent.card`, from `shared/cards`), and its text is the card's one sentence plus the one approval link. The card is built from fixed wording, never from the caller's arguments. Existing fields stay.
+- **Who writes.** Only a signed-in session can `PUT /api/projects/:id/action-rules`. No MCP, API-key or habitat token can, and each change is audit-logged with the old and new mode.
+
 ## Iteration budget: 3 build-review loops. Verification commands above plus full `npm run test`.

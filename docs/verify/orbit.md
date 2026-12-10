@@ -30,3 +30,18 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 7. Teammates and Inbox open from the rail (desktop) or the tab bar (phone width). Inbox shows "Inbox zero" or the open requests; "Review" opens the approve-or-decline dialog.
 8. "All tools" opens the classic workspace with a "Back to Orbit" button; "Switch to classic" turns Orbit off on this device (`?orbit=1` brings it back).
 9. Production check: `/api/health` there has `orbit: {enabled: true, since: "2026-12-10"}`. An account created before that day keeps the classic app unless it opens `?orbit=1`; a guest sees the landing page.
+
+## Approval rules (Track TM3, `ORBIT_RULES`)
+
+Off everywhere until the owner turns it on, after migration 0073 is applied to that environment (the slice writes the migration; it does not run it).
+
+1. Flag off: `/api/health` has `orbit.rules: false`. `GET /api/projects/<id>/action-rules` answers 404 and Inbox has no Rules panel. Agent approvals behave as before (only destructive tools ask).
+2. Apply `migrations/0073_project_action_rules.sql` to staging, set `ORBIT_RULES` to "true" for that deploy only, and check `/api/health` shows `orbit.rules: true`.
+3. Sign in, open Inbox: the Rules panel lists six rows (Read and audit, Draft a fix, Publish to your website, Spend paid credits or ad money, Send email or messages, Delete anything). Read and draft offer Allow, Ask me first and Block; the other four offer only Ask me first and Block. Tab to a row and use the arrow keys: the choice changes and "Saving…" appears.
+4. Set "Send email or messages" to Block, reload: it stays. Set it back to Ask me first.
+5. Go offline and change a row: the control goes back and a message says the rule is back to its old choice.
+6. With an MCP host (or `curl` to `/api/mcp`) call `set_project_monitor` for that project: the answer is one sentence ("Your connected agent asks to run set project monitor on ...") with one approval link, and `structuredContent.card` is an approval card. Approve it in the app, ask again with the same details: it runs once. Ask a third time: it asks again.
+7. Set Send to Block and call the same tool: "Blocked: this project's rules do not allow send actions", and no new request appears in Inbox.
+8. Rule writes by an agent: `curl -X PUT .../api/projects/<id>/action-rules` with an API key or `lm_hab_` token as Bearer answers 403 `RULES_OWNER_ONLY`; the same token can `GET`.
+9. Audit: `GET /api/enterprise/audit-logs` (admin) lists `project_action_rule_change` rows with the old and new mode.
+10. Tests: `npx vitest run tests/orbitRules.test.ts tests/orbitRulesPanel.test.ts tests/mcpActionMap.test.ts tests/mcpGovernance.test.ts tests/orbitShell.test.ts`.

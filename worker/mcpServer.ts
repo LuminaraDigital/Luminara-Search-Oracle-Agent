@@ -42,6 +42,11 @@ import {
 import { clipText, MCP_RESULT_TEXT_CAP, MCP_STRUCTURED_CHAR_CAP, mcpToolAnnotations } from './mcpToolMeta';
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { gateMcpTenant } from './tenantGate';
+import { actionTypeFor } from './mcpActionMap';
+import { approvalSentence, buildApprovalCard } from './mcpApprovalCard';
+import { rulesEnabled, ruleModeForCall } from './projectActionRules';
+import { findProjectByDomain, getProject } from './projectService';
+import type { ActionType, RuleMode } from '../services/orbit/actionRules';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -594,6 +599,33 @@ async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: numb
   );
 }
 
+/** The project a rule applies to: the call's projectId, or the project that owns the domain it names. Null when neither. */
+async function ruleProjectId(
+  ctx: McpToolContext,
+  dataAccountId: string,
+  args: Record<string, unknown>,
+  projectId: string | null,
+): Promise<string | null> {
+  if (projectId) return projectId;
+  const domain = typeof args.domain === 'string' ? args.domain.trim() : '';
+  if (!domain) return null;
+  try {
+    return (await findProjectByDomain(ctx.env, dataAccountId, domain))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The domain shown on an approval card, or null for an account-level call. */
+async function approvalDomain(ctx: McpToolContext, dataAccountId: string, projectId: string | null): Promise<string | null> {
+  if (!projectId) return null;
+  try {
+    return (await getProject(ctx.env, dataAccountId, projectId))?.domain ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function callTool(
   name: string,
   args: Record<string, unknown>,
@@ -669,14 +701,26 @@ async function callTool(
     if (contextGate) return contextGate;
   }
 
-  // Only a destructive call spends an approval: each one authorizes a single call with its args.
+  // Per-project approval rules (Track TM3). Off: ruleMode stays null and the decision below is exactly
+  // what it was before. On: the project's rule for this tool's action type can only tighten it.
+  let ruleMode: RuleMode | null = null;
+  let actionType: ActionType | null = null;
+  if (tool && rulesEnabled(ctx.env)) {
+    // A tool with no map entry would fail the catalogue test; if one slipped through it asks (publish).
+    actionType = actionTypeFor(name) ?? 'publish';
+    ruleMode = await ruleModeForCall(ctx.env, await ruleProjectId(ctx, tenant.dataAccountId, args, projectId), actionType);
+  }
+  // Only a destructive call, or one a rule says to ask about, spends an approval: each one
+  // authorizes a single call with its args. A blocked call never consumes one.
   const approved =
-    governanceFor(name).risk === 'destructive' &&
+    ruleMode !== 'block' &&
+    (governanceFor(name).risk === 'destructive' || ruleMode === 'ask') &&
     (await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args));
   const decision = decideToolCall(
     name,
     { subscriptionActive, creditClass, identityPlan: ctx.planId },
     approved,
+    ruleMode,
   );
 
   await recordAuditLogBestEffort(ctx.env, {
@@ -687,6 +731,14 @@ async function callTool(
     details: mcpToolAuditDetails(name, decision.action, decision.action === 'allow' ? undefined : decision.reason),
   });
 
+  if (decision.action === 'block' && decision.reason === 'rule_blocked') {
+    // Says what was refused and who can change it; never what the rule store holds.
+    return textResult(
+      `Blocked: this project's rules do not allow ${actionType ?? 'this kind of'} actions. The account owner can change that in Luminara's Inbox.`,
+      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
+      true,
+    );
+  }
   if (decision.action === 'block') {
     return textResult(
       `Tool blocked by governance policy: ${decision.reason}`,
@@ -704,6 +756,29 @@ async function callTool(
     const approvalUrl = `${webappOrigin(ctx.env)}/?mcp_approval=${req.id}`;
     // A repeated call reuses the pending request, so the time left can be well under the full window.
     const minutesLeft = Math.max(1, Math.ceil((req.expiresAt - Date.now()) / 60000));
+    if (actionType) {
+      // With rules on, the answer also carries the Approval card, and the text is its one sentence and the one link.
+      const domain = await approvalDomain(ctx, tenant.dataAccountId, projectId);
+      const card = buildApprovalCard({
+        requestId: req.id,
+        toolName: name,
+        actionType,
+        domain,
+        destructive: governanceFor(name).risk === 'destructive',
+        paid: creditClass === 'paid',
+        expiresAt: req.expiresAt,
+        now: Date.now(),
+      });
+      if (card) {
+        return textResult(
+          [
+            approvalSentence(card, approvalUrl),
+            `The link works for ${minutesLeft} more ${minutesLeft === 1 ? 'minute' : 'minutes'}, for the signed-in account owner only. After approving, ask for the same action again with the same details.`,
+          ].join('\n'),
+          { requiresApproval: true, actionRequestId: req.id, approvalUrl, expiresAt: req.expiresAt, card },
+        );
+      }
+    }
     return textResult(
       [
         `Luminara needs the account owner's approval before running ${name}.`,

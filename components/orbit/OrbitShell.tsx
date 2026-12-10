@@ -10,6 +10,7 @@ import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { WorkPanel } from './WorkPanel';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
 import { actionQuestion, useActionRequests } from './useActionRequests';
+import { RulesPanel } from './RulesPanel';
 
 /**
  * The Orbit app shell (Track TM1, web only, behind ORBIT_SHELL): Home, Teammates and Inbox,
@@ -278,6 +279,7 @@ const Inbox: React.FC<{
 }> = ({ open, state, onReview }) => (
   <div className="ob-list-page">
     <h1 className="ob-serif">Inbox</h1>
+    <RulesPanel />
     {state === 'error' && <p className="ob-warn" role="alert">The Inbox could not load. It tries again every minute.</p>}
     {open.length === 0 && state !== 'error' && (
       <p className="ob-muted">

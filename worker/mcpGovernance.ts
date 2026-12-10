@@ -10,6 +10,7 @@
 import { resolveAccountId, type UserStoreEnv } from './userStore';
 import { redactSensitive } from './logRedaction';
 import { sha256Hex } from './workerUtils';
+import type { RuleMode } from '../services/orbit/actionRules';
 
 export type ToolRisk = 'read' | 'write' | 'destructive';
 export type ToolStatus = 'active' | 'quarantined';
@@ -145,12 +146,29 @@ export type PolicyContext = {
  * 3. write risk on a credit-spending tool without active subscription -> block
  *    (free-credit writes such as create_project and save_report are open to every plan)
  * 4. otherwise allow
+ *
+ * `ruleMode` (Track TM3, ORBIT_RULES) is the project's rule for this tool's action type. Left out
+ * or null it changes nothing, so the flag off gives exactly the decisions above. When given, the
+ * result is the stricter of the decision above and the rule: Block refuses the call, Ask needs an
+ * approved request (the same one-call approval a destructive tool uses), Allow changes nothing.
+ * A rule never turns a block or an approval requirement into an allow.
  */
 export function decideToolCall(
   toolName: string,
   ctx: PolicyContext,
   approved = false,
+  ruleMode: RuleMode | null = null,
 ): PolicyDecision {
+  const base = baseDecision(toolName, ctx, approved);
+  if (ruleMode === null || base.action === 'block') return base;
+  if (ruleMode === 'block') return { action: 'block', reason: 'rule_blocked' };
+  if (ruleMode === 'ask' && base.action === 'allow' && !approved) {
+    return { action: 'require_approval', reason: 'rule_requires_approval' };
+  }
+  return base;
+}
+
+function baseDecision(toolName: string, ctx: PolicyContext, approved: boolean): PolicyDecision {
   const gov = governanceFor(toolName);
   if (gov.status === 'quarantined') {
     return { action: 'block', reason: 'tool_quarantined' };
