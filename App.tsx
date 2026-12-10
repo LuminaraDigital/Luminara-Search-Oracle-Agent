@@ -136,6 +136,8 @@ interface SendOptions {
   displayContent?: string;
   /** Skip the live SERP lookup for this turn. */
   skipSearch?: boolean;
+  /** Most of the message was pasted into the composer, so it is not stored as the owner's own words. */
+  pasted?: boolean;
 }
 
 import { parseUrlSwapRoute, type UrlSwapRouteParams } from './utils/urlSwapRouting';
@@ -812,6 +814,7 @@ const App: React.FC = () => {
         for await (const ev of streamOracleChat({
           message: content,
           history: history.map((h) => ({ role: h.role, content: h.content })),
+          pasted: opts.pasted,
           signal: controller.signal,
         })) {
           if (controller.signal.aborted) break;
@@ -900,7 +903,7 @@ const App: React.FC = () => {
         { question: content, stopped: controller.signal.aborted, skipSearch: opts.skipSearch },
         replyEffects,
       );
-      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content);
+      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content, { pasted: opts.pasted });
     } catch (error: any) {
       console.error('Luminara Search Error:', error);
       const reason = error?.message || 'Unknown error';
