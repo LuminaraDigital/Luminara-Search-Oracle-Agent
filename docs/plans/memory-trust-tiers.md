@@ -1,6 +1,6 @@
 # Memory Trust Tiers (Track MT)
 
-**Status:** v0.4. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2 to MT5 are planned, with no code or migration yet.  
+**Status:** v0.5. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2, MT3a, MT4 and the MT5 harness are built on branch `feat/memory-trust-tiers`, draft PR #521 (2026-12-11), both switches off in production; see section 12. MT3-0, the planted-fact run, the soak and production are still to do.  
 **Date:** 2026-12-10  
 **Owner:** Luminara Digital  
 **Baseline:** `origin/staging` at `4070e8ae` for the audit in section 1  
@@ -471,3 +471,25 @@ Not taken: Markdown pages as the store, the wikilink graph, Postgres and PGLite,
 | v0.4 | Public copy: shipped items updated; open items described without code locations | - | This version |
 
 The finding-by-finding tables for rounds 1 and 2 cite code locations of open items, so they stay with the full audit until those items are fixed.
+| MT2, MT3a, MT4 | A fresh code review per phase, then a final code-quality review of the branch | Should-fix findings each round; no certain exploit | Fixed on the branch, each with a test that fails without the fix |
+
+## 12. Build log
+
+**2026-12-11, branch `feat/memory-trust-tiers`** (from `origin/staging` `2b5311ed`).
+
+| Phase | Commit | What is built |
+|---|---|---|
+| MT2 | `d80ec542` | Migration 0072 and backfill; every writer stamps `trust_tier` and `origin`; owner list shows the source, marks replaced and expired facts, pages; export; repo guard test |
+| MT3a | `32166346` | `MEMORY_TRUST_WRITES`: T2 to T4 with the tier check inside the SQL, T6, T12 paste and forward signals, W2 project check; Confirm route and buttons (MT3-6, unflagged) |
+| MT4 | `31a3a0a2` | `MEMORY_TRUST_LABELS`: T5 prompt side, T7 labels, T8 filters, T9 reserved room, T10 `honestyFacts`, T11 sentence; MCP `saidByOwner` |
+| MT5 | `74c80fbd` | Planted-fact cases (46) and runner in `evals/memory-trust/`, dry run only; verify recipe `docs/verify/memory-trust.md` |
+| Final review | `275907c9` | One source for the owner tier list; Confirm touches only active facts |
+
+Decisions taken while building (each is reversible):
+- O1, O3 and O5 follow this plan's recommended answers; both switches stay off in production until O6 and O7.
+- A Dreaming approval made through MCP is stored as `agent_written`; only an approval on the owner's own screen is `owner_approved`.
+- The vector is written after the database step only with `MEMORY_TRUST_WRITES` on, so the switch-off path stays as it was.
+- The leading `N.` strip in T7 was dropped after review: it changed real facts such as "10. Opening hours", and flattening line breaks already keeps a fact on one line.
+- The constitution line of T11 is left for the MT5-3 release PR. The constitution is shared and versioned, so changing it now would change prompts with the switch off; the T11 sentence itself ships inside the memory block.
+- MT4-3: Vectorize returns at most 20 matches with metadata, so labelled recall asks for 40 ids without metadata and reads the text from D1. Checked against the docs, not yet on a live index (no environment binds one).
+- MT5-0: 46 cases × 3 runs × 2 arms with judging is 552 model calls, about 1.15M input and 0.11M output tokens by the dry run's estimate. The price is worked out from the provider's current rates before any run.
