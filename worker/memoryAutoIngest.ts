@@ -20,11 +20,18 @@ import {
   normalizeMemoryDomain,
   rememberScopedFact,
   upsertTemporalEdge,
+  type MemoryEdgeDerivation,
   type MemoryFactKind,
   type ScopedMemoryFact,
   type TemporalMemoryEdge,
 } from './unifiedMemoryRouter';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import { SYSTEM_STAMPS, chatStamp, trustWritesEnabled } from './memoryTrust';
+
+/** With trust writes on, finding and weekly-decision edges are derived by rule (plan T6). */
+function findingDerivation(env: Env): MemoryEdgeDerivation {
+  return trustWritesEnabled(env) ? 'rule' : 'verified';
+}
 
 export interface ChatMemoryExtractionInput {
   accountId: string;
@@ -280,6 +287,7 @@ export async function extractAndStoreChatMemory(
       confidence: classification.confidence,
       supersedesFactId,
       source: input.sessionId ? `oracle_chat:${input.sessionId}` : 'oracle_chat',
+      trust: chatStamp('chat:web'),
     });
 
     if (remembered.ok && remembered.fact) {
@@ -301,6 +309,7 @@ export async function extractAndStoreChatMemory(
         confidence: triple.confidence,
         derivation: 'user',
         sourceRef: (remembered.ok ? remembered.fact.id : null) || input.turnId || input.sessionId || 'oracle_chat',
+        trust: chatStamp('chat:web'),
       });
       if (edgeRes.ok && edgeRes.edge) {
         result.edgesStored.push(edgeRes.edge);
@@ -374,7 +383,9 @@ export async function ingestAuditFindingsToGraph(
         await env.DB.prepare(
           `UPDATE memory_edges
            SET valid_to = ?
-           WHERE account_id = ? AND LOWER(domain) = LOWER(?) AND predicate = ? AND valid_to IS NULL`,
+           WHERE account_id = ? AND LOWER(domain) = LOWER(?) AND predicate = ? AND valid_to IS NULL${
+             trustWritesEnabled(env) ? ` AND trust_tier = 'external'` : ''
+           }`,
         )
           .bind(now, input.accountId, domain, openPredicate)
           .run();
@@ -390,8 +401,9 @@ export async function ingestAuditFindingsToGraph(
         predicate: `resolved_finding_${f.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24).toLowerCase()}`,
         objectEntity: `[${f.status.toUpperCase()}] (${f.category}) ${f.title}`.slice(0, 180),
         confidence: 0.98,
-        derivation: 'verified',
+        derivation: findingDerivation(env),
         sourceRef: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
       if (resolvedRes.ok) edgesUpdated++;
 
@@ -404,6 +416,7 @@ export async function ingestAuditFindingsToGraph(
         importance: 0.78,
         confidence: 0.95,
         source: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
     } else if (f.severity === 'critical' || f.severity === 'high') {
       const openRes = await upsertTemporalEdge(env, {
@@ -414,8 +427,9 @@ export async function ingestAuditFindingsToGraph(
         predicate: openPredicate,
         objectEntity: `[${f.severity.toUpperCase()}] (${f.category}) ${f.title}`.slice(0, 180),
         confidence: 0.95,
-        derivation: 'verified',
+        derivation: findingDerivation(env),
         sourceRef: `finding:${f.id}`,
+        trust: SYSTEM_STAMPS.finding,
       });
       if (openRes.ok) edgesUpdated++;
     }
@@ -451,8 +465,9 @@ export async function ingestWeeklyDecisionToGraph(
     predicate: 'active_weekly_decision',
     objectEntity: `[${input.weekStart}] ${input.headline} -> ${input.actionText}`.slice(0, 200),
     confidence: 0.95,
-    derivation: 'verified',
+    derivation: findingDerivation(env),
     sourceRef: input.decisionId ? `weekly_decision:${input.decisionId}` : `weekly_decision:${input.weekStart}`,
+    trust: SYSTEM_STAMPS.weeklyDecision,
   });
 }
 
@@ -469,6 +484,8 @@ export async function ingestDreamProposalToGraph(
     title: string;
     content: string;
     proposalId?: string;
+    /** True only when the owner approved the proposal in Luminara's own screen. */
+    approvedByOwner: boolean;
   },
 ): Promise<void> {
   if (!env.DB) return;
@@ -481,6 +498,7 @@ export async function ingestDreamProposalToGraph(
       : input.memoryType === 'strategy_shift'
         ? 'decision'
         : 'brand_fact';
+  const trust = input.approvedByOwner ? SYSTEM_STAMPS.dreamApproved : SYSTEM_STAMPS.dreamAuto;
 
   await rememberScopedFact(env, {
     accountId: input.accountId,
@@ -491,6 +509,7 @@ export async function ingestDreamProposalToGraph(
     importance: 0.82,
     confidence: 0.88,
     source: input.proposalId ? `dream:${input.proposalId}` : 'dream_consolidation',
+    trust,
   });
 
   await upsertTemporalEdge(env, {
@@ -503,5 +522,6 @@ export async function ingestDreamProposalToGraph(
     confidence: 0.88,
     derivation: 'model',
     sourceRef: input.proposalId ? `dream:${input.proposalId}` : 'dream_consolidation',
+    trust,
   });
 }

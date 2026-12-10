@@ -1161,6 +1161,10 @@
         },
         "objectEntity": {
           "type": "string"
+        },
+        "saidByOwner": {
+          "type": "boolean",
+          "description": "True when the account owner told you this. It is shown as not confirmed until the owner confirms it in Luminara."
         }
       },
       "additionalProperties": false
