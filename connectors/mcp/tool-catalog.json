@@ -1080,39 +1080,6 @@
     }
   },
   {
-    "name": "compile_review_to_skill",
-    "title": "Compile a review into a skill",
-    "description": "Uses no credits. Saves a review correction or rejection reason as a workspace rule and a project writing preference so future agents inherit it.",
-    "creditClass": "free",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "domain": {
-          "type": "string"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "targetToolOrAsset": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "annotations": {
-      "title": "Compile a review into a skill",
-      "readOnlyHint": false,
-      "openWorldHint": false,
-      "destructiveHint": true
-    }
-  },
-  {
     "name": "mint_habitat_token",
     "title": "Mint a habitat token",
     "description": "Uses no credits. Mints a short-lived Agent Habitat token (lm_hab_*) locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.",
@@ -1152,7 +1119,7 @@
   {
     "name": "memory_remember",
     "title": "Remember a scoped fact",
-    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge.",
+    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -1174,7 +1141,6 @@
             "decision",
             "finding_outcome",
             "episode",
-            "constraint",
             "fact"
           ]
         },

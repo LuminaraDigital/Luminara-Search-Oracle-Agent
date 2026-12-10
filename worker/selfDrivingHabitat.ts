@@ -65,7 +65,6 @@ const HABITAT_ACCOUNT_SAFE_TOOLS = new Set(['whoami', 'list_industries', 'list_p
  */
 const HABITAT_FORBIDDEN_TOOLS = new Set([
   'create_project',
-  'compile_review_to_skill',
   'mint_habitat_token',
   'browse_observe',
   'browse_act',
@@ -760,40 +759,6 @@ export const SELF_DRIVING_MCP_TOOLS: McpToolDef[] = [
         `Prepared handoff packet for ${packet.domain} (branch ${packet.engineeringPrBundle.branchName}, pre-flight checks passed=${packet.engineeringPrBundle.validationReceipt.allPassed}, saved=${Boolean(packet.preparedAssetId)}).`,
         { packet: packet as unknown as Record<string, unknown> },
       );
-    },
-  },
-  {
-    name: 'compile_review_to_skill',
-    description:
-      'Uses no credits. Saves a review correction or rejection reason as a workspace rule and a project writing preference so future agents inherit it.',
-    creditClass: 'free',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        domain: { type: 'string' },
-        projectId: { type: 'string' },
-        reason: { type: 'string' },
-        targetToolOrAsset: { type: 'string' },
-      },
-      required: ['reason'],
-      additionalProperties: false,
-    },
-    handler: async (args, ctx) => {
-      // A connector acts for the owner but must not write rules into the owner's own prompts.
-      if (ctx.credential.kind === 'oauth') {
-        return toMcpResult('Review rules cannot be saved over an OAuth connection.', undefined, true);
-      }
-      const res = await compileFeedbackIntoSkillRule(ctx.env, {
-        accountId: ctx.accountId,
-        userId: ctx.user.id,
-        domain: optionalString(args.domain),
-        projectId: optionalString(args.projectId),
-        reason: optionalString(args.reason) ?? '',
-        targetToolOrAsset: optionalString(args.targetToolOrAsset),
-        sourceRef: 'mcp_compile_review',
-      });
-      if (!res.ok) return toMcpResult(res.error, undefined, true);
-      return toMcpResult(`Saved review rule: "${res.ruleText}"`, res as unknown as Record<string, unknown>);
     },
   },
   {

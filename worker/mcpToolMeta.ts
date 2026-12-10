@@ -51,7 +51,6 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   classify_cms_remediation: 'Classify a CMS fix',
   prepare_cms_mcp_call: 'Prepare a CMS call',
   create_dev_ticket_from_finding: 'Create a dev ticket',
-  compile_review_to_skill: 'Compile a review into a skill',
   mint_habitat_token: 'Mint a habitat token',
   draft_fix: 'Draft a fix',
   memory_remember: 'Remember a scoped fact',
