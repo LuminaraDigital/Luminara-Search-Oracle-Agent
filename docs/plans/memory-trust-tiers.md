@@ -14,7 +14,7 @@
 **In short.**
 - **Shipped:** MT0 (deleted, replaced and expired facts are no longer recalled) and MT1 (only the owner creates, replaces or deletes owner rules). Both were tested through the Worker, reviewed independently, and checked on staging while signed in.
 - **Waits:** MT2 to MT5, which harden memory. Together they are about 10 working days plus a 7-day staging soak, and they give way to growth work.
-- **Needed from you:** the two read-only counts in MT1-0. They only read and change nothing.
+- **Counted (MT1-0):** production holds no memory facts yet and no agent-saved rules, so nothing needs cleaning up and O5 has nothing to decide.
 
 **The gap.** The AI's memory takes in facts from several places:
 - what the owner types;
@@ -45,7 +45,7 @@ gbrain measured that labels like these cut how often an AI repeats a planted cla
 | Phase | What | Size | Flag | Status |
 |---|---|---|---|---|
 | MT0 | Recall skips deleted, replaced and expired facts on every path | 1 PR | none | **Shipped** (#504) |
-| MT1 | Outside agents cannot write owner rules or "never bring up" rules | 1 PR | none | **Shipped** (#505); MT1-0 counts still owed |
+| MT1 | Outside agents cannot write owner rules or "never bring up" rules | 1 PR | none | **Shipped** (#505); MT1-0 counted |
 | MT2 | Two new columns record where each fact came from; old rows are filled in; the owner's memory list shows the source | 1 PR, about 2 days | none (nothing changes for the AI) | Hardening |
 | MT3a | Writes respect trust: a lower source cannot change, confirm or delete a higher one | 1 PR, about 2 days | `MEMORY_TRUST_WRITES` | Hardening |
 | MT3b | Atomic dedupe against concurrent writes | 1 PR, about 1 day | same flag | Only if MT3-0 shows a real race |
@@ -119,7 +119,7 @@ Open (details withheld from this public copy until fixed):
 
 ### 1.3 Not verified (each is resolved by a named task)
 
-- How many production rows exist per `source`, `kind` and `derivation`, and in particular how many owner rules came from agents before MT1. These are read-only queries the owner runs, because auto mode blocks remote production reads. Resolved by **MT1-0**.
+- ~~Production row counts per `source`, `kind` and `derivation`.~~ Resolved by **MT1-0**: Production on 2026-12-10: 0 rows in `memory_facts`, 2 rows in `memory_edges` (both from audit findings, `derivation 'verified'`), 0 rows in `memory_history`. No rules or facts were saved by agents.
 - Whether D1 accepts `ALTER TABLE ... ADD COLUMN ... NOT NULL DEFAULT`. 0046 already does this on the same table, so it is very likely; still checked on remote staging in **MT2-1**.
 - What D1 guarantees about concurrency. The D1 Worker API docs (developers.cloudflare.com/d1/worker-api/d1-database/) say a `batch()` runs as one transaction. Statements from other requests cannot interleave with it, because SQLite serializes write transactions and each D1 database is a single-threaded Durable Object (Cloudflare blog, "SQLite in Durable Objects"). The docs do not state that second part directly. Checked on remote staging in **MT3-0**.
 - Whether any cron runs `executeDreamRun`. This affects only the `origin` label of Dreaming rows.
@@ -338,7 +338,7 @@ Every task follows rule 2.7 of the inherited rules.
 
 | Task | Change | Status |
 |---|---|---|
-| MT1-0 | The owner runs these read-only counts from the repo folder (production shown; for staging use `luminara-users-staging --env staging`): `npx wrangler d1 execute luminara-users --remote --env production --command "SELECT source, kind, COUNT(*) AS n FROM memory_facts GROUP BY 1,2"` and `npx wrangler d1 execute luminara-users --remote --env production --command "SELECT derivation, source_ref, COUNT(*) AS n FROM memory_edges GROUP BY 1,2"` | Owed. The counts go into section 1.1; agent-saved rules (sources `mcp`, `mcp_compile_review`) inform O5 and the MT2 trigger, and any new `source` value is added to 2.4 or accepted as `unknown` |
+| MT1-0 | The owner runs these read-only counts from the repo folder (production shown; for staging use `luminara-users-staging --env staging`): `npx wrangler d1 execute luminara-users --remote --env production --command "SELECT source, kind, COUNT(*) AS n FROM memory_facts GROUP BY 1,2"` and `npx wrangler d1 execute luminara-users --remote --env production --command "SELECT derivation, source_ref, COUNT(*) AS n FROM memory_edges GROUP BY 1,2"` | **Done.** Production on 2026-12-10: 0 rows in `memory_facts`, 2 rows in `memory_edges` (both from audit findings, `derivation 'verified'`), 0 rows in `memory_history`. No rules or facts were saved by agents. O5 has nothing to decide, and the MT2 trigger in section 0 is not met |
 
 ### MT2. Record where facts came from (no visible change to the AI)
 
@@ -424,7 +424,7 @@ If the AI side misses the bar, MT4 stays off in production and the plan is revis
 
 ## 8. Owner decisions
 
-O2 was answered yes on 2026-12-10, and MT1 shipped. The MT1-0 counts are still owed (they are not a decision). O3 and O5 are needed before MT3a and MT4; O1 before MT4; O6 before MT5; O7 at the end.
+O2 was answered yes on 2026-12-10, and MT1 shipped. The MT1-0 counts are done: no agent-saved rules exist. O3 and O5 are needed before MT3a and MT4; O1 before MT4; O6 before MT5; O7 at the end.
 
 | # | Question | If yes | If no | Recommendation |
 |---|---|---|---|---|
