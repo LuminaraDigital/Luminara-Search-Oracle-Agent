@@ -11,11 +11,14 @@ import com.luminarasuite.app.core.database.LuminaraDatabase
 import com.luminarasuite.app.core.database.wipeLocalWorkspace
 import com.luminarasuite.app.core.network.AppCheckTokens
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
+import com.luminarasuite.app.core.network.DefaultOrbitRepository
 import com.luminarasuite.app.core.network.DefaultWorkspaceGateway
 import com.luminarasuite.app.core.network.FIREBASE_APP_CHECK_HEADER
 import com.luminarasuite.app.core.network.LuminaraApi
 import com.luminarasuite.app.core.network.LuminaraRepository
 import com.luminarasuite.app.core.network.LuminaraWireJson
+import com.luminarasuite.app.core.network.OrbitApi
+import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.network.SessionAuthenticator
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.core.network.appCheckHeaderValue
@@ -34,6 +37,9 @@ class LuminaraApplication : Application() {
         private set
 
     lateinit var workspace: WorkspaceGateway
+        private set
+
+    lateinit var orbit: OrbitRepository
         private set
 
     override fun onCreate() {
@@ -80,13 +86,14 @@ class LuminaraApplication : Application() {
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build()
 
-        val api =
+        val retrofit =
             Retrofit.Builder()
                 .baseUrl(BuildConfig.API_BASE_URL)
                 .client(okHttp)
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
-                .create(LuminaraApi::class.java)
+        val api = retrofit.create(LuminaraApi::class.java)
+        orbit = DefaultOrbitRepository(retrofit.create(OrbitApi::class.java))
 
         workspace = DefaultWorkspaceGateway(api)
         repository =

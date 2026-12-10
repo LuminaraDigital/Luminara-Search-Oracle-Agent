@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -77,6 +78,8 @@ import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ShareLink
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OrbitRepository
+import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.feature.ask.AskScreen
 import com.luminarasuite.app.feature.ask.AskViewModel
@@ -90,6 +93,7 @@ import com.luminarasuite.app.feature.enquiry.EnquiryDeskScreen
 import com.luminarasuite.app.feature.enquiry.EnquiryDeskViewModel
 import com.luminarasuite.app.feature.memory.MemoryScreen
 import com.luminarasuite.app.feature.onboarding.WelcomeScreen
+import com.luminarasuite.app.feature.orbit.OrbitApp
 import com.luminarasuite.app.feature.scout.ScoutScreen
 import com.luminarasuite.app.feature.scout.ScoutViewModel
 import com.luminarasuite.app.feature.settings.SettingsScreen
@@ -100,6 +104,7 @@ import com.luminarasuite.app.feature.studio.StudioScreen
 import com.luminarasuite.app.feature.studio.StudioViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class LuminaraTab(
@@ -121,15 +126,18 @@ private const val KEY_WELCOMED = "welcomed"
 
 class MainActivity : ComponentActivity() {
     private val sharedLink = MutableStateFlow<ShareLink?>(null)
+    private val openInbox = MutableStateFlow(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedLink.value = ShareLink.parse(intent.dataString)
+        if (intent.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false)) openInbox.value = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sharedLink.value = ShareLink.parse(intent?.dataString)
+        openInbox.value = intent?.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false) == true
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
@@ -142,6 +150,8 @@ class MainActivity : ComponentActivity() {
                     repository = app.repository,
                     workspace = app.workspace,
                     sharedLinks = sharedLink,
+                    orbit = app.orbit,
+                    openInbox = openInbox,
                     showWelcome = !prefs.getBoolean(KEY_WELCOMED, false),
                     onWelcomed = { prefs.edit().putBoolean(KEY_WELCOMED, true).apply() },
                 )
@@ -155,6 +165,8 @@ fun LuminaraWorkbenchApp(
     repository: LuminaraRepository,
     workspace: WorkspaceGateway,
     sharedLinks: StateFlow<ShareLink?> = MutableStateFlow(null),
+    orbit: OrbitRepository? = null,
+    openInbox: MutableStateFlow<Boolean> = MutableStateFlow(false),
     showWelcome: Boolean = false,
     onWelcomed: () -> Unit = {},
 ) {
@@ -219,6 +231,25 @@ fun LuminaraWorkbenchApp(
                 welcome = false
                 onWelcomed()
             },
+        )
+        return
+    }
+
+    // Orbit replaces every screen below, but only when the Worker says so. Unknown, absent or an error: today's screens.
+    val orbitOn by produceState(false, orbit, vault.isSignedIn) {
+        value = orbit != null && vault.isSignedIn && orbit.androidEnabled()
+    }
+    if (orbit != null && orbitOn) {
+        val wantsInbox by openInbox.collectAsState()
+        OrbitApp(
+            orbit = orbit,
+            auditViewModel = auditViewModel,
+            askViewModel = askViewModel,
+            quota = quota,
+            accountKey = { repository.vaultFlow.first().let { it.accountId.ifBlank { it.email } }.takeIf { it.isNotBlank() } },
+            onShareLink = workspace::createShareLink,
+            openInbox = wantsInbox,
+            onInboxOpened = { openInbox.value = false },
         )
         return
     }

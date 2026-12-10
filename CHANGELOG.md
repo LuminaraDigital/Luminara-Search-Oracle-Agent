@@ -5,6 +5,18 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Android Orbit screens (Track TM5)
+
+- A new Android UI in Compose: Home (needs you, working now, done, suggested), Teammates (Auditor,
+  Fixer, Coach as drawn gold characters with four states) and an Inbox that shows approval requests
+  as a deck. Swiping a card only skips it; approving needs the full redacted details on screen, and
+  publish, spend, send and delete need a second, named confirm. It is off by default: the app reads
+  an `android` flag inside `orbit` on `/api/health` and keeps today's screens when it is missing,
+  false or unreachable. "Tell me when something needs my OK" in the Inbox turns on a periodic
+  check and a private notification (teammate and action type only; nothing on the lock screen);
+  notification permission is asked only from that switch. The Worker does not send the `android`
+  flag or `/api/activity` yet, so nothing changes for anyone until it does.
+
 ### Shared tokens and cards (Track TM0b)
 
 - New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom
