@@ -94,6 +94,16 @@ The drafts route calls Groq only. To check real model output against the product
 - 2026-12-09, Gemini 2.5 Flash, temperature 0.7, prompt `mk2-drafts-v1`: 9 pass, 1 review, 2 false blocks (FAQ questions labelled as facts, an invented kind "shot"), 0 invented claims.
 - Prompt `mk2-drafts-v2` (#483 b4a49489): 12 of 12 pass, 0 invented claims.
 
+## Fit with other tracks (checked 2026-12-10)
+
+Re-run this when staging moves on before these PRs merge.
+1. `git merge-tree --write-tree --name-only origin/staging origin/<branch>` for each MK branch. On 2026-12-10 the only conflict was `worker/preprodFlags.ts` (staging added `CREW_SOCIAL_ENABLED` and `ORBIT_SHELL`), resolved by keeping both on #480, #484 and #494.
+2. Merge staging and all MK branches into the local integration branch, then run `npx tsc --noEmit -p .` and `npx vitest run`. 2026-12-10: 408 files, 6251 tests passed.
+3. `tests/sharedListsIntegrity.test.ts` (#482) fails if a keep-both merge doubles a flag, migration or table, drops a migration from 0062 on or a table it creates from `scripts/smoke-check.mjs`, or drops a gated flag from a wrangler block.
+4. Orbit (`ORBIT_SHELL`): the brand kit, proof report, competitor gaps and agency panels sit in the classic views, so Orbit users reach them through "All tools". Draft and Publish on the weekly decision card show inside Orbit's audit report. Orbit's Inbox lists `kind = 'tool'` requests only, so publish approvals stay on their own card.
+5. The Agent workspace's approval list shows `kind = 'tool'` requests only (#480). Its buttons call the tool routes, so before this a pending publish showed with buttons that failed. Checked by `tests/selfDrivingHabitat.test.ts`.
+6. Conflicts between MK branches themselves when merged one by one: #494 with #482 in `DashboardView.tsx` and `projectClient.ts`, #493 in `WeeklyDecisionCard.tsx`. A mechanical keep-both leaves a closing brace missing in `projectClient.ts`, so resolve by hand and typecheck.
+
 ## Not proven locally
 - Publish approve and execute against a real WordPress site. The SSRF guard refuses local targets by design; the unit tests cover it.
 - The connect-site form (none in the UI yet).
