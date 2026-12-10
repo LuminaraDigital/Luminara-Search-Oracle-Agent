@@ -50,7 +50,7 @@ export type ToolOutcome = {
 
 export type ExternalPreparation =
   | { ok: true; args: Record<string, unknown>; preview: string; costNote: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; /** The same thing already exists, so no card is needed. */ exists?: boolean };
 
 export type AgentTool = {
   name: string;

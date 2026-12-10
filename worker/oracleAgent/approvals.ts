@@ -34,7 +34,7 @@ export async function parkAction(opts: {
   prepared: Extract<ExternalPreparation, { ok: true }>;
   ctx: AgentToolContext;
   turnId: string;
-}): Promise<{ ok: true; actionId: string; expiresAt: number } | { ok: false; error: string }> {
+}): Promise<{ ok: true; actionId: string; expiresAt: number } | { ok: false; error: string; alreadyWaiting?: boolean }> {
   const actionId = crypto.randomUUID();
   const res = await opts.stub
     .fetch('https://oracle-session/action/park', {
@@ -56,7 +56,10 @@ export async function parkAction(opts: {
       }),
     })
     .catch(() => null);
-  const body = res ? ((await res.json().catch(() => ({}))) as { action?: AgentActionView }) : {};
+  const body = res ? ((await res.json().catch(() => ({}))) as { action?: AgentActionView; code?: string }) : {};
+  if (res?.status === 409 && body.code === 'ALREADY_PENDING') {
+    return { ok: false, error: 'the same card is already waiting for the user in this chat', alreadyWaiting: true };
+  }
   if (!res || !res.ok || !body.action) return { ok: false, error: 'the approval card could not be stored' };
   return { ok: true, actionId, expiresAt: body.action.expiresAt };
 }

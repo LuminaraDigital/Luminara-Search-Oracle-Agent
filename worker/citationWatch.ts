@@ -293,6 +293,27 @@ async function readWatch(env: Env, id: string, accountId: string): Promise<Watch
  * Create a citation watch for the signed-in account. Checks the domain, engine, prompts, plan
  * cadence and watch limit. Used by POST /citation-watches and by Oracle's approved create_watch.
  */
+/**
+ * The account's watch for this exact domain, engine and prompt set, if one exists (the same key as
+ * the unique index createCitationWatch inserts under, with no client).
+ */
+export async function findWatchForPromptSet(
+  env: Env,
+  accountId: string,
+  domain: string,
+  engine: string,
+  prompts: string[],
+): Promise<{ id: string; active: boolean } | null> {
+  if (!env.DB) return null;
+  const promptsSha = await sha256HexOf(canonicalJson(prompts));
+  const row = await env.DB.prepare(
+    `SELECT id, active FROM citation_watches WHERE account_id = ? AND client_id = '' AND domain = ? AND engine = ? AND prompts_sha256 = ? LIMIT 1`,
+  )
+    .bind(accountId, domain, engine, promptsSha)
+    .first<{ id: string; active: number }>();
+  return row ? { id: row.id, active: Number(row.active) === 1 } : null;
+}
+
 export async function createCitationWatch(
   env: Env,
   user: HostedIdentity,

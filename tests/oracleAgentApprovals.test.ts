@@ -118,6 +118,35 @@ describe('approval cards', () => {
     expect((await watchCount(env))?.n).toBe(1);
   });
 
+  it('offers no second card for a watch that already exists (seen live after approving)', async () => {
+    const env = makeEnv();
+    await addProject(env, 'acct_a', 'proj_1', 'acme.com');
+    const { stub } = sessionStub();
+    const { actionId } = await parkWatch(env, stub);
+    expect(await decideAction({ env, user, stub, actionId, approved: true, byokHeader: null })).toMatchObject({ status: 'approved_done' });
+    const ctx = await buildAgentToolContext({ env, user, projectId: 'proj_1', byokHeader: null, runId: null });
+    const again = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['best plumber near me', 'emergency plumber'] }, ctx);
+    expect(again).toMatchObject({ ok: false, exists: true, error: expect.stringContaining('already running') });
+    // A different prompt set still gets a card.
+    const other = await agentToolByName('create_watch')!.prepare!({ engine: 'chatgpt', prompts: ['plumber open now'] }, ctx);
+    expect(other.ok).toBe(true);
+  });
+
+  it('stores no second card while an identical one is waiting', async () => {
+    const env = makeEnv();
+    await addProject(env, 'acct_a', 'proj_1', 'acme.com');
+    const { stub } = sessionStub();
+    const first = await parkWatch(env, stub);
+    const ctx = await buildAgentToolContext({ env, user, projectId: 'proj_1', byokHeader: null, runId: null });
+    const tool = agentToolByName('create_watch')!;
+    const second = await parkAction({ stub, tool, prepared: first.prepared as Extract<typeof first.prepared, { ok: true }>, ctx, turnId: 'turn_2' });
+    expect(second).toMatchObject({ ok: false, alreadyWaiting: true });
+    // Once the first is decided, the same card may be proposed again (here: after a reject).
+    await decideAction({ env, user, stub, actionId: first.actionId, approved: false, byokHeader: null });
+    const third = await parkAction({ stub, tool, prepared: first.prepared as Extract<typeof first.prepared, { ok: true }>, ctx, turnId: 'turn_3' });
+    expect(third.ok).toBe(true);
+  });
+
   it('runs once when two approvals race', async () => {
     const env = makeEnv();
     await addProject(env, 'acct_a', 'proj_1', 'acme.com');

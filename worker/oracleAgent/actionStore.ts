@@ -120,6 +120,15 @@ export function parkGate(
   if (lookup(actions, actionId)) {
     return { status: 409, body: { ok: false, error: 'action already exists', code: 'DUPLICATE' }, changed: false };
   }
+  const argsHash = String(body.argsHash || '').slice(0, 128);
+  const waiting = argsHash
+    ? Object.values(actions).find(
+        (g) => (g.status === 'pending' || g.status === 'executing') && g.toolName === toolName && g.argsHash === argsHash && g.requesterId === requesterId,
+      )
+    : undefined;
+  if (waiting) {
+    return { status: 409, body: { ok: false, error: 'the same card is already waiting', code: 'ALREADY_PENDING', actionId: waiting.actionId }, changed: false };
+  }
   const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args : {};
   if (JSON.stringify(args).length > MAX_ACTION_ARGS_CHARS) {
     return { status: 413, body: { ok: false, error: 'action arguments too large', code: 'TOO_LARGE' }, changed: false };
@@ -129,7 +138,7 @@ export function parkGate(
     actionId,
     toolName,
     args,
-    argsHash: String(body.argsHash || '').slice(0, 128),
+    argsHash,
     projectId: typeof body.projectId === 'string' ? body.projectId.slice(0, 128) : null,
     requesterId: requesterId.slice(0, 256),
     preview: String(body.preview || '').slice(0, 1500),
