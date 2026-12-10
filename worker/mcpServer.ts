@@ -28,6 +28,7 @@ import {
   createActionRequest,
   consumeApprovedRequest,
   governanceFor,
+  hasApprovedRequest,
 } from './mcpGovernance';
 import { MAX_BODY_BYTES, readBody } from './security';
 import { putCounterBestEffort } from './securityHardening';
@@ -42,7 +43,7 @@ import {
 import { clipText, MCP_RESULT_TEXT_CAP, MCP_STRUCTURED_CHAR_CAP, mcpToolAnnotations } from './mcpToolMeta';
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { gateMcpTenant } from './tenantGate';
-import { actionTypeFor } from './mcpActionMap';
+import { actionTypeForCall, enforcedMode } from './mcpActionMap';
 import { approvalSentence, buildApprovalCard } from './mcpApprovalCard';
 import { rulesEnabled, ruleModeForCall } from './projectActionRules';
 import { findProjectByDomain, getProject } from './projectService';
@@ -599,17 +600,35 @@ async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: numb
   );
 }
 
-/** The project a rule applies to: the call's projectId, or the project that owns the domain it names. Null when neither. */
+/**
+ * Trims the strings every later step reads as an id: projectId, reportId and domain. One copy is made
+ * here and used for the tenant gate, the rule lookup, the approval hash, the stored request and the
+ * handler, so a padded id (" id", "id\n", a tab) cannot reach a project the rule lookup did not see.
+ */
+function normalizeCallArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...args };
+  for (const key of ['projectId', 'reportId', 'domain']) {
+    const value = out[key];
+    if (typeof value === 'string') out[key] = value.trim();
+  }
+  return out;
+}
+
+/**
+ * The project a rule applies to: the call's projectId when it is one of this account's projects, or
+ * the project that owns the domain it names. Null when neither: the call is then account-wide and the
+ * strictest rule across the account's projects applies.
+ */
 async function ruleProjectId(
   ctx: McpToolContext,
   dataAccountId: string,
   args: Record<string, unknown>,
   projectId: string | null,
 ): Promise<string | null> {
-  if (projectId) return projectId;
-  const domain = typeof args.domain === 'string' ? args.domain.trim() : '';
-  if (!domain) return null;
   try {
+    if (projectId) return (await getProject(ctx.env, dataAccountId, projectId))?.id ?? null;
+    const domain = typeof args.domain === 'string' ? args.domain.trim() : '';
+    if (!domain) return null;
     return (await findProjectByDomain(ctx.env, dataAccountId, domain))?.id ?? null;
   } catch {
     return null;
@@ -634,6 +653,8 @@ async function callTool(
   // One clock read per call: the budget gate, cost event, and soft-alert
   // evaluation must agree on the current UTC window (spec 0014 clock rule).
   const now = Date.now();
+  // Rules on: one trimmed copy of the id arguments is used from here to the handler.
+  if (rulesEnabled(ctx.env)) args = normalizeCallArgs(args);
   // Dark-launch zero-blast-radius gate: hidden CRM bridge tools must fail closed BEFORE
   // habitat checks, D1 approval-request creation, or daily MCP quota deduction.
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) {
@@ -702,26 +723,25 @@ async function callTool(
   }
 
   // Per-project approval rules (Track TM3). Off: ruleMode stays null and the decision below is exactly
-  // what it was before. On: the project's rule for this tool's action type can only tighten it.
+  // what it was before. On: the rule for this tool's action type can only tighten it. A call that names
+  // no project of this account takes the strictest rule across the account's projects.
   let ruleMode: RuleMode | null = null;
   let actionType: ActionType | null = null;
   if (tool && rulesEnabled(ctx.env)) {
     // A tool with no map entry would fail the catalogue test; if one slipped through it asks (publish).
-    actionType = actionTypeFor(name) ?? 'publish';
-    ruleMode = await ruleModeForCall(ctx.env, await ruleProjectId(ctx, tenant.dataAccountId, args, projectId), actionType);
+    actionType = actionTypeForCall(name, args) ?? 'publish';
+    const ruleProject = await ruleProjectId(ctx, tenant.dataAccountId, args, projectId);
+    ruleMode = enforcedMode(name, actionType, await ruleModeForCall(ctx.env, ruleProject, actionType, tenant.dataAccountId));
   }
-  // Only a destructive call, or one a rule says to ask about, spends an approval: each one
-  // authorizes a single call with its args. A blocked call never consumes one.
-  const approved =
-    ruleMode !== 'block' &&
-    (governanceFor(name).risk === 'destructive' || ruleMode === 'ask') &&
-    (await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args));
-  const decision = decideToolCall(
-    name,
-    { subscriptionActive, creditClass, identityPlan: ctx.planId },
-    approved,
-    ruleMode,
-  );
+  const policyContext = { subscriptionActive, creditClass, identityPlan: ctx.planId };
+  let decision = decideToolCall(name, policyContext, false, ruleMode);
+  // An approval is only looked for here. It is spent last, after every other gate has passed, so a
+  // call refused by a later gate leaves it for the retry.
+  let spendApproval = false;
+  if (decision.action === 'require_approval' && (await hasApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args))) {
+    decision = decideToolCall(name, policyContext, true, ruleMode);
+    spendApproval = decision.action === 'allow';
+  }
 
   await recordAuditLogBestEffort(ctx.env, {
     org_id: auditOrgIdFor(ctx.accountId),
@@ -731,22 +751,8 @@ async function callTool(
     details: mcpToolAuditDetails(name, decision.action, decision.action === 'allow' ? undefined : decision.reason),
   });
 
-  if (decision.action === 'block' && decision.reason === 'rule_blocked') {
-    // Says what was refused and who can change it; never what the rule store holds.
-    return textResult(
-      `Blocked: this project's rules do not allow ${actionType ?? 'this kind of'} actions. The account owner can change that in Luminara's Inbox.`,
-      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
-      true,
-    );
-  }
-  if (decision.action === 'block') {
-    return textResult(
-      `Tool blocked by governance policy: ${decision.reason}`,
-      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
-      true,
-    );
-  }
-  if (decision.action === 'require_approval') {
+  // The answer that asks the owner, with the Approval card when rules are on.
+  const approvalAnswer = async (): Promise<McpToolResult> => {
     const req = await createActionRequest(ctx.env, {
       userId: tenant.dataAccountId,
       toolName: name,
@@ -757,7 +763,6 @@ async function callTool(
     // A repeated call reuses the pending request, so the time left can be well under the full window.
     const minutesLeft = Math.max(1, Math.ceil((req.expiresAt - Date.now()) / 60000));
     if (actionType) {
-      // With rules on, the answer also carries the Approval card, and the text is its one sentence and the one link.
       const domain = await approvalDomain(ctx, tenant.dataAccountId, projectId);
       const card = buildApprovalCard({
         requestId: req.id,
@@ -787,7 +792,24 @@ async function callTool(
       ].join('\n'),
       { requiresApproval: true, actionRequestId: req.id, approvalUrl, expiresAt: req.expiresAt },
     );
+  };
+
+  if (decision.action === 'block' && decision.reason === 'rule_blocked') {
+    // Says what was refused and who can change it; never what the rule store holds.
+    return textResult(
+      `Blocked: this project's rules do not allow ${actionType ?? 'this kind of'} actions. The account owner can change that in Luminara's Inbox.`,
+      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
+      true,
+    );
   }
+  if (decision.action === 'block') {
+    return textResult(
+      `Tool blocked by governance policy: ${decision.reason}`,
+      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
+      true,
+    );
+  }
+  if (decision.action === 'require_approval') return approvalAnswer();
 
   if (!tool) return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
   const inputError = missingRequiredInput(tool.inputSchema, args);
@@ -824,6 +846,12 @@ async function callTool(
       ? await reserveBudgetForCall(ctx.env, { ...cost, estimatedCents: billedCents })
       : { ok: true as const, reservationId: null };
   if (!reservation.ok) return budgetExhaustedBlock(ctx, name, now);
+  // Every other gate has passed: only now is the single-use approval spent. If another call spent it
+  // first, this one waits for a new approval and its budget reservation is given back.
+  if (spendApproval && !(await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args))) {
+    await settleBudgetReservation(ctx.env, reservation.reservationId, 0).catch(() => undefined);
+    return approvalAnswer();
+  }
 
   const billingAccountId = ctx.accountId;
   ctx.accountId = tenant.dataAccountId;

@@ -154,7 +154,9 @@ describe('RulesPanel markup', () => {
     expect(html).toContain('Saving…');
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('It is back to');
-    expect(html).toMatch(/<fieldset[^>]*disabled/);
+    expect(html).toMatch(/<fieldset[^>]*aria-disabled="true"/);
+    // Not the disabled attribute, which would drop keyboard focus mid-save.
+    expect(html).not.toMatch(/<fieldset[^>]* disabled/);
   });
 
   it('offers a project picker only with more than one project', () => {

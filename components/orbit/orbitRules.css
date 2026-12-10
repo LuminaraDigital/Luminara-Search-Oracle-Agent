@@ -5,7 +5,7 @@
 .ob-rules-project select { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ob-rule-strong); background: #000; color: var(--ob-ink); font: inherit; }
 .ob-rules-grid { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .ob-rule { margin: 0; padding: 14px 16px; border: 1px solid var(--ob-rule); border-radius: var(--ob-r-md); min-width: 0; }
-.ob-rule:disabled { opacity: 0.7; }
+.ob-rule[aria-disabled='true'] { opacity: 0.7; }
 .ob-rule legend { padding: 0 6px; font-size: 1rem; color: var(--ob-ink); }
 .ob-rule-help { margin: 0 0 10px !important; font-size: 0.85rem; }
 .ob-rule-options { display: flex; flex-wrap: wrap; gap: 8px; }

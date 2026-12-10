@@ -67,7 +67,10 @@ export const ACTION_TYPE_LABELS: Readonly<Record<ActionType, { label: string; he
   read: { label: 'Read and audit', help: 'Look at your site, reports and saved notes.' },
   draft: { label: 'Draft a fix', help: 'Write a draft that is not published anywhere.' },
   publish: { label: 'Publish to your website', help: 'Change something your visitors can see.' },
-  spend: { label: 'Spend paid credits or ad money', help: 'Use paid research credits or a paid crawler.' },
+  spend: {
+    label: 'Spend paid credits or ad money',
+    help: 'Use paid research credits or a paid crawler. Ask means your budget: calls run until it is reached, then you are asked. Block does not cover opening a hosted browser page to look at it.',
+  },
   send: { label: 'Send email or messages', help: 'Contact someone or act on another site.' },
   delete: { label: 'Delete anything', help: 'Remove or close something.' },
 };
@@ -77,3 +80,8 @@ export const RULE_MODE_LABELS: Readonly<Record<RuleMode, string>> = {
   ask: 'Ask me first',
   block: 'Block',
 };
+
+/** The label for one choice. For spend, Ask is the budget ceiling that already exists, not a prompt on every call. */
+export function modeLabel(type: ActionType, mode: RuleMode): string {
+  return type === 'spend' && mode === 'ask' ? 'Ask when your budget is reached' : RULE_MODE_LABELS[mode];
+}

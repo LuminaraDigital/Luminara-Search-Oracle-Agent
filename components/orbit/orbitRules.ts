@@ -2,7 +2,7 @@ import {
   ACTION_TYPES,
   ACTION_TYPE_LABELS,
   DEFAULT_RULE_MODES,
-  RULE_MODE_LABELS,
+  modeLabel,
   allowedModes,
   effectiveMode,
   isActionType,
@@ -54,7 +54,7 @@ export function ruleRows(rules: RulesMap): RuleRow[] {
     label: ACTION_TYPE_LABELS[type].label,
     help: ACTION_TYPE_LABELS[type].help,
     mode: rules[type],
-    options: allowedModes(type).map((mode) => ({ mode, label: RULE_MODE_LABELS[mode] })),
+    options: allowedModes(type).map((mode) => ({ mode, label: modeLabel(type, mode) })),
   }));
 }
 
@@ -75,5 +75,10 @@ export function revertChange(rules: RulesMap, type: ActionType, previous: RuleMo
 }
 
 export function failureMessage(type: ActionType, previous: RuleMode): string {
-  return `Could not save the rule for “${ACTION_TYPE_LABELS[type].label}”. It is back to “${RULE_MODE_LABELS[previous]}”. Try again.`;
+  return `Could not save the rule for “${ACTION_TYPE_LABELS[type].label}”. It is back to “${modeLabel(type, previous)}”. Try again.`;
+}
+
+/** A saved answer applies to the row that was saved only; it may be older than a change made to another row since. */
+export function applySavedRow(current: RulesMap, type: ActionType, fromServer: RulesMap): RulesMap {
+  return { ...current, [type]: fromServer[type] };
 }

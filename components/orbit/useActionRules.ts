@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiBase, loadServerHealth, getServerHealthSync, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { listSeoProjects } from '../../services/projects/projectClient';
 import type { ActionType, RuleMode } from '../../services/orbit/actionRules';
-import { beginChange, defaultRulesMap, failureMessage, parseRules, revertChange, type RulesMap } from './orbitRules';
+import { applySavedRow, beginChange, defaultRulesMap, failureMessage, parseRules, revertChange, type RulesMap } from './orbitRules';
 
 /**
  * The project rules for the Inbox Rules panel (Track TM3). Hidden entirely (`state: 'off'`) unless
@@ -94,7 +94,8 @@ export function useActionRules(signedIn: boolean) {
       });
       saved = res.ok;
       const fromServer = res.ok ? parseRules(await res.json()) : null;
-      if (saved && fromServer && current.current.projectId === forProject) setRules(fromServer);
+      // Only the row that was saved: the answer may be older than a change made to another row since.
+      if (saved && fromServer && current.current.projectId === forProject) setRules((now) => applySavedRow(now, type, fromServer));
     } catch {
       saved = false;
     }

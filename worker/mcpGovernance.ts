@@ -116,6 +116,9 @@ const APPROVAL_CONSEQUENCES: Record<string, string> = {
   review_dream_proposal: 'The pending Luminara Dreaming memory proposal named below will be approved or rejected.',
   decide_booking_signoff: 'The proposed appointment named below will be approved or declined.',
   prepare_cms_mcp_call: "A change to your website's CMS will be prepared from the details below.",
+  mint_habitat_token: 'A short-lived access token will be created that lets an outside agent work on one of your projects until it expires.',
+  set_project_monitor: "Your project's scheduled checks will be switched on or off, and its email digest turned on or off, with the cadence the agent chose.",
+  memory_forget: 'One saved memory will be removed from what Luminara remembers about your business.',
   crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
 };
 
@@ -395,4 +398,31 @@ export async function consumeApprovedRequest(
     .bind(userId, toolName, Date.now(), pid, pid, argsHash)
     .run();
   return (result.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * True when an approved, unexpired request exists for exactly this call, without spending it.
+ * The caller checks its other gates first and spends the approval last (consumeApprovedRequest),
+ * so a call refused by a later gate leaves the approval for the retry.
+ */
+export async function hasApprovedRequest(
+  env: UserStoreEnv,
+  userId: string,
+  toolName: string,
+  projectId?: string | null,
+  args?: Record<string, unknown>,
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const pid = projectId ?? null;
+  const argsHash = await hashToolArgs(args);
+  if (!argsHash) return false;
+  const row = await env.DB.prepare(
+    `SELECT id FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = ? AND status = 'approved' AND kind = 'tool' AND expires_at > ?
+       AND (project_id IS ? OR project_id = ?) AND args_hash = ?
+     LIMIT 1`,
+  )
+    .bind(userId, toolName, Date.now(), pid, pid, argsHash)
+    .first<{ id: string }>();
+  return !!row?.id;
 }

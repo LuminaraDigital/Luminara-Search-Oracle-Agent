@@ -106,6 +106,8 @@ async function newProject(env: Env, accountId: string, domain: string) {
   return res.project;
 }
 
+const AUDIT = { orgId: 'org_test', actorId: 'u' };
+
 async function ruleRowCount(env: Env, projectId: string): Promise<number> {
   const row = await env.DB!.prepare('SELECT COUNT(*) AS n FROM project_action_rules WHERE project_id = ?').bind(projectId).first<{ n: number }>();
   return row?.n ?? 0;
@@ -257,7 +259,7 @@ describe('project rules store', () => {
   it('refuses to write Allow for publish, spend, send and delete, and stores nothing', async () => {
     const env = makeEnv();
     for (const type of NEVER_ALLOW) {
-      const res = await writeProjectRule(env, { projectId: 'p1', type, mode: 'allow', updatedBy: 'u' });
+      const res = await writeProjectRule(env, { projectId: 'p1', type, mode: 'allow', updatedBy: 'u', audit: AUDIT });
       expect(res).toMatchObject({ ok: false, status: 400, code: 'RULE_CANNOT_ALLOW' });
     }
     expect(await ruleRowCount(env, 'p1')).toBe(0);
@@ -266,17 +268,17 @@ describe('project rules store', () => {
   it('writes Block and Ask for the four, and anything for read and draft; refuses junk', async () => {
     const env = makeEnv();
     for (const type of NEVER_ALLOW) {
-      expect(await writeProjectRule(env, { projectId: 'p1', type, mode: 'block', updatedBy: 'u' })).toMatchObject({ ok: true, previous: 'ask', mode: 'block' });
-      expect(await writeProjectRule(env, { projectId: 'p1', type, mode: 'ask', updatedBy: 'u' })).toMatchObject({ ok: true, previous: 'block', mode: 'ask' });
+      expect(await writeProjectRule(env, { projectId: 'p1', type, mode: 'block', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: true, previous: 'ask', mode: 'block' });
+      expect(await writeProjectRule(env, { projectId: 'p1', type, mode: 'ask', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: true, previous: 'block', mode: 'ask' });
     }
     for (const type of ['read', 'draft'] as const) {
       for (const mode of RULE_MODES) {
-        expect(await writeProjectRule(env, { projectId: 'p2', type, mode, updatedBy: 'u' })).toMatchObject({ ok: true, mode });
+        expect(await writeProjectRule(env, { projectId: 'p2', type, mode, updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: true, mode });
       }
     }
-    expect(await writeProjectRule(env, { projectId: 'p3', type: 'nope', mode: 'ask', updatedBy: 'u' })).toMatchObject({ ok: false, code: 'BAD_RULE_TYPE' });
-    expect(await writeProjectRule(env, { projectId: 'p3', type: 'read', mode: 'maybe', updatedBy: 'u' })).toMatchObject({ ok: false, code: 'BAD_RULE_MODE' });
-    expect(await writeProjectRule(env, { projectId: 'p3', type: undefined, mode: undefined, updatedBy: 'u' })).toMatchObject({ ok: false, status: 400 });
+    expect(await writeProjectRule(env, { projectId: 'p3', type: 'nope', mode: 'ask', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, code: 'BAD_RULE_TYPE' });
+    expect(await writeProjectRule(env, { projectId: 'p3', type: 'read', mode: 'maybe', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, code: 'BAD_RULE_MODE' });
+    expect(await writeProjectRule(env, { projectId: 'p3', type: undefined, mode: undefined, updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, status: 400 });
     expect(await ruleRowCount(env, 'p3')).toBe(0);
   });
 
@@ -311,7 +313,7 @@ describe('project rules store', () => {
     expect(read.readFailed).toBe(true);
     for (const type of NEVER_ALLOW) expect(read.rules[type]).toBe('ask');
     expect(await ruleModeForCall(env, 'p1', 'spend')).toBe('ask');
-    expect(await writeProjectRule(env, { projectId: 'p1', type: 'publish', mode: 'block', updatedBy: 'u' })).toMatchObject({ ok: false, status: 503 });
+    expect(await writeProjectRule(env, { projectId: 'p1', type: 'publish', mode: 'block', updatedBy: 'u', audit: AUDIT })).toMatchObject({ ok: false, status: 503 });
 
     const noDb = await readProjectRules({ DB: undefined }, 'p1');
     expect(noDb.readFailed).toBe(true);
@@ -334,17 +336,25 @@ describe('GET and PUT /api/projects/:id/action-rules', () => {
     api(`/api/projects/${id}/action-rules`, { method: 'PUT', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
   const get = (id: string, headers: Record<string, string> = owner()) => api(`/api/projects/${id}/action-rules`, { headers });
 
-  it('answers 404 for GET and PUT when the flag is off, and writes nothing', async () => {
+  it('with the flag off the route does not exist: the request falls through to what it did before', async () => {
     const env = makeEnv();
     const p = await newProject(env, '88001', 'acme.io');
-    expect((await worker.fetch(get(p.id), env, ctx)).status).toBe(404);
-    expect((await worker.fetch(put(p.id, { type: 'publish', mode: 'block' }), env, ctx)).status).toBe(404);
-    expect(await ruleRowCount(env, p.id)).toBe(0);
-    for (const value of ['false', '', 'nope']) {
-      const off = makeEnv({ ORBIT_RULES: value });
+    // A path no route owns answers the same way, signed in and signed out.
+    const unknown = (headers: Record<string, string>) => api(`/api/projects/${p.id}/no-such-thing`, { headers });
+    expect((await worker.fetch(get(p.id, {}), env, ctx)).status).toBe(401);
+    expect((await worker.fetch(put(p.id, { type: 'publish', mode: 'block' }, { 'content-type': 'application/json' }), env, ctx)).status).toBe(401);
+    for (const value of [undefined, 'false', '', 'nope']) {
+      const off = makeEnv(value === undefined ? {} : { ORBIT_RULES: value });
       const q = await newProject(off, '88001', 'acme.io');
-      expect((await worker.fetch(get(q.id), off, ctx)).status).toBe(404);
+      const real = await worker.fetch(get(q.id), off, ctx);
+      const missing = await worker.fetch(api(`/api/projects/${q.id}/no-such-thing`, { headers: owner() }), off, ctx);
+      expect(real.status).toBe(missing.status);
+      expect(real.status).not.toBe(200);
+      const write = await worker.fetch(put(q.id, { type: 'publish', mode: 'block' }), off, ctx);
+      expect(write.status).not.toBe(200);
+      expect(await ruleRowCount(off, q.id)).toBe(0);
     }
+    expect((await worker.fetch(unknown({}), env, ctx)).status).toBe(401);
   });
 
   it('needs a signed-in caller', async () => {

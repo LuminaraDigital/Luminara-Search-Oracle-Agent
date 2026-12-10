@@ -5,7 +5,7 @@
  * and enterprise security observability (SOC 2, ISO 27001, HIPAA).
  */
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import type { UserStoreEnv } from './userStore';
 import type { AuditLogEntry } from './userTypes';
 import { sha256Hex } from './workerUtils';
@@ -276,4 +276,31 @@ export async function getAuditChainEntries(
     .all<AuditLogEntry>();
   const rows = results || [];
   return { entries: rows.slice(0, AUDIT_CHAIN_VERIFY_MAX_ROWS), truncated: rows.length > AUDIT_CHAIN_VERIFY_MAX_ROWS };
+}
+
+/**
+ * One audit entry as a prepared statement, for a caller that must commit it in the same D1 batch as
+ * the change it records. The insert lands only while the chain head is still the one it linked to
+ * (same rule as recordAuditLog), so the caller checks its batch results and retries on no change.
+ * Returns null without a database.
+ */
+export async function prepareAuditInsert(
+  env: UserStoreEnv,
+  params: { org_id: string; actor_id: string; action: string; target_id?: string; details?: Record<string, unknown> },
+): Promise<{ id: string; statement: D1PreparedStatement } | null> {
+  if (!env.DB) return null;
+  const id = `log_${crypto.randomUUID()}`;
+  const safeDetails = redactForAudit(params.details) as Record<string, unknown> | undefined;
+  const detailsJson = JSON.stringify(safeDetails || {});
+  const targetId = params.target_id || '';
+  const head = await readAuditHead(env.DB, params.org_id);
+  const prevHash = head?.hash || GENESIS_HASH;
+  const now = Math.max(Date.now(), head ? Number(head.created_at) || 0 : 0);
+  const hash = await computeAuditHash(prevHash, params.org_id, params.actor_id, params.action, targetId, now, detailsJson);
+  const statement = env.DB.prepare(
+    `INSERT INTO org_audit_logs (id, org_id, actor_id, action, target_id, details, ip_address, user_agent, prev_hash, hash, created_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE COALESCE((${AUDIT_HEAD_SQL}), ?) = ?`,
+  ).bind(id, params.org_id, params.actor_id, params.action, targetId || null, detailsJson, null, null, prevHash, hash, now, params.org_id, GENESIS_HASH, prevHash);
+  return { id, statement };
 }

@@ -5,7 +5,7 @@
  *
  * Pure: no imports from the Worker, so the rules check stays easy to test.
  */
-import type { ActionType } from '../services/orbit/actionRules';
+import type { ActionType, RuleMode } from '../services/orbit/actionRules';
 
 export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   // read: looks at stored or public data, changes nothing
@@ -35,7 +35,8 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   ask_fixer: 'read',
   ask_coach: 'read',
   browse_observe: 'read',
-  browser_extract_recipe: 'read',
+  // Reads a page; with save_recipe or repair it stores a recipe, which actionTypeForCall treats as publish.
+  browser_extract_recipe: 'draft',
   crm_briefing_today: 'read',
   crm_leads_search: 'read',
   crm_contacts_search: 'read',
@@ -52,7 +53,6 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   save_report: 'draft',
   mark_project_action_done: 'draft',
   ack_project_alert: 'draft',
-  dream_consolidate: 'draft',
   ingest_enquiry: 'draft',
   propose_booking_slots: 'draft',
   create_dev_ticket_from_finding: 'draft',
@@ -61,9 +61,6 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   crm_activate_workspace: 'draft',
   crm_intake_capture: 'draft',
   crm_quotes_draft: 'draft',
-  // Stages a push that Luminara CRM's own approval gate then holds (see CRM_BRIDGE_TOOL_GOVERNANCE).
-  // Mapped to draft so one action is not approved twice.
-  crm_bridge_push_record: 'draft',
 
   // publish: changes something outside Luminara that other people can see, or grants access
   prepare_cms_mcp_call: 'publish',
@@ -78,6 +75,8 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   get_visibility_snapshot: 'spend',
   get_pagespeed_summary: 'spend',
   browser_site_batch: 'spend',
+  // Runs a hosted model on the owner's quota, so it is classed with spend.
+  dream_consolidate: 'spend',
 
   // send: contacts someone, or acts on another site
   browse_act: 'send',
@@ -85,6 +84,8 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   decide_booking_signoff: 'send',
   // Can switch the email digest on, so it is send rather than draft (the stricter of the two).
   set_project_monitor: 'send',
+  // Pushes a record to the owner's outside CRM. Luminara CRM holds its own approval gate (see OWN_APPROVAL_GATE).
+  crm_bridge_push_record: 'send',
 
   // delete: removes or closes something
   memory_forget: 'delete',
@@ -96,4 +97,35 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
 /** The action type of a tool, or null when the tool has no entry (the test makes that impossible for real tools). */
 export function actionTypeFor(toolName: string): ActionType | null {
   return Object.prototype.hasOwnProperty.call(TOOL_ACTION_TYPES, toolName) ? TOOL_ACTION_TYPES[toolName] : null;
+}
+
+/**
+ * The action type of one call. Usually the tool's own type. browser_extract_recipe reads a page
+ * (draft), but when its arguments ask to save or repair a recipe it stores something that later
+ * runs are built on, so that call is publish.
+ */
+export function actionTypeForCall(toolName: string, args: Record<string, unknown>): ActionType | null {
+  const base = actionTypeFor(toolName);
+  if (toolName === 'browser_extract_recipe' && (Boolean(args.save_recipe) || Boolean(args.repair))) return 'publish';
+  return base;
+}
+
+/**
+ * Tools whose action already waits at an outside approval gate of its own. A rule can Block them
+ * but never adds a second Ask, so one action is not approved twice (the double-approval deadlock
+ * CRM_BRIDGE_TOOL_GOVERNANCE warns about). Add a tool here only when that gate is enforced
+ * outside Luminara Suite.
+ */
+export const OWN_APPROVAL_GATE: ReadonlySet<string> = new Set(['crm_bridge_push_record']);
+
+/**
+ * The mode to enforce for a call, given the stored rule. Block always applies. Ask is not applied
+ * twice: for a tool with its own approval gate it becomes Allow, and for spend it becomes Allow
+ * because the account's budget (its ceiling, and the approve-once resume request when it is
+ * reached) is what asks.
+ */
+export function enforcedMode(toolName: string, type: ActionType, mode: RuleMode): RuleMode {
+  if (mode !== 'ask') return mode;
+  if (type === 'spend' || OWN_APPROVAL_GATE.has(toolName)) return 'allow';
+  return mode;
 }

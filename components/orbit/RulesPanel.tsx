@@ -18,7 +18,9 @@ export const RulesPanel: React.FC<{ signedIn?: boolean }> = ({ signedIn = true }
       <h2 id="ob-rules-title" className="ob-serif">What may happen without asking</h2>
       <p className="ob-muted">
         Choose, for each kind of action, whether it just happens, waits for your OK, or is refused. Anything that
-        publishes, spends, sends or deletes can wait for you or be blocked, never run on its own.
+        publishes, spends, sends or deletes can wait for you or be blocked, never run on its own. A rule also covers
+        account-wide actions of that type, such as forgetting a saved memory, that do not name a project: the strictest
+        rule across your projects applies.
       </p>
 
       {state === 'loading' && <p className="ob-muted" role="status">Loading your rules…</p>}
@@ -42,7 +44,7 @@ export const RulesPanel: React.FC<{ signedIn?: boolean }> = ({ signedIn = true }
           {projects.length === 1 && <p className="ob-muted">For {projects[0].domain}</p>}
           <div className="ob-rules-grid">
             {ruleRows(rules).map((row) => (
-              <fieldset key={row.type} className="ob-rule" disabled={saving === row.type} aria-describedby={`ob-rule-help-${row.type}`}>
+              <fieldset key={row.type} className="ob-rule" aria-disabled={saving === row.type} aria-describedby={`ob-rule-help-${row.type}`}>
                 <legend>{row.label}</legend>
                 <p id={`ob-rule-help-${row.type}`} className="ob-muted ob-rule-help">{row.help}</p>
                 <div className="ob-rule-options">
@@ -53,7 +55,7 @@ export const RulesPanel: React.FC<{ signedIn?: boolean }> = ({ signedIn = true }
                         name={`ob-rule-${row.type}`}
                         value={opt.mode}
                         checked={row.mode === opt.mode}
-                        onChange={() => void choose(row.type, opt.mode)}
+                        onChange={() => { if (saving === null) void choose(row.type, opt.mode); }}
                       />
                       <span>{opt.label}</span>
                     </label>
