@@ -80,3 +80,5 @@ PROOF_XDC_ENABLED=false
 LAUNCHPAD_MAINNET_ENABLED=false
 # Testnet-only: skip on-chain deployment check at registration while no factory is deployed
 # LAUNCHPAD_SKIP_CHAIN_VERIFY=true
+# Optional R2 bucket binding for strictly opt-in, 2-pass redacted Apache-2.0 training trajectories:
+# TRAINING_TRACES_R2 (configured via [[r2_buckets]] in wrangler.jsonc when ready)
