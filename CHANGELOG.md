@@ -17,6 +17,28 @@ the owner's release.
   twice). The comet fires on a real Auditor to Fixer hand-off in the audit's events. With the flag
   off Orbit is exactly as before. Verify: `docs/verify/orbit.md`.
 
+### Orbit activity feed (Track TM)
+
+- New `GET /api/activity?project=&limit=`: the cards Orbit Home shows, built only from rows that
+  already exist (no new table, no migration, read-only). Approval cards come from pending
+  requests, Progress and Result cards from audit runs, Suggestion cards (at most three) from this
+  week's open decision and unshipped prepared drafts. A value that is not stored is `null`
+  (read as "not measured"), never 0. Question cards have no stored source yet, so none are sent.
+  Behind `ORBIT_ACTIVITY`: on in staging, off in production; off answers 404. Android, the
+  Telegram bot and the Mini App render what it returns in later slices.
+
+### Shared tokens and cards (Track TM0b)
+
+- New top-level `shared/`: one `tokens.json` now generates the web colour and radius custom
+  properties (`tokens.css` imports them; every value is unchanged), a Kotlin `OrbitTokens.kt`
+  for the coming Orbit Android screens, and Telegram theme fallbacks. `shared/cards/` holds the
+  five Orbit cards (Progress, Approval, Result, Suggestion, Question) as a versioned JSON Schema
+  with generated TypeScript and Kotlin types, fixtures, `validateCard` and `cardToSentence` (one
+  sentence and one `luminarasuite.com` link; a missing number reads "not measured"). Every card
+  has an id and a creation time; the Worker builds cards and clients answer by id. Also the Orbit
+  radii as shared tokens. Nothing user-visible changes. Regenerate with `npm run tokens:generate`
+  and `npm run cards:generate`; tests fail when a generated file is stale. See `shared/README.md`.
+
 ### Orbit on in production
 
 - `ORBIT_SHELL` is on in production for web accounts created on or after 2026-12-10. Older

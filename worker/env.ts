@@ -312,6 +312,17 @@ export interface Env extends DataPlaneEnv {
    * is on. Off, absent or any other value: Orbit looks exactly as TM1. Staging is "true".
    */
   ORBIT_STAGE?: string;
+  /**
+   * "true" turns on GET /api/activity, the Orbit Home feed (Track TM). Off, absent or any other value:
+   * the route answers 404 like an unknown route. Staging is "true". Production stays "false".
+   */
+  ORBIT_ACTIVITY?: string;
+  /**
+   * "true" puts the Orbit shell inside the Telegram Mini App and lets the bot send Orbit cards
+   * (Track TM2, /home, approval push). Only matters while ORBIT_SHELL is on. Off, absent or any other
+   * value: the Mini App and the bot behave as before. Staging is "true". Production stays "false".
+   */
+  ORBIT_TELEGRAM?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

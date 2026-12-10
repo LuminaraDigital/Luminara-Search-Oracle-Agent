@@ -189,6 +189,10 @@
     "ORBIT_SHELL_SINCE": "",
     // Orbit stage (TM1.5): mission-control Home, command bar, week tiles, motion, seal, decision cards. Only with ORBIT_SHELL on.
     "ORBIT_STAGE": "false",
+    // Orbit Home feed, GET /api/activity (Track TM). Off until the owner turns it on.
+    "ORBIT_ACTIVITY": "false",
+    // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
+    "ORBIT_TELEGRAM": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true",
@@ -356,6 +360,10 @@
         "ORBIT_SHELL_SINCE": "2026-12-10",
         // Orbit stage (TM1.5): mission-control Home, command bar, week tiles, motion, seal, decision cards. Only with ORBIT_SHELL on.
         "ORBIT_STAGE": "true",
+        // Orbit Home feed, GET /api/activity (Track TM): on here for testing. Production stays off.
+        "ORBIT_ACTIVITY": "true",
+        // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
+        "ORBIT_TELEGRAM": "true",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
@@ -490,6 +498,10 @@
         "ORBIT_SHELL_SINCE": "2026-12-10",
         // Orbit stage (TM1.5): mission-control Home, command bar, week tiles, motion, seal, decision cards. Only with ORBIT_SHELL on.
         "ORBIT_STAGE": "false",
+        // Orbit Home feed, GET /api/activity (Track TM). Off until the owner turns it on.
+        "ORBIT_ACTIVITY": "false",
+        // Orbit in the Telegram Mini App and bot cards (Track TM2). Only with ORBIT_SHELL on.
+        "ORBIT_TELEGRAM": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
