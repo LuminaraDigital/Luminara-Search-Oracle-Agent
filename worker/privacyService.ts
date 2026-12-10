@@ -88,7 +88,7 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     accountId,
   );
   const facts = await q<Record<string, unknown>>(
-    `SELECT id, text, source, created_at FROM memory_facts WHERE account_id = ?`,
+    `SELECT id, text, source, created_at, trust_tier, origin FROM memory_facts WHERE account_id = ?`,
     accountId,
   );
   const memoryVaultSnapshots = await q<Record<string, unknown>>(
@@ -270,7 +270,7 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     return [] as Record<string, unknown>[];
   });
   const memoryEdges = await q<Record<string, unknown>>(
-    `SELECT id, project_id, domain, subject_entity, predicate, object_entity, valid_from, valid_to, created_at FROM memory_edges WHERE account_id = ?`,
+    `SELECT id, project_id, domain, subject_entity, predicate, object_entity, valid_from, valid_to, created_at, trust_tier, origin FROM memory_edges WHERE account_id = ?`,
     accountId,
   ).catch((err) => {
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;

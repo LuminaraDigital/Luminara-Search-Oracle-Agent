@@ -6,6 +6,7 @@
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { billingId, json, sha256Hex } from './workerUtils';
+import type { TrustStamp } from './memoryTrust';
 
 export type VectorProvider = 'vectorize' | 'azure' | 'gcp' | 'none';
 
@@ -243,6 +244,7 @@ export async function searchMemoryVectors(
   accountId: string,
   query: string,
   topK = 5,
+  opts: { idsOnly?: boolean } = {},
 ): Promise<MemoryVectorHit[]> {
   const provider = resolveVectorProvider(env);
   // With no vector index the keyword search at the end needs no vector, so nothing is embedded.
@@ -251,7 +253,9 @@ export async function searchMemoryVectors(
   if (provider === 'vectorize' && env.MEMORY_VECTORS) {
     const res = await env.MEMORY_VECTORS.query(values, {
       topK,
-      returnMetadata: 'all',
+      // Vectorize returns at most 20 matches with metadata and more without it; a caller that
+      // re-reads the text from D1 asks for ids only.
+      returnMetadata: opts.idsOnly ? 'none' : 'all',
       filter: { accountId },
     });
     return (res.matches || []).map((m) => ({
@@ -367,7 +371,14 @@ export async function storeChatFacts(
   env: Env,
   accountId: string,
   candidates: ChatFactCandidate[],
-  opts: { sessionId?: string; turnId?: string; projectId?: string | null; autoStore?: boolean; extractor: 'regex' | 'model' },
+  opts: {
+    sessionId?: string;
+    turnId?: string;
+    projectId?: string | null;
+    autoStore?: boolean;
+    extractor: 'regex' | 'model';
+    trust: TrustStamp;
+  },
 ): Promise<StoreChatFactsResult> {
   const result: StoreChatFactsResult = { extractionIds: [], stored: 0, duplicates: 0 };
   if (!env.DB || !candidates.length) return result;
@@ -424,8 +435,9 @@ export async function storeChatFacts(
         .prepare(
           `INSERT INTO memory_facts (
             id, account_id, project_id, kind, text, source, importance, confidence, content_sha256,
-            status, expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json
-          ) VALUES (?, ?, ?, ?, ?, 'chat', 0.5, ?, ?, 'active', ?, ?, ?, ?, ?, ?)`,
+            status, expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json,
+            trust_tier, origin
+          ) VALUES (?, ?, ?, ?, ?, 'chat', 0.5, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           factId,
@@ -441,6 +453,8 @@ export async function storeChatFacts(
           vector.provider === 'none' ? null : vector.provider,
           vector.vectorId,
           JSON.stringify({ sessionId: opts.sessionId || null, extractor: opts.extractor }),
+          opts.trust.tier,
+          opts.trust.origin,
         ),
       db
         .prepare(

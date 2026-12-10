@@ -6,7 +6,7 @@
  * update every desktop client without rebuilding the installer.
  */
 
-const { app, BrowserWindow, shell, Menu, Tray, nativeImage, ipcMain, dialog, session, crashReporter, safeStorage } = require('electron');
+const { app, BrowserWindow, shell, Menu, Tray, nativeImage, ipcMain, dialog, globalShortcut, Notification, session, crashReporter, safeStorage } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { applyWindowsHardening } = require('./windowsHardening.cjs');
@@ -20,6 +20,12 @@ const {
 const { desktopLinks: DESKTOP_EXTERNAL_LINKS } = require('./externalLinks.json');
 const { setupAutoUpdater } = require('./updater.cjs');
 const { setupCrashReporting, installProcessErrorHandlers } = require('./crashReporting.cjs');
+const { readDesktopPrefs, writeDesktopPrefs } = require('./desktopPrefs.cjs');
+const {
+  validateNeedsYou,
+  isMainWindowAppSender,
+} = require('./needsYou.cjs');
+const { createDesktopTray } = require('./tray.cjs');
 const { createDesktopCoordinator } = require('./coordinator/desktopCoordinator.cjs');
 
 function resolveAppOrigin() {
@@ -143,7 +149,11 @@ function openInSystem(url) {
 }
 
 function showMainWindow() {
-  if (!mainWindow) return;
+  // On macOS closing the window leaves the app running with no window: open a fresh one.
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -182,8 +192,6 @@ if (IS_WINDOWS) {
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {Tray | null} */
-let tray = null;
 let quitting = false;
 
 function iconPath(name) {
@@ -217,12 +225,19 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', guardNavigation);
   mainWindow.webContents.on('will-redirect', guardNavigation);
 
+  // A real page load starts from nothing (empty tray and badge, approvals that already exist are not
+  // announced again); a route or hash change inside the page does not.
+  // Electron 44 passes one event carrying isMainFrame and isSameDocument.
+  mainWindow.webContents.on('did-start-navigation', (event) => {
+    desktopTray.controller.navigated({ isMainFrame: event.isMainFrame, isInPlace: event.isSameDocument });
+  });
+
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
   });
 
   mainWindow.on('close', (event) => {
-    if (IS_WINDOWS && !quitting && tray) {
+    if (IS_WINDOWS && !quitting && desktopTray.hasTray()) {
       event.preventDefault();
       mainWindow?.hide();
     }
@@ -321,30 +336,26 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createTray() {
-  const image = nativeImage.createFromPath(iconPath('icon.png'));
-  tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image.resize({ width: 16, height: 16 }));
-  tray.setToolTip('Luminara Suite');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: 'Show Luminara Suite',
-        click: showMainWindow,
-      },
-      { type: 'separator' },
-      ...EXTERNAL_MENU_ITEMS.tray,
-      { type: 'separator' },
-      {
-        label: 'Quit',
-        click: () => {
-          quitting = true;
-          app.quit();
-        },
-      },
-    ]),
-  );
-  tray.on('double-click', showMainWindow);
-}
+const desktopTray = createDesktopTray({
+  app,
+  Tray,
+  Menu,
+  nativeImage,
+  Notification,
+  globalShortcut,
+  platform: process.platform,
+  iconPath,
+  externalItems: EXTERNAL_MENU_ITEMS.tray,
+  showMainWindow,
+  getMainContents: () => mainWindow?.webContents ?? null,
+  isAppUrl: shellPolicy.isAllowedNavigation,
+  onQuit: () => {
+    quitting = true;
+    app.quit();
+  },
+  readPrefs: () => readDesktopPrefs(app.getPath('userData')),
+  writePrefs: (patch) => writeDesktopPrefs(app.getPath('userData'), patch),
+});
 
 let mainUpdaterApi = null;
 
@@ -382,6 +393,23 @@ function registerIpc(coordinator) {
   handleTrusted('desktop:check-updates', () => updaterApi.checkForUpdatesManual());
 
   handleTrusted('desktop:install-update', () => updaterApi.quitAndInstall());
+
+  handleTrusted('desktop:set-needs-you', (event, payload) => {
+    if (!isMainWindowAppSender(event, mainWindow?.webContents ?? null, shellPolicy)) {
+      throw new Error('Refused desktop:set-needs-you from outside the main window');
+    }
+    const state = validateNeedsYou(payload);
+    if (!state) throw new Error('Invalid needs-you state');
+    desktopTray.controller.apply(state);
+  });
+
+  // Signed out, reloading or unmounted: the page has nothing to report.
+  handleTrusted('desktop:clear-needs-you', (event) => {
+    if (!isMainWindowAppSender(event, mainWindow?.webContents ?? null, shellPolicy)) {
+      throw new Error('Refused desktop:clear-needs-you from outside the main window');
+    }
+    desktopTray.controller.clear();
+  });
 
   handleTrusted('desktop:retry-connection', () => {
     if (mainWindow) {
@@ -436,11 +464,15 @@ if (!gotLock) {
     registerIpc(coordinator);
     buildMenu();
     createWindow();
-    if (IS_WINDOWS) createTray();
+    desktopTray.start();
   });
 
   app.on('before-quit', () => {
     quitting = true;
+  });
+
+  app.on('will-quit', () => {
+    desktopTray.shutdown();
   });
 
   app.on('window-all-closed', () => {

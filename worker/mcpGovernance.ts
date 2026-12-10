@@ -11,6 +11,7 @@ import { resolveAccountId, type UserStoreEnv } from './userStore';
 import { redactSensitive } from './logRedaction';
 import { sha256Hex } from './workerUtils';
 import type { RuleMode } from '../services/orbit/actionRules';
+import { notifyApprovalCreated } from './telegramApprovalPush';
 
 export type ToolRisk = 'read' | 'write' | 'destructive';
 export type ToolStatus = 'active' | 'quarantined';
@@ -293,6 +294,7 @@ export async function createActionRequest(
   )
     .bind(id, params.userId, projectId, params.toolName, argsJson, argsHash, now + APPROVAL_TTL_MS, now)
     .run();
+  notifyApprovalCreated(env, { requestId: id, accountId: params.userId, toolName: params.toolName });
   return { id, existing: false, expiresAt: now + APPROVAL_TTL_MS };
 }
 

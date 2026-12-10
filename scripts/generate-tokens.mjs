@@ -73,10 +73,12 @@ ${cssProps(tokens.orbitRadii)}
 }
 
 export function buildKotlin(tokens) {
-  const colorLines = [...tokens.colors, ...tokens.hexBridges].map(
-    (e) => `    val ${pascal(e.name)} = Color(${toArgb(parseColor(e.value))}) // ${e.css}: ${e.value}`,
-  );
-  const radiusLines = [...tokens.radii, ...tokens.orbitRadii].map((e) => {
+  // The Orbit screens read the Orbit colours and radii only. The web hex bridges, --color-focus and
+  // --radius-xl stay in the CSS and Telegram outputs, which do not change.
+  const colorLines = tokens.colors
+    .filter((e) => e.name !== 'focus')
+    .map((e) => `    val ${pascal(e.name)} = Color(${toArgb(parseColor(e.value))}) // ${e.css}: ${e.value}`);
+  const radiusLines = tokens.orbitRadii.map((e) => {
     const dp = e.value.endsWith('rem') ? Number(e.value.replace('rem', '')) * 16 : Number(e.value.replace('px', ''));
     if (!Number.isFinite(dp)) throw new Error(`Unsupported radius value: ${e.value}`);
     return `    val ${pascal(e.name)} = ${Number(dp.toFixed(3))}.dp // ${e.css}: ${e.value}`;

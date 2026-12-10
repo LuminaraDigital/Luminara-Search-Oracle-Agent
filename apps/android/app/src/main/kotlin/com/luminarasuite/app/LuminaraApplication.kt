@@ -11,16 +11,21 @@ import com.luminarasuite.app.core.database.LuminaraDatabase
 import com.luminarasuite.app.core.database.wipeLocalWorkspace
 import com.luminarasuite.app.core.network.AppCheckTokens
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
+import com.luminarasuite.app.core.network.DefaultOrbitRepository
 import com.luminarasuite.app.core.network.DefaultWorkspaceGateway
 import com.luminarasuite.app.core.network.FIREBASE_APP_CHECK_HEADER
 import com.luminarasuite.app.core.network.LuminaraApi
 import com.luminarasuite.app.core.network.LuminaraRepository
 import com.luminarasuite.app.core.network.LuminaraWireJson
+import com.luminarasuite.app.core.network.OrbitApi
+import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.network.SessionAuthenticator
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.core.network.appCheckHeaderValue
 import com.luminarasuite.app.core.network.chooseSessionRefresh
 import com.luminarasuite.app.core.network.refreshOverHttp
+import com.luminarasuite.app.core.orbit.ApprovalNotifications
+import com.luminarasuite.app.core.orbit.SessionEndVault
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,12 +41,16 @@ class LuminaraApplication : Application() {
     lateinit var workspace: WorkspaceGateway
         private set
 
+    lateinit var orbit: OrbitRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // Auth enforcement rejects sign-in unless this runs before FirebaseAuth.
         installAppCheck(this)
         val appCheckTokens = AppCheckTokens(read = { blockingAppCheckToken() })
-        val vault: VaultStorage = KeystoreCredentialVault(this)
+        val vault: VaultStorage =
+            SessionEndVault(KeystoreCredentialVault(this)) { ApprovalNotifications.disable(this) }
         val firebase = AndroidFirebaseAccount(FirebaseAuth.getInstance())
         val database = LuminaraDatabase.build(this)
         val json = LuminaraWireJson
@@ -80,13 +89,14 @@ class LuminaraApplication : Application() {
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build()
 
-        val api =
+        val retrofit =
             Retrofit.Builder()
                 .baseUrl(BuildConfig.API_BASE_URL)
                 .client(okHttp)
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
-                .create(LuminaraApi::class.java)
+        val api = retrofit.create(LuminaraApi::class.java)
+        orbit = DefaultOrbitRepository(retrofit.create(OrbitApi::class.java))
 
         workspace = DefaultWorkspaceGateway(api)
         repository =

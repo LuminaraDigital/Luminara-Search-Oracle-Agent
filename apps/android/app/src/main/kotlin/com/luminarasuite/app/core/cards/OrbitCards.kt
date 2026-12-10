@@ -16,8 +16,12 @@ import kotlinx.serialization.json.intOrNull
 
 const val ORBIT_CARD_SCHEMA_VERSION = 1
 
-/** Any one of the five cards. */
-sealed interface OrbitCard
+/** Any one of the five cards. Every card has these three. */
+sealed interface OrbitCard {
+    val id: String
+    val createdAt: String
+    val teammate: String
+}
 
 /** Part of a card (evidenceLink). */
 @Serializable
@@ -45,9 +49,9 @@ data class OrbitQuestionOption(
 data class OrbitProgressCard(
     val version: Int,
     val kind: String,
-    val id: String,
-    val createdAt: String,
-    val teammate: String,
+    override val id: String,
+    override val createdAt: String,
+    override val teammate: String,
     val project: String,
     val step: String,
     val done: Int?,
@@ -60,10 +64,10 @@ data class OrbitProgressCard(
 data class OrbitApprovalCard(
     val version: Int,
     val kind: String,
-    val id: String,
-    val createdAt: String,
+    override val id: String,
+    override val createdAt: String,
     val requestId: String,
-    val teammate: String,
+    override val teammate: String,
     val action: String,
     val target: String,
     val why: String,
@@ -77,9 +81,9 @@ data class OrbitApprovalCard(
 data class OrbitResultCard(
     val version: Int,
     val kind: String,
-    val id: String,
-    val createdAt: String,
-    val teammate: String,
+    override val id: String,
+    override val createdAt: String,
+    override val teammate: String,
     val verdict: String,
     val evidence: List<OrbitEvidenceLink>,
     val checked: String?,
@@ -90,9 +94,9 @@ data class OrbitResultCard(
 data class OrbitSuggestionCard(
     val version: Int,
     val kind: String,
-    val id: String,
-    val createdAt: String,
-    val teammate: String,
+    override val id: String,
+    override val createdAt: String,
+    override val teammate: String,
     val action: String,
     val reason: String,
 ) : OrbitCard
@@ -102,9 +106,9 @@ data class OrbitSuggestionCard(
 data class OrbitQuestionCard(
     val version: Int,
     val kind: String,
-    val id: String,
-    val createdAt: String,
-    val teammate: String,
+    override val id: String,
+    override val createdAt: String,
+    override val teammate: String,
     val question: String,
     val options: List<OrbitQuestionOption>,
 ) : OrbitCard
@@ -117,15 +121,6 @@ object OrbitCardKinds {
     const val SUGGESTION = "suggestion"
     const val QUESTION = "question"
 }
-
-/** Fixed buttons per kind. A question's buttons are its own options. */
-val ORBIT_CARD_BUTTONS: Map<String, List<String>> =
-    mapOf(
-        OrbitCardKinds.PROGRESS to listOf("watch", "stop"),
-        OrbitCardKinds.APPROVAL to listOf("approve", "edit", "decline"),
-        OrbitCardKinds.RESULT to listOf("open", "share"),
-        OrbitCardKinds.SUGGESTION to listOf("do_it", "not_now"),
-    )
 
 /** Strict about missing nullable keys, tolerant of extra keys. */
 val OrbitCardJson: Json =
