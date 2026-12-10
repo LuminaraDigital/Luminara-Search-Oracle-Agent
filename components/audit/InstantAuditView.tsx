@@ -9,7 +9,6 @@ import { ReportDisplay } from './ReportDisplay';
 import { WeeklyDecisionCard } from './WeeklyDecisionCard';
 import { PageSpeedPanel } from './PageSpeedPanel';
 import { GscPanel } from './GscPanel';
-import { FixDraftPanel } from './FixDraftPanel';
 import { pickPrimaryFinding, readLastBoardDomain } from '../../services/audit/findingBoardService';
 import { PastReports } from './PastReports';
 import { focusLabel, focusTip } from '../../services/audit/focusLabel';
@@ -20,6 +19,7 @@ import type { AiAnswerSample } from '../../services/audit/aiAnswerSample';
 import { FirstRunTour } from '../onboarding/FirstRunTour';
 import { ReportPdfButton } from './ReportPdfButton';
 import type { AuditHistoryEntry } from '../../services/audit/auditHistoryService';
+import { boardFindingsFromRestore, restoreSavedAudit } from '../../services/audit/savedAuditView';
 import { AgentMissionControl } from './AgentMissionControl';
 import { ProofOfAuditBadgeModal } from './ProofOfAuditBadgeModal';
 import { PROOF_BADGE_ENABLED } from '../../services/agentCore/tonAttestationService';
@@ -36,14 +36,13 @@ import { entitlementsFor } from '../../services/plans/planEntitlements';
 import { buildCursorMcpServersJson, mcpHttpUrlFromApiBase } from '../../services/mcp/cursorMcpSnippet';
 import { Button } from '../ui/Button';
 import { GuestScoutSummaryPanel } from './GuestScoutSummaryPanel';
+import { FixDraftPanel } from './FixDraftPanel';
 import { SuiteCitabilityChecklist } from './SuiteCitabilityChecklist';
-import { buildGuestScoutSummary, isDegradedScout, plainScoutVerdict, shouldGenerateAuditReport, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
+import { isDegradedScout, unmeasuredScoutSummary, type GuestScoutSummary } from '../../services/audit/guestScoutSummary';
+import { shareAuditTeaser } from '../../services/audit/auditTeaserShare';
 import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import { guestNeedsFullAuditSignIn, hostedScoutPreRunCopy, requestGuestFullAuditSignIn, type HostedScoutRail } from '../../services/audit/hostedScoutRail';
 import { probeLlmCrawlerReadiness } from '../../services/audit/llmCrawlerProbe';
-import { canMintTeaserShare, createShareTeaser } from '../../services/share/shareReportClient';
-import { shareExternalLink } from '../../services/telegram/tma';
-import { TELEGRAM_MINI_APP_URL } from '../paywall/paymentOptions';
 import { qualifyHonestScout } from '../../services/referrals/referralClient';
 import { clearScoutReceipt, takeScoutReceipt } from '../../services/referrals/scoutReceiptCapture';
 import { beginHostedAuditRun, finishHostedAuditRun } from '../../services/audit/hostedAuditRun';
@@ -84,7 +83,20 @@ interface InstantAuditViewProps {
   /** Idea Scout card to attach when this scout finishes. Cleared after one successful link. */
   ideaScoutId?: string;
   onContinuumSettled?: (ok: boolean) => void;
+  /** Start the audit of `initialUrl` once on mount (the Orbit shell's Home card). */
+  autoStart?: boolean;
+  /** Each crew event as it arrives (the Orbit Work panel). */
+  onActivity?: (event: AgentActivityEvent) => void;
+  /** Once per run, when it ends: the report, or why there is none. */
+  onSettled?: (outcome: InstantAuditOutcome) => void;
+  /** The first-run tour points at this view's own form; a caller that hides the view turns it off. */
+  showTour?: boolean;
 }
+
+/** How a run ended, for a caller that shows its own result (Orbit's receipt). */
+export type InstantAuditOutcome =
+  | { kind: 'report'; url: string; markdownText: string; sources: Array<{ uri: string; title: string }>; pagesRead: number; checkedAt: string }
+  | { kind: 'no_report'; reason?: string };
 
 export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   dna,
@@ -97,6 +109,10 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   hostedRail = 'byok_or_signin',
   ideaScoutId,
   onContinuumSettled,
+  autoStart = false,
+  onActivity,
+  onSettled,
+  showTour = true,
 }) => {
   const [url, setUrl] = useState(
     () => initialUrl || draftPersistenceService.getDraft(DRAFT_KEYS.AUDIT_URL) || readLastBoardDomain(),
@@ -227,6 +243,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       setShareNote(null);
       setAttestation(null);
       productTelemetry.recordError('InstantAuditView', validationErr);
+      onSettled?.({ kind: 'no_report', reason: validationErr });
       return;
     }
 
@@ -238,7 +255,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
     }
 
     if (quota && hostedAllowanceSpent(quota)) {
-      setError(`Daily query limit reached (${quota.limit}/${quota.limit} used today).`);
+      const limitMessage = `Daily query limit reached (${quota.limit}/${quota.limit} used today).`;
+      setError(limitMessage);
+      onSettled?.({ kind: 'no_report', reason: limitMessage });
       return;
     }
 
@@ -255,6 +274,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       if (linkId && !linkedOk && continuumRef.current == null) continuumRef.current = linkId;
     };
     let measuredRun = false;
+    let outcome: InstantAuditOutcome = { kind: 'no_report' };
     const auditScores = { healthScore: null as number | null, citationRate: null as number | null };
     setLoading(true);
     setCrewEvents([]);
@@ -282,6 +302,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         (ev) => {
           setCrewEvents((prev) => [...prev, ev]);
           setProgressStage(ev.message);
+          onActivity?.(ev);
         }
       );
       if (seq !== runSeq.current) return;
@@ -397,7 +418,16 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       if (crewResult.plainEnglishBrief && !result.plainEnglishBrief) {
         result.plainEnglishBrief = crewResult.plainEnglishBrief;
       }
-      setReport(result);
+      const { historySave, ...storedReport } = result;
+      setReport(storedReport);
+      outcome = {
+        kind: 'report',
+        url: formattedUrl,
+        markdownText: storedReport.text,
+        sources: storedReport.sources ?? [],
+        pagesRead: crewResult.scrapedPages.length,
+        checkedAt: new Date().toISOString(),
+      };
       publishReportHash(formattedUrl);
       draftPersistenceService.clearDraft(DRAFT_KEYS.AUDIT_URL);
       if (crewResult.measurementStatus === 'measured' && !summary.evidenceEmpty) {
@@ -416,6 +446,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         }
       });
 
+      const accountSave = await historySave;
       try {
         const { saveAuditStrategyToProject } = await import('../../services/projects/projectClient');
         const saved = await saveAuditStrategyToProject({
@@ -441,6 +472,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         setStrategySaved(false);
         setPersistHint(withInvite(instantAuditPersistHint(sessionSignedIn, 'unsaved')));
       }
+      if (!accountSave.ok && 'error' in accountSave) {
+        setPersistHint(withInvite(accountSave.error));
+      }
 
       try {
         const payload = {
@@ -460,59 +494,32 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       const userErr = toUserFacingText(err, "The AI write-up couldn't be generated this time. Your measured results above are still accurate. Try again.");
       setError(userErr);
       productTelemetry.recordError('InstantAuditView', userErr);
+      outcome = { kind: 'no_report', reason: userErr };
     } finally {
       void finishHostedAuditRun(measuredRun, auditScores);
       if (seq === runSeq.current) {
         setLoading(false);
         setProgressStage('');
+        onSettled?.(outcome);
       }
     }
   };
+
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || !initialUrl || autoStarted.current) return;
+    autoStarted.current = true;
+    void handleExecuteAudit(initialUrl, focus);
+    // Once per mount: Orbit remounts this view for each new audit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, initialUrl]);
 
   const shareTeaser = async (mode: 'share' | 'copy') => {
     if (!scoutSummary || sharing || scoutSummary.degraded || scoutSummary.evidenceEmpty) return;
     setSharing(true);
     setShareNote(null);
     try {
-      let url = `${TELEGRAM_MINI_APP_URL}?startapp=${encodeURIComponent(`audit_${scoutSummary.domain}`)}`;
-      if (canMintTeaserShare()) {
-        const minted = await createShareTeaser({
-          domain: scoutSummary.domain,
-          verdict: plainScoutVerdict(scoutSummary.verdict),
-          topFix: scoutSummary.topFix,
-          evidenceNote: scoutSummary.evidenceUsed,
-          badges: scoutSummary.badges.map((badge) => ({
-            label: badge.label,
-            status: 'not_measured' as const,
-          })),
-          crawlerChecks: scoutSummary.crawlerChecks.map((check) => ({
-            id: check.id,
-            label: check.label,
-            status: 'not_measured' as const,
-            detail: check.detail,
-          })),
-          failed: scoutSummary.failureCodes,
-        });
-        if (minted.ok && minted.url) url = minted.url;
-        else if (mode === 'share') {
-          setShareNote(minted.error || 'Public teaser needs a Telegram or signed-in session. Sharing the Mini App link instead.');
-        }
-      } else if (mode === 'share') {
-        setShareNote('Public teaser links need Telegram or a signed-in session. Sharing the Mini App link instead.');
-      }
-      const text = `${plainScoutVerdict(scoutSummary.verdict)} Next: ${scoutSummary.topFix}`;
-      if (mode === 'copy') {
-        try {
-          await navigator.clipboard.writeText(`${text}\n${url}`);
-          setShareNote('Copied. The link is a redacted teaser or the Mini App, with no account secrets.');
-        } catch {
-          setShareNote(url);
-        }
-        return;
-      }
-      const shared = await shareExternalLink(url, text);
-      if (shared === 'copied') setShareNote('Copied. Open Telegram to paste it, or use Share teaser inside the Mini App.');
-      else if (shared === 'failed') setShareNote(url);
+      await shareAuditTeaser({ mode, summary: scoutSummary, note: setShareNote });
     } finally {
       setSharing(false);
     }
@@ -536,14 +543,15 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
   };
 
   const openSavedAudit = (entry: AuditHistoryEntry) => {
-    const nextFocus: ReportFocus = entry.focus === 'SEO' || entry.focus === 'GEO' ? entry.focus : 'AEO';
-    const saved: GuardedAuditReport = { text: entry.reportExcerpt, sources: [], healthSite: false };
-    setFocus(nextFocus);
-    setUrl(entry.domain);
-    setReport(saved);
+    const restored = restoreSavedAudit(entry);
+    setFocus(restored.focus);
+    setUrl(restored.domain);
+    setReport(restored.report);
+    setScoutSummary(restored.scout);
+    setBoardFindings(boardFindingsFromRestore(restored.findings));
+    setCrewMeasurement(restored.measurement);
     window.history.replaceState(null, '', `/${auditReportHash(entry.id)}`);
     setError(null);
-    setScoutSummary(null);
   };
 
   const mintMcpKey = async () => {
@@ -601,13 +609,17 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       onCopy={() => { void shareTeaser('copy'); }}
       onSignIn={isGuest && hostedRail === 'byok_or_signin' ? requestGuestFullAuditSignIn : undefined}
       auditFindings={report ? boardFindings : undefined}
+      businessName={dna?.name}
+      suburb={dna?.suburb}
+      serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb}
+      showDraft={scoutSummary != null}
     />
   ) : null;
 
   return (
     <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-6 sm:py-8 animate-in fade-in duration-700 min-w-0">
       <PastReports onOpen={openSavedAudit} />
-      <FirstRunTour signedInWeb={!isGuest} />
+      {showTour && <FirstRunTour signedInWeb={!isGuest} running={loading} />}
       <div className="text-center mb-6 sm:mb-8">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gold/10 border border-gold/30 mb-4">
           <ICONS.Radar className="w-4 h-4 text-gold-light" />
@@ -700,7 +712,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
                   className="sm:absolute sm:right-2 sm:top-1/2 sm:-translate-y-1/2 w-full sm:w-auto min-h-11 px-4 py-3 sm:py-2 rounded-lg bg-gold text-black font-semibold text-[11px] tracking-wide hover:bg-gold-light active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-md shadow-gold/15 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none whitespace-nowrap"
                 >
                   {loading && <div className="w-3 h-3 border-2 border-black/40 border-t-black rounded-full animate-spin" />}
-                  <span>{instantAuditPrimaryLabel(loading, isFullAudit)}</span>
+                  <span>{instantAuditPrimaryLabel(loading && !scoutSummary, isFullAudit)}</span>
                 </button>
               </div>
               {scoutSummary && !loading && (
@@ -787,17 +799,15 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
 
       {!guestResultFirst && scoutPanel}
 
-      {loading && !report && (
+      {loading && !report && !scoutSummary && (
         <div ref={progressRef}>
           <AuditProgress stage={progressStage} />
         </div>
       )}
 
-      {/* Agent Mission Control: Real-time Multi-Agent Activity Stream */}
-      {crewEvents.length > 0 && !guestNeedsFullAuditSignIn(hostedRail) && (
+      {crewEvents.length > 0 && !scoutSummary && !report && !guestNeedsFullAuditSignIn(hostedRail) && (
         <AgentMissionControl
           events={crewEvents}
-          reportMarkdown={report?.text}
           isComplete={!loading && crewMeasurement != null}
           measurementStatus={crewMeasurement}
           hasAttestation={PROOF_BADGE_ENABLED && Boolean(attestation)}
@@ -813,7 +823,6 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Error State */}
       {error && (
         <div className="glass-morphism rounded-xl border border-danger-500/40 p-5 mb-8 flex items-center justify-between gap-3 text-xs text-danger-200">
           <div className="flex items-center gap-3 min-w-0">
@@ -908,12 +917,11 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         />
       )}
 
-      {/* Audit Report Result */}
       {report && (
         <div className="space-y-6">
           {probeSample ? <AiAnswerSamplePanel sample={probeSample} tone="night" /> : null}
           {dna?.suburb && dna.state ? (
-            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} />
+            <FreeAiAnswerCard suburb={dna.suburb} state={dna.state} brandName={dna.name} domain={url} />
           ) : null}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 glass-morphism rounded-xl border border-gold/30">
             <div className="flex flex-wrap items-center gap-3">
@@ -978,17 +986,11 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
             </div>
           </div>
 
+          {!scoutSummary && <FixDraftPanel domain={url} businessName={dna?.name} suburb={dna?.suburb} serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb} findingTitle={pickPrimaryFinding(boardFindings)?.title} />}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <PageSpeedPanel url={url.startsWith('http') ? url : `https://${url}`} />
             <GscPanel domain={url} />
           </div>
-          <FixDraftPanel
-            domain={url}
-            businessName={dna?.name}
-            suburb={dna?.suburb}
-            serviceArea={dna?.suburb && dna.state ? `${dna.suburb}, ${dna.state}` : dna?.suburb}
-            findingTitle={pickPrimaryFinding(boardFindings)?.title}
-          />
           <ReportDisplay
             markdownText={report.text}
             sources={report.sources}

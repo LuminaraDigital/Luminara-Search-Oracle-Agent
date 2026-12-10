@@ -258,6 +258,32 @@
     }
   },
   {
+    "name": "run_site_check",
+    "title": "Site check",
+    "description": "Uses no credits and counts toward the daily MCP call limit. Reads one public site: AI crawler access in robots.txt, llms.txt, optional ai.txt, and the homepage business identity tag. Returns Measured or Not measured with evidence URLs and what to fix next. Does not change the site and does not save a report. Refuses localhost, private addresses and internal names.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or url."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Site check",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "get_guide",
     "title": "Workflow guides",
     "description": "Uses no credits. Returns step-by-step Luminara workflows (audit, keyword research, competitors, visibility, reports). With no topic, returns the list of guides.",
@@ -1054,39 +1080,6 @@
     }
   },
   {
-    "name": "compile_review_to_skill",
-    "title": "Compile a review into a skill",
-    "description": "Uses no credits. Saves a review correction or rejection reason as a workspace rule and a project writing preference so future agents inherit it.",
-    "creditClass": "free",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "domain": {
-          "type": "string"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "targetToolOrAsset": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "annotations": {
-      "title": "Compile a review into a skill",
-      "readOnlyHint": false,
-      "openWorldHint": false,
-      "destructiveHint": true
-    }
-  },
-  {
     "name": "mint_habitat_token",
     "title": "Mint a habitat token",
     "description": "Uses no credits. Mints a short-lived Agent Habitat token (lm_hab_*) locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.",
@@ -1126,7 +1119,7 @@
   {
     "name": "memory_remember",
     "title": "Remember a scoped fact",
-    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge.",
+    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -1148,7 +1141,6 @@
             "decision",
             "finding_outcome",
             "episode",
-            "constraint",
             "fact"
           ]
         },
@@ -1341,12 +1333,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -1366,12 +1359,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -1391,12 +1385,13 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -1761,6 +1756,84 @@
       "readOnlyHint": false,
       "openWorldHint": true,
       "destructiveHint": true
+    }
+  },
+  {
+    "name": "browser_extract_recipe",
+    "title": "Extract with a browser recipe",
+    "description": "Extract schema-validated structured records from a shared Luminara Browser tab, replay saved column recipes, or request bounded Pi repair on drifted columns.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_id": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "save_recipe": {
+          "type": "boolean"
+        },
+        "repair": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Extract with a browser recipe",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "browser_site_batch",
+    "title": "Run a browser site batch",
+    "description": "Run a bounded, origin-limited multi-page extraction batch across same-origin URLs using the paired Luminara Browser VM node.",
+    "creditClass": "paid",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "concurrency": {
+          "type": "number"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Run a browser site batch",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
     }
   }
 ]

@@ -122,14 +122,14 @@ describe('tools/list shows only tools this connection can run', () => {
   it('hides the tools an OAuth connection is refused', async () => {
     const names = await listNames(makeEnv(), oauth);
     expect(names).not.toContain('mint_habitat_token');
-    expect(names).not.toContain('compile_review_to_skill');
     expect(names).toContain('get_project_context');
   });
 
   it('keeps them for a signed-in session', async () => {
     const names = await listNames(makeEnv());
     expect(names).toContain('mint_habitat_token');
-    expect(names).toContain('compile_review_to_skill');
+    // Owner rules are saved in Luminara, so no MCP connection is offered a rule-writing tool.
+    expect(names).not.toContain('compile_review_to_skill');
   });
 
   it('lists browser tools only when a crawler is configured', async () => {

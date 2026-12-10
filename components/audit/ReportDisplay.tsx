@@ -309,7 +309,7 @@ export const ReportDisplay: React.FC<ReportDisplayProps> = ({
                 Share this audit with a teammate or client
               </p>
               <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                Share links are free on every plan. Free links carry a Luminara badge; Starter and up can add your own branding.
+                Share links are free on every plan. They keep the Luminara line unless a workspace brand is set.
               </p>
             </div>
             {canShare && (

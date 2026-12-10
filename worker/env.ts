@@ -285,6 +285,12 @@ export interface Env extends DataPlaneEnv {
   PATCHRIGHT_URL?: string;
   /** Shared secret for the crawler sidecar (optional; maps to x-crawler-token). */
   CRAWLER_TOKEN?: string;
+  /** Cloudflare Service Binding to the luminara-browser edge Worker & BrowserNodeRelay DO. */
+  LUMINARA_BROWSER?: Fetcher;
+  /** Public base URL of the Luminara Browser Mesh relay (default https://browser.luminarasuite.com). */
+  BROWSER_MESH_URL?: string;
+  /** Shared Worker-to-Worker secret for LUMINARA_BROWSER Service Binding (wrangler secret put). */
+  LUMINARA_MESH_SECRET?: string;
   /**
    * Search Console OAuth. Off until Google verifies the read-only scope.
    * Absent and "false" both stay off. Do not set this true in production before verification.
@@ -296,6 +302,20 @@ export interface Env extends DataPlaneEnv {
    * Staging is "true". Production stays "false" until the owner turns it on.
    */
   HERO_AB_ENABLED?: string;
+  /**
+   * "true" lets hosted chat answer a social-post request as Luminara Social.
+   * Absent and anything other than an on value keep the Oracle prompt.
+   * Social drafts only: it does not publish, schedule or send.
+   */
+  CREW_SOCIAL_ENABLED?: string;
+  /**
+   * "true" offers the Orbit app shell (Track TM1) to web accounts created on or after
+   * ORBIT_SHELL_SINCE. Off, absent or any other value: everyone keeps the current app.
+   * Staging is "true". Production stays "false" until the owner turns it on.
+   */
+  ORBIT_SHELL?: string;
+  /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
+  ORBIT_SHELL_SINCE?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

@@ -8,6 +8,7 @@ import {
   SAMPLE_FIXTURE,
   idleEngines,
   normalizeDemoUrl,
+  engineRowsForProbe,
   sampleEngineRowsForHost,
 } from './demoFixtures';
 import { fetchProbeCrawl } from '../../../services/marketing/probeCrawlClient';
@@ -127,7 +128,7 @@ export function useDemoPlayback(): DemoPlayback {
       const crawl = await fetchProbeCrawl(parsed.host);
       if (runIdRef.current !== runId) return;
 
-      const engineRows = sampleEngineRowsForHost(parsed.host);
+      const engineRows = engineRowsForProbe(parsed.host, crawl.ok ? crawl.aiSample : null);
       let crawlRow: DemoEngineRow;
       let kind: ProbeResultKind = 'sample';
       let verdict = SAMPLE_FIXTURE.verdict;

@@ -22,7 +22,7 @@ import type { AgentTool, AgentToolContext, ExternalPreparation } from './types';
 type SessionStub = { fetch: (input: string, init?: RequestInit) => Promise<Response> };
 
 /** Session-route actions every signed-in plan may use when the agent is on. */
-export const AGENT_SESSION_ACTIONS = ['approval', 'history', 'events'] as const;
+export { AGENT_SESSION_ACTIONS } from './sessionActions';
 const NARROW_GET = new Set<string>(['history', 'events']);
 
 const jsonResponse = (body: unknown, status: number) =>
@@ -34,7 +34,7 @@ export async function parkAction(opts: {
   prepared: Extract<ExternalPreparation, { ok: true }>;
   ctx: AgentToolContext;
   turnId: string;
-}): Promise<{ ok: true; actionId: string; expiresAt: number } | { ok: false; error: string }> {
+}): Promise<{ ok: true; actionId: string; expiresAt: number } | { ok: false; error: string; alreadyWaiting?: boolean }> {
   const actionId = crypto.randomUUID();
   const res = await opts.stub
     .fetch('https://oracle-session/action/park', {
@@ -56,7 +56,10 @@ export async function parkAction(opts: {
       }),
     })
     .catch(() => null);
-  const body = res ? ((await res.json().catch(() => ({}))) as { action?: AgentActionView }) : {};
+  const body = res ? ((await res.json().catch(() => ({}))) as { action?: AgentActionView; code?: string }) : {};
+  if (res?.status === 409 && body.code === 'ALREADY_PENDING') {
+    return { ok: false, error: 'the same card is already waiting for the user in this chat', alreadyWaiting: true };
+  }
   if (!res || !res.ok || !body.action) return { ok: false, error: 'the approval card could not be stored' };
   return { ok: true, actionId, expiresAt: body.action.expiresAt };
 }
@@ -98,6 +101,15 @@ async function stubJson<T>(stub: SessionStub, path: string, body: unknown): Prom
     .catch(() => null);
   const data = (res ? await res.json().catch(() => ({})) : {}) as T;
   return { res, data };
+}
+
+/**
+ * Uses the one continue turn a decided card of this account allows. False for a made-up,
+ * undecided, other-account or already-continued card; the caller then charges the account meter.
+ */
+export async function spendCardContinue(stub: SessionStub, actionId: string, requesterId: string): Promise<boolean> {
+  const { res, data } = await stubJson<{ ok?: boolean }>(stub, 'action/continue', { actionId, requesterId });
+  return Boolean(res?.ok && data.ok);
 }
 
 async function finish(stub: SessionStub, actionId: string, ok: boolean, summary: string): Promise<AgentActionView | undefined> {

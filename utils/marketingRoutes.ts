@@ -57,6 +57,8 @@ const PATH_ALIASES: Record<string, AppView> = {
   lab: AppView.ECOSYSTEM_HUB,
   onboarding: AppView.BUSINESS_DNA,
   'enquiry-desk': AppView.ENQUIRY_DESK,
+  browser: AppView.BROWSER_VM,
+  'browser-vm': AppView.BROWSER_VM,
   desktop: AppView.LANDING,
   ...Object.fromEntries(HUB_PAGES.map((page) => [page.path.slice(1), AppView.COMPARE])),
   [LEARN_PATH.slice(1)]: AppView.LEARN,
@@ -83,6 +85,8 @@ const HASH_TO_VIEW: Record<string, AppView> = {
   LABS: AppView.ECOSYSTEM_HUB,
   ONBOARDING: AppView.BUSINESS_DNA,
   'ENQUIRY-DESK': AppView.ENQUIRY_DESK,
+  BROWSER: AppView.BROWSER_VM,
+  'BROWSER-VM': AppView.BROWSER_VM,
 };
 
 /**
@@ -150,6 +154,19 @@ export function receiptIdFromLocation(pathname: string, hash: string): string {
  */
 export function isPathDeepLink(pathname: string): boolean {
   return /^\/(share|verify|reports|check)(\/|$)/i.test(pathname);
+}
+
+/**
+ * Product view for a same-page hash link, such as /#instant_audit clicked from /.
+ * A different path should load normally. Marketing hashes stay on their own path rewrite.
+ */
+export function sameDocumentProductView(currentPath: string, nextPath: string, nextHash: string): AppView | null {
+  const here = (currentPath || '/').replace(/\/+$/, '') || '/';
+  const next = (nextPath || '/').replace(/\/+$/, '') || '/';
+  if (here !== next || !nextHash) return null;
+  const view = resolveAppView(nextPath || '/', nextHash);
+  if (!view || isMarketingView(view)) return null;
+  return view;
 }
 
 /** Resolve the initial app view from pathname + hash (cold-load deep links). */

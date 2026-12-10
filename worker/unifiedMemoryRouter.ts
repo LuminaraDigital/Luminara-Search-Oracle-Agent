@@ -239,6 +239,25 @@ export async function rememberScopedFact(
 
     const allowConstraintMutation = input.allowConstraintMutation !== false;
 
+    if (existing && typeof existing.id === 'string' && existing.kind === 'constraint' && !allowConstraintMutation) {
+      // The same text as an owner rule: report the rule as it is and change nothing (expiry,
+      // importance, confidence and updated_at stay the owner's).
+      return {
+        ok: true,
+        deduplicated: true,
+        supersededFactId: null,
+        fact: rowToScopedFact(existing, {
+          accountId: input.accountId,
+          projectId,
+          domain,
+          kind: 'constraint',
+          text,
+          now,
+          expiresAt: typeof existing.expires_at === 'number' ? existing.expires_at : null,
+        }),
+      };
+    }
+
     if (existing && typeof existing.id === 'string') {
       const effectiveKind: MemoryFactKind = existing.kind === 'constraint' ? 'constraint' : kind;
       const mergedImportance = Math.max(Number(existing.importance ?? 0.5), importance);
@@ -283,7 +302,7 @@ export async function rememberScopedFact(
         .first<{ id: string; kind: string | null; project_id: string | null }>();
       if (oldRow?.id) {
         if (!allowConstraintMutation && oldRow.kind === 'constraint') {
-          return { ok: false, error: 'Constraint rules cannot be superseded by a delegated agent credential.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
+          return { ok: false, error: 'Owner rules can be replaced only by the account owner in Luminara.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
         }
         if (input.restrictSupersedeProjectId && oldRow.project_id !== input.restrictSupersedeProjectId) {
           return { ok: false, error: 'Habitat token cannot supersede a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
@@ -389,7 +408,7 @@ export async function forgetScopedFact(
 
     if (!row) return { ok: false, deleted: false, error: 'Memory fact not found' };
     if (!allowConstraintDelete && row.kind === 'constraint') {
-      return { ok: false, deleted: false, error: 'Constraint rules cannot be deleted by a delegated agent credential.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
+      return { ok: false, deleted: false, error: 'Owner rules can be deleted only by the account owner in Luminara.', code: 'OWNER_RULE_WRITE_FORBIDDEN' };
     }
     if (restrictProjectId && row.project_id !== restrictProjectId) {
       return { ok: false, deleted: false, error: 'Habitat token cannot delete a memory fact outside its bound project.', code: 'HABITAT_PROJECT_SCOPE_VIOLATION' };
@@ -706,21 +725,10 @@ export async function recallUnifiedContext(
         .bind(opts.accountId, now)
         .all<Record<string, unknown>>();
       return rows.results || [];
-    } catch {
-      try {
-        const legacyRows = await env.DB.prepare(
-          `SELECT id, account_id, text, created_at
-           FROM memory_facts
-           WHERE account_id = ?
-           ORDER BY created_at DESC
-           LIMIT 100`,
-        )
-          .bind(opts.accountId)
-          .all<Record<string, unknown>>();
-        return legacyRows.results || [];
-      } catch {
-        return [];
-      }
+    } catch (err) {
+      // No unfiltered retry: that would return deleted and expired facts.
+      console.warn(JSON.stringify({ event: 'memory_unified_facts_failed', error: String(err) }));
+      return [];
     }
   };
 

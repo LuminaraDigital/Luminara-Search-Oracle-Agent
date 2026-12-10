@@ -5,6 +5,7 @@
  * Proxy mode is on when the Worker serves the app, or when VITE_API_BASE points at it.
  */
 import { getInitDataRaw } from './telegram/tma';
+import { isDesktopShell } from './desktop/desktopShell';
 import { loadFirebaseAuth, readCachedFirebaseIdToken, readFreshCachedFirebaseIdToken } from './auth/firebaseIdToken';
 import { takeAccountBoot } from './auth/accountBoot';
 import { toUserFacingText } from '../utils/userFacingText';
@@ -46,6 +47,8 @@ export interface ServerHealth {
   lumens?: boolean;
   /** Oracle chat runs its tool loop for every signed-in plan. Absent or false: Agency-only server chat. */
   oracleAgent?: boolean;
+  /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. */
+  orbit?: { enabled: boolean; since: string | null };
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };
@@ -1133,6 +1136,8 @@ export async function* streamOracleChat(input: {
       runId: string;
       skillSlug?: string;
       skillVersion?: number;
+      /** True when a published Oracle role named another company and the bundled role ran instead. */
+      roleOverrideRejected?: boolean;
       validation?: {
         ok: boolean;
         summary?: { block: number; warn: number; info: number };
@@ -1170,6 +1175,7 @@ export async function* streamOracleChat(input: {
         sessionId: input.sessionId,
         projectId: input.projectId,
         history: input.history,
+        surface: isDesktopShell() ? 'desktop' : 'web',
         ...(input.invokeTool ? { invokeTool: input.invokeTool, confirmTool: Boolean(input.confirmTool) } : {}),
         ...(input.continueAfterAction ? { kind: 'continue', actionId: input.continueAfterAction } : {}),
       }),

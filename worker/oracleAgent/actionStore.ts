@@ -9,6 +9,8 @@
  *              pending -> denied (reject)
  *              pending -> expired (past expiresAt)
  *              executing -> failed_unknown (past AGENT_ACTION_EXECUTING_MS; never retried)
+ * A decided card (approved_done, failed, failed_unknown, denied) allows one continue turn that
+ * skips the account meter; continueGate marks it used.
  */
 
 export type AgentActionStatus = 'pending' | 'executing' | 'approved_done' | 'denied' | 'expired' | 'failed' | 'failed_unknown';
@@ -30,6 +32,8 @@ export interface AgentActionGate {
   expiresAt: number;
   executingAt?: number;
   resolvedAt?: number;
+  /** Set when the one continue turn this decided card allows has been used. */
+  continuedAt?: number;
 }
 
 /** The fields of a gate a client may see (no args, no requester). */
@@ -116,6 +120,15 @@ export function parkGate(
   if (lookup(actions, actionId)) {
     return { status: 409, body: { ok: false, error: 'action already exists', code: 'DUPLICATE' }, changed: false };
   }
+  const argsHash = String(body.argsHash || '').slice(0, 128);
+  const waiting = argsHash
+    ? Object.values(actions).find(
+        (g) => (g.status === 'pending' || g.status === 'executing') && g.toolName === toolName && g.argsHash === argsHash && g.requesterId === requesterId,
+      )
+    : undefined;
+  if (waiting) {
+    return { status: 409, body: { ok: false, error: 'the same card is already waiting', code: 'ALREADY_PENDING', actionId: waiting.actionId }, changed: false };
+  }
   const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args : {};
   if (JSON.stringify(args).length > MAX_ACTION_ARGS_CHARS) {
     return { status: 413, body: { ok: false, error: 'action arguments too large', code: 'TOO_LARGE' }, changed: false };
@@ -125,7 +138,7 @@ export function parkGate(
     actionId,
     toolName,
     args,
-    argsHash: String(body.argsHash || '').slice(0, 128),
+    argsHash,
     projectId: typeof body.projectId === 'string' ? body.projectId.slice(0, 128) : null,
     requesterId: requesterId.slice(0, 256),
     preview: String(body.preview || '').slice(0, 1500),
@@ -175,4 +188,23 @@ export function finishGate(actions: AgentActions, body: { actionId?: string; ok?
   gate.summary = String(body.summary || '').slice(0, 400) || null;
   gate.resolvedAt = now;
   return { status: 200, body: { ok: true, action: agentActionView(gate) }, changed: true };
+}
+
+const CONTINUABLE: ReadonlySet<AgentActionStatus> = new Set(['approved_done', 'failed', 'failed_unknown', 'denied']);
+
+/**
+ * Spends the one continue turn a decided card allows. Anything else (no such card, another
+ * account's card, a card still pending or executing, an expired card, or a second continue) is
+ * refused, and the chat then charges the turn to the account meter like any other turn.
+ */
+export function continueGate(actions: AgentActions, body: { actionId?: string; requesterId?: string }, now: number): StoreResult {
+  const gate = lookup(actions, String(body.actionId || ''));
+  if (!gate) return { status: 404, body: { ok: false, status: 'not_found' }, changed: false };
+  if (String(body.requesterId || '') !== gate.requesterId) {
+    return { status: 403, body: { ok: false, status: 'forbidden' }, changed: false };
+  }
+  if (!CONTINUABLE.has(gate.status)) return { status: 409, body: { ok: false, status: 'not_decided' }, changed: false };
+  if (gate.continuedAt) return { status: 409, body: { ok: false, status: 'already_continued' }, changed: false };
+  gate.continuedAt = now;
+  return { status: 200, body: { ok: true }, changed: true };
 }

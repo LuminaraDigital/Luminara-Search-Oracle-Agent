@@ -26,7 +26,8 @@ import { fallbackAnswerLine } from '../llm/fallbackAnswer';
 import { groundCustomerReport } from './reportBlocks';
 import { verdictCitationLine } from '../../components/audit/VisibilityRadar';
 import { brandFromEvidence, readableStem, rememberScrapedBrand } from './brandName';
-import { recordAudit } from './auditHistoryService';
+import { recordAudit, takeAuditServerSave, type AuditSaveResult } from './auditHistoryService';
+import { buildSavedAuditView } from './savedAuditView';
 import { evaluateRealEstateChecks, formatRealEstateChecks } from './realEstateChecks';
 import { industryProfile } from '../industries/industryProfiles';
 import { formatPublicProfile, reportFromAuditPages } from './publicProfileMatch';
@@ -74,6 +75,10 @@ export type GuardedAuditReport = Awaited<ReturnType<typeof geminiService.generat
   healthSite: boolean;
 };
 
+export type GeneratedAuditReport = GuardedAuditReport & {
+  historySave: Promise<AuditSaveResult>;
+};
+
 export async function generateAuditReportUnlessDegraded(input: {
   isGuest: boolean;
   summary: GuestScoutSummary;
@@ -89,7 +94,7 @@ export async function generateAuditReportUnlessDegraded(input: {
   /** Name Jev picked, or a supported scraped name. A title-cased domain is not stored. */
   displayName?: string | null;
   findings?: ReadonlyArray<{ id?: string; title?: string; description?: string; severity?: string; status?: string; domain?: string }>;
-}): Promise<GuardedAuditReport | null> {
+}): Promise<GeneratedAuditReport | null> {
   if (!shouldGenerateAuditReport(input.isGuest, input.summary, input.measurementStatus)) {
     return null;
   }
@@ -162,15 +167,29 @@ export async function generateAuditReportUnlessDegraded(input: {
   if (profile && !body.includes('## Public profile')) parts.push(profile);
   if (mention) parts.push(mention);
   const text = parts.join('\n\n');
+  const healthSite = siteLooksHealthRelated({
+    domain: input.formattedUrl,
+    title: [input.dna?.name, ...pages.map((page) => page.title)].filter(Boolean).join(' '),
+    content: [input.dna?.mission, input.dna?.usp, ...pages.map((page) => page.rawTextSnippet)].filter(Boolean).join('\n'),
+  });
+  let historySave: Promise<AuditSaveResult> = Promise.resolve({ ok: false, skipped: true });
   try {
-    recordAudit({
+    const recorded = recordAudit({
       id: report.auditHistoryId,
       domain: input.formattedUrl,
       focus: input.targetFocus,
       reportText: text,
       healthScore: facts.healthScore ?? null,
       citationRatePercent: facts.citationRatePercent ?? null,
+      savedView: buildSavedAuditView({
+        summary: input.summary,
+        measurementStatus: input.measurementStatus,
+        healthSite,
+        sources: report.sources,
+        findings: input.findings,
+      }),
     });
+    historySave = takeAuditServerSave(recorded.id);
   } catch {
     /* local history is optional */
   }
@@ -181,11 +200,8 @@ export async function generateAuditReportUnlessDegraded(input: {
     remediationPayload: report.remediationPayload
       ? { ...report.remediationPayload, schemaJsonLd: guardPasteReadyCopy(report.remediationPayload.schemaJsonLd).text }
       : report.remediationPayload,
-    healthSite: siteLooksHealthRelated({
-      domain: input.formattedUrl,
-      title: [input.dna?.name, ...pages.map((page) => page.title)].filter(Boolean).join(' '),
-      content: [input.dna?.mission, input.dna?.usp, ...pages.map((page) => page.rawTextSnippet)].filter(Boolean).join('\n'),
-    }),
+    healthSite,
+    historySave,
   };
 }
 

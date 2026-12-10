@@ -1,6 +1,6 @@
 # Search Console connect (owner setup)
 
-The Worker route is off in every checked-in environment (`GSC_OAUTH_ENABLED` is `false`). Leave it off until Google has verified the app for the read-only scope. The route requests and stores only `https://www.googleapis.com/auth/webmasters.readonly`. It does not request a write scope, and it does not call the Search Console API yet.
+The Worker route is off in every checked-in environment (`GSC_OAUTH_ENABLED` is `false`). Leave it off until Google has verified the app for the read-only scope. `GET /gsc/status` returns 200 with `enabled: false` and `connected: false` while the flag is off, so settings does not log a failed request. Connect, disconnect, and the callback stay 404. The route requests and stores only `https://www.googleapis.com/auth/webmasters.readonly`. It does not request a write scope, and it does not call the Search Console API yet.
 
 Redirect URIs, from `WEBAPP_URL` in `wrangler.jsonc`:
 

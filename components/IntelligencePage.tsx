@@ -82,28 +82,28 @@ const aiAccessRows = [
     capability: 'Hosted LLM & search audit allowance',
     guestByok: 'Use your own keys in Settings',
     freeAccount: '3 hosted checks per UTC day',
-    starterGrowth: 'Higher daily allowance by pass',
-    agencyPass: 'Highest daily allowance + 10 client workspaces',
+    starterGrowth: 'No daily cap while the pass is active',
+    agencyPass: 'No daily cap while the pass is active. 10 client workspaces.',
   },
   {
     capability: 'Bring Your Own Keys (Gemini, Groq, OpenRouter, NIM, Ollama)',
     guestByok: 'Supported in browser Settings',
-    freeAccount: 'Supported + encrypted workspace sync',
+    freeAccount: 'Supported + automatic workspace sync (keys encrypted)',
     starterGrowth: 'Supported + hosted fallback chain',
     agencyPass: 'Supported + hosted fallback chain',
   },
   {
     capability: 'Live ChatGPT, Perplexity & Google AI Overviews checks',
-    guestByok: 'With own DataForSEO login',
-    freeAccount: 'With own DataForSEO login',
-    starterGrowth: 'With own DataForSEO login',
-    agencyPass: 'Included on Agency (or own DataForSEO login)',
+    guestByok: 'With your own search login',
+    freeAccount: 'With your own search login',
+    starterGrowth: 'With your own search login',
+    agencyPass: 'Included on Agency, or your own search login',
   },
   {
     capability: 'MCP Server (/api/mcp) for Claude, Cursor & CMS Fixer tools',
     guestByok: 'Not included',
-    freeAccount: 'Not included',
-    starterGrowth: 'Included on Growth (Starter is web app only)',
+    freeAccount: '100 MCP calls a day',
+    starterGrowth: 'Starter: 300 MCP calls a day. Growth: no daily cap',
     agencyPass: 'Included + Oracle API & Twenty CRM sync',
   },
 ] as const;
@@ -238,15 +238,15 @@ const IntelligencePage: React.FC<IntelligencePageProps> = ({
           </button>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-12">
+        <div className="mt-12 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-12">
           {disciplines.map((d, idx) => (
             <article
               key={d.code}
               data-reveal
               style={{ transitionDelay: `${idx * 80}ms` }}
-              className="lx-glass flex flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-4"
+              className="lx-glass flex min-w-0 flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-4"
             >
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="lx-eyebrow">{d.code}</span>
                   <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-ink-2)]">
@@ -291,13 +291,13 @@ const IntelligencePage: React.FC<IntelligencePageProps> = ({
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-12">
+        <div className="mt-12 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left 7-col card: Switchyard & Failover */}
           <article
             data-reveal
-            className="lx-glass flex flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-7"
+            className="lx-glass flex min-w-0 flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-7"
           >
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="lx-eyebrow">Architecture 01 · Switchyard</span>
                 <span className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] text-[var(--gold-light)] lx-hairline">
@@ -315,7 +315,7 @@ const IntelligencePage: React.FC<IntelligencePageProps> = ({
                 tabIndex={0}
                 role="region"
                 aria-label="Model and search switchyard routing diagram"
-                className="mt-5 overflow-x-auto rounded-xl border p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] lx-hairline"
+                className="mt-5 max-w-full overflow-x-auto rounded-xl border p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] lx-hairline"
               >
                 <code>{SWITCHYARD_DIAGRAM}</code>
               </pre>
@@ -332,9 +332,9 @@ const IntelligencePage: React.FC<IntelligencePageProps> = ({
           {/* Right 5-col card: MCP Server & Deterministic Guardrails */}
           <article
             data-reveal
-            className="lx-glass flex flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-5"
+            className="lx-glass flex min-w-0 flex-col justify-between rounded-[20px] p-6 sm:p-8 lg:col-span-5"
           >
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="lx-eyebrow">Architecture 02 · MCP &amp; Guardrails</span>
                 <span className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] text-[var(--gold-light)] lx-hairline">
@@ -397,7 +397,7 @@ const IntelligencePage: React.FC<IntelligencePageProps> = ({
           tabIndex={0}
           role="region"
           aria-label="AI model, search grounding, and MCP access by tier"
-          className="mt-10 overflow-x-auto rounded-[20px] border lx-glass lx-hairline"
+          className="mt-10 min-w-0 max-w-full overflow-x-auto rounded-[20px] border lx-glass lx-hairline"
           data-reveal
         >
           <table className="w-full min-w-[720px] border-collapse text-left text-sm">

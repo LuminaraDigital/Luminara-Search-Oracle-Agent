@@ -4,6 +4,10 @@
 
 import { listAudits, type AuditHistoryEntry } from './auditHistoryService';
 
+/** The saved checklist number. It starts at 85. It is not a blended visibility score. */
+export const CHECKLIST_POINTS_LABEL = 'Checklist points';
+export const CHECKLIST_POINTS_NOTE = 'Checklist points start at 85 and drop by a fixed amount for each failed page check. This is not a blended score.';
+
 export interface MetricDelta {
   key: string;
   label: string;
@@ -98,7 +102,7 @@ export function diffSince(
   const gapMs = before && after ? Math.max(0, after.measuredAt - before.measuredAt) : null;
 
   const metrics: MetricDelta[] = [
-    metric('healthScore', 'Health Score', before?.healthScore, after?.healthScore),
+    metric('healthScore', CHECKLIST_POINTS_LABEL, before?.healthScore, after?.healthScore),
     metric('citationRate', 'Citation rate %', before?.citationRatePercent, after?.citationRatePercent),
     metric('schemaGaps', 'Schema gaps', before?.schemaGapCount, after?.schemaGapCount),
     // Share of voice is two counts from one audit's search sample. Two audits sample
@@ -121,7 +125,7 @@ export function diffSince(
     const hs = metrics.find((m) => m.key === 'healthScore');
     if (hs?.delta != null) {
       parts.push(
-        `Health Score ${hs.delta >= 0 ? 'rose' : 'fell'} by ${Math.abs(hs.delta)} points (${hs.before} → ${hs.after}).`
+        `Checklist points ${hs.delta >= 0 ? 'rose' : 'fell'} by ${Math.abs(hs.delta)} (${hs.before} to ${hs.after}). ${CHECKLIST_POINTS_NOTE}`
       );
     }
     const cit = metrics.find((m) => m.key === 'citationRate');

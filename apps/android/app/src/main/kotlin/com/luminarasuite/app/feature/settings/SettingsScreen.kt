@@ -38,8 +38,12 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.BuildConfig
+import com.luminarasuite.app.core.auth.GOOGLE_SIGN_IN_FAILED
 import com.luminarasuite.app.core.auth.VaultSnapshot
+import com.luminarasuite.app.core.auth.emailSignInBanner
 import com.luminarasuite.app.core.auth.requestGoogleIdToken
+import com.luminarasuite.app.core.auth.sameSignInEmail
+import com.luminarasuite.app.core.auth.signUpMayBeExistingAccount
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
 import com.luminarasuite.app.core.designsystem.FoundryFieldColors
@@ -80,6 +84,9 @@ class SettingsViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    /** Session only. Remembering the email across launches would outlive the sign-up message. */
+    private var existingAccountEmail: String? = null
 
     init {
         viewModelScope.launch {
@@ -132,6 +139,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             repository.signIn(email, pass)
                 .onSuccess { quota ->
+                    existingAccountEmail = null
                     _uiState.update {
                         it.copy(
                             isBusy = false,
@@ -143,7 +151,14 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(isBusy = false, errorBanner = err.message ?: "Sign-in failed.")
+                        it.copy(
+                            isBusy = false,
+                            errorBanner =
+                            emailSignInBanner(
+                                err.message,
+                                accountMayExist = sameSignInEmail(existingAccountEmail, email),
+                            ),
+                        )
                     }
                 }
         }
@@ -159,7 +174,10 @@ class SettingsViewModel(
             when {
                 result.isFailure ->
                     _uiState.update {
-                        it.copy(isBusy = false, errorBanner = "Google sign-in is unavailable on this device.")
+                        it.copy(
+                            isBusy = false,
+                            errorBanner = result.exceptionOrNull()?.message ?: GOOGLE_SIGN_IN_FAILED,
+                        )
                     }
                 token == null -> _uiState.update { it.copy(isBusy = false) }
                 else ->
@@ -184,6 +202,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             repository.signUp(email, pass)
                 .onSuccess { quota ->
+                    existingAccountEmail = null
                     _uiState.update {
                         it.copy(
                             isBusy = false,
@@ -194,6 +213,7 @@ class SettingsViewModel(
                     }
                 }
                 .onFailure { err ->
+                    if (signUpMayBeExistingAccount(err.message)) existingAccountEmail = email.trim()
                     _uiState.update {
                         it.copy(isBusy = false, errorBanner = err.message ?: "Account creation failed.")
                     }

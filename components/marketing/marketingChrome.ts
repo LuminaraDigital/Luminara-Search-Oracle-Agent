@@ -5,8 +5,8 @@ import { ANDROID_LEGAL_LINKS } from '../../services/legal/playClient';
 /** One nav for every marketing page, built once in App.tsx. */
 export interface MarketingChrome {
   links: MarketingNavLink[];
-  primaryCta: { label: string; onClick: () => void };
-  secondaryCta: { label: string; onClick: () => void };
+  primaryCta: { label: string; onClick: () => void; href?: string };
+  secondaryCta: { label: string; onClick: () => void; href?: string };
   onHome: () => void;
   userLabel?: string | null;
 }
@@ -16,13 +16,15 @@ export const MarketingChromeContext = createContext<MarketingChrome | null>(null
 /** Header for documents rendered outside the main app nav. Same labels as pricing. */
 export const DOCUMENT_CHROME: MarketingChrome = {
   links: [
-    { label: 'Why', onClick: () => { window.location.assign('/why'); } },
-    { label: 'How it works', onClick: () => { window.location.assign('/how-it-works'); } },
-    { label: 'AI', onClick: () => { window.location.assign('/ai'); } },
-    { label: 'Pricing', onClick: () => { window.location.assign('/pricing'); } },
+    { label: 'Why', href: '/why', onClick: () => { window.location.assign('/why'); } },
+    { label: 'How it works', href: '/how-it-works', onClick: () => { window.location.assign('/how-it-works'); } },
+    { label: 'AI', href: '/ai', onClick: () => { window.location.assign('/ai'); } },
+    { label: 'Pricing', href: '/pricing', onClick: () => { window.location.assign('/pricing'); } },
+    { label: 'Free tools', href: '/free-tools', onClick: () => { window.location.assign('/free-tools'); } },
+    { label: 'Learn', href: '/learn', onClick: () => { window.location.assign('/learn'); } },
   ],
   primaryCta: { label: 'Start free', onClick: () => { window.location.assign('/'); } },
-  secondaryCta: { label: 'Sign in', onClick: () => { window.location.assign('/'); } },
+  secondaryCta: { label: 'Sign in', onClick: () => { window.location.assign('/#signin'); } },
   onHome: () => { window.location.assign('/'); },
 };
 
@@ -30,6 +32,7 @@ export const DOCUMENT_CHROME: MarketingChrome = {
 export const ANDROID_DOCUMENT_CHROME: MarketingChrome = {
   links: ANDROID_LEGAL_LINKS.map((link) => ({
     label: link.label,
+    href: link.href,
     onClick: () => { window.location.assign(link.href); },
   })),
   primaryCta: { label: 'Contact', onClick: () => { window.location.assign('/contact?client=android'); } },

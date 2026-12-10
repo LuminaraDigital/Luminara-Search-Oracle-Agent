@@ -10,7 +10,7 @@ import { planCapsFor } from './telegramBot';
 import { getActiveSubscription } from './quotaMiddleware';
 import { hasDataForSeoCredentials } from '../services/config/runtimeKeys';
 import { startRun, completeRun } from './runProvenance';
-import { loadAgentSkill } from './agentSkills';
+import { ORACLE_CHAT_SKILL_SLUG, resolveOraclePromptContext } from './oraclePromptContext';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -19,7 +19,6 @@ import {
 } from './budgets';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import {
-  buildOracleSystemPrompt,
   extractKeywordSeed,
   fenceToolResult,
   parseAllowRegexAutoTools,
@@ -27,7 +26,7 @@ import {
   shouldInvokeResearchKeywords,
   type SessionTurn,
 } from './oracleInteractionGuard';
-import { HEALTH_CLAIM_WARNING, withHealthClaimRule } from '../services/audit/healthClaimGuard';
+import { HEALTH_CLAIM_WARNING } from '../services/audit/healthClaimGuard';
 import {
   ClaimLedger,
   buildRouterState,
@@ -52,7 +51,7 @@ import { clientIp } from './security';
 import type { LoopResult } from './oracleAgent/loop';
 import type { ChatMessage } from './oracleAgent/modelCall';
 import { buildAgentToolContext } from './oracleAgent/context';
-import { agentSessionAccess, handleAgentActionDecision } from './oracleAgent/approvals';
+import { agentSessionAccess, handleAgentActionDecision, spendCardContinue } from './oracleAgent/approvals';
 import { agentHistory, runAgentChatTurn, sendAgentAnswer } from './oracleAgent/chatTurn';
 import {
   admitAgentTurn,
@@ -61,9 +60,6 @@ import {
   refundAgentTurn,
   type AgentAdmission,
 } from './oracleAgent/admission';
-
-/** Runtime skill slug for hosted Oracle chat (admin-seedable via agent_skills). */
-const ORACLE_CHAT_SKILL_SLUG = 'oracle-chat';
 
 /** Streamed after a reply that stated a number nobody measured. History keeps the filtered copy. */
 const UNMEASURED_CLAIM_WARNING =
@@ -104,6 +100,8 @@ type OracleChatBody = {
   /** Tool-loop mode: a continue turn after an approval card. Carries only the action id; no client text. */
   kind?: 'continue';
   actionId?: string;
+  /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
+  surface?: string;
 };
 
 /**
@@ -308,6 +306,8 @@ export async function handleOracleChatSse(
   }
 
   let doHistory: SessionTurn[] = [];
+  // Tool-loop mode: an approval card from an earlier turn is still waiting in this session.
+  let cardAlreadyWaiting = false;
   let rememberedTools: string[] = [];
   let localOffset = 1;
   let activeTurnId = 'turn_1';
@@ -321,8 +321,10 @@ export async function handleOracleChatSse(
         const histJson = (await histRes.json()) as {
           turns?: SessionTurn[];
           rememberedTools?: string[];
+          actions?: Array<{ status?: string }>;
         };
         doHistory = Array.isArray(histJson.turns) ? histJson.turns : [];
+        cardAlreadyWaiting = Array.isArray(histJson.actions) && histJson.actions.some((a) => a?.status === 'pending');
         rememberedTools = Array.isArray(histJson.rememberedTools)
           ? histJson.rememberedTools
           : [];
@@ -379,7 +381,9 @@ export async function handleOracleChatSse(
   // Daily caps are spent only for a turn the session admitted, so a busy-session 409 costs nothing.
   let admission: AgentAdmission | null = null;
   if (agentCtx) {
-    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue });
+    // Only a real decided card of this account, once, earns a continue turn off the account meter.
+    const freeContinue = isContinue && sessionStub ? await spendCardContinue(sessionStub, String(body.actionId), accountId) : false;
+    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue: freeContinue });
     if (!admission.ok) {
       console.log(JSON.stringify({ event: 'oracle_agent_cap', plan: agentCtx.plan, which: admission.which }));
       if (turnAdmitted && sessionStub) {
@@ -756,29 +760,14 @@ export async function handleOracleChatSse(
       });
       // Tool-loop mode sees less history, so earlier answers do not crowd out the new question.
       const historySource = agentCtx ? agentHistory(fullHistory) : fullHistory;
-      const bundledOraclePrompt = buildOracleSystemPrompt();
-      const oracleSkill = await loadAgentSkill(env, ORACLE_CHAT_SKILL_SLUG, {
-        fallbackPrompt: bundledOraclePrompt,
+      // The constitution is always first; a published agent_skills role (version > 0) that
+      // passes the brand gate replaces only the Oracle role.
+      const promptContext = await resolveOraclePromptContext(env, billingId(user), {
+        message,
+        projectId: body.projectId ?? null,
+        surface: body.surface,
       });
-      let systemPrompt = withHealthClaimRule(oracleSkill?.promptBody || bundledOraclePrompt);
-      let memoryFacts: string[] = [];
-      try {
-        const { recallBlock } = await import('./memoryRecall');
-        const memory = await recallBlock(env, billingId(user), message, { projectId: body.projectId ?? null });
-        if (memory.block) {
-          systemPrompt = `${systemPrompt}\n\n${memory.block}`;
-          memoryFacts = memory.facts;
-        }
-      } catch (err) {
-        console.warn(JSON.stringify({ event: 'memory_recall_failed', error: String(err) }));
-      }
-      try {
-        const { ownerRulesPromptBlock } = await import('./scopedMemory');
-        const ownerRules = await ownerRulesPromptBlock(env, billingId(user), body.projectId ?? null);
-        if (ownerRules) systemPrompt = `${systemPrompt}\n\n${ownerRules}`;
-      } catch (err) {
-        console.error('[oracle] owner rules unavailable:', err);
-      }
+      const { systemPrompt, memoryFacts } = promptContext;
       const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
         ...historySource,
@@ -805,6 +794,7 @@ export async function handleOracleChatSse(
           sessionStub,
           turnId: activeTurnId,
           isClientGone: () => clientGone,
+          cardAlreadyWaiting,
         });
         if (!agentResult.ok && !agentResult.text.trim()) {
           // No answer at all: give the caps back and let the client answer in the simple mode.
@@ -832,6 +822,9 @@ export async function handleOracleChatSse(
       const checked = checkOracleReply(fullText, {
         userTexts,
         evidenceTexts: agentResult ? agentResult.measuredTexts : measuredToolText ? [measuredToolText] : [],
+        // Only tool evidence can make another AI product's name acceptable (staging #476); in tool-loop
+        // mode the tools' own results are that evidence.
+        brandContext: [toolNote, ...(agentResult ? agentResult.toolTexts : [])].filter(Boolean).join(' '),
       });
       const { monitor, validation, validationSummary } = checked;
       fullText = checked.text;
@@ -922,7 +915,8 @@ export async function handleOracleChatSse(
         await write('provenance', {
           runId: runHandle.runId,
           skillSlug: ORACLE_CHAT_SKILL_SLUG,
-          skillVersion: oracleSkill?.version ?? 0,
+          skillVersion: promptContext.skillVersion,
+          ...(promptContext.roleOverrideRejected ? { roleOverrideRejected: true } : {}),
           validation: {
             ok: validation.ok,
             summary: validationSummary,

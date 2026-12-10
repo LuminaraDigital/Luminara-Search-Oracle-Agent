@@ -22,10 +22,14 @@ export type ReplyCheck = {
 
 /**
  * userTexts: what the user supplied (messages, account memory, their stored project), the current
- * message last. evidenceTexts: the text of every measured tool result in this turn.
+ * message last. evidenceTexts: the text of every measured tool result in this turn. brandContext:
+ * tool evidence and saved records, where an AI product named may be repeated.
  */
-export function checkOracleReply(reply: string, opts: { userTexts: string[]; evidenceTexts: string[] }): ReplyCheck {
-  const monitor = monitorOracleOutput(reply, opts.evidenceTexts.length > 0);
+export function checkOracleReply(
+  reply: string,
+  opts: { userTexts: string[]; evidenceTexts: string[]; brandContext?: string },
+): ReplyCheck {
+  const monitor = monitorOracleOutput(reply, opts.evidenceTexts.length > 0, { brandContext: opts.brandContext });
   const guarded = guardPasteReadyCopy(reply);
   const afterGuard = guarded.changed ? guarded.text : reply;
   const validation = runAllValidators(afterGuard);

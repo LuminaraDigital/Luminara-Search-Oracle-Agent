@@ -37,11 +37,16 @@ export function guestNeedsFullAuditSignIn(rail: HostedScoutRail): boolean {
   return rail === 'byok_or_signin' && !guestHasOwnAuditKeys();
 }
 
+/** Copy-only marker. The wall still opens in sign-in mode. */
+export function isGuestAuditLoginDetail(detail: unknown): boolean {
+  return typeof detail === 'object' && detail !== null && 'guestAudit' in detail && detail.guestAudit === true;
+}
+
 export function requestGuestFullAuditSignIn(domain?: string): void {
   const trimmed = domain?.trim();
   if (trimmed) draftPersistenceService.setDraft(DRAFT_KEYS.AUDIT_URL, trimmed);
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent('luminara-open-login', { detail: { mode: 'signin' } }));
+  window.dispatchEvent(new CustomEvent('luminara-open-login', { detail: { mode: 'signin', guestAudit: true } }));
 }
 
 export function resolveHostedScoutRail(input: {

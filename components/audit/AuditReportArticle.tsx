@@ -19,9 +19,12 @@ import {
   findingWhy,
   fixProgress,
   isDowngradedFinding,
+  nextFixNote,
   parseAuditReport,
   progressSince,
   recheckLabel,
+  reportFixListLabel,
+  reportFixListRows,
   reportScore,
   SAVED_AUDIT_CHECK_COPY,
   showFixTally,
@@ -267,9 +270,13 @@ export function AuditReportArticle({
   const score = reportScore(`${markdown}\n${doc.verdict}`, measured, findings, citationRateKnown, checkLine);
   const note = unmeasuredNote(findings);
   const progress = fixProgress(fixes);
+  // A shared report has only its text, so its own fix list is the fix count when nothing else came with it.
+  const listedFixes = fixes.length === 0 && crawlerFixItems.length === 0 ? reportFixListRows(doc) : [];
   const tallyLabel = progress.total === 0 && crawlerFixItems.length > 0
     ? `${crawlerFixItems.length} AI crawler ${crawlerFixItems.length === 1 ? 'fix' : 'fixes'} below`
-    : progress.label;
+    : progress.total === 0 && listedFixes.length > 0
+      ? reportFixListLabel(listedFixes.length)
+      : progress.label;
   const next = pickPrimaryFinding(fixes);
   const diff = domain ? diffSince(domain) : { before: null, metrics: [] };
   // Re-read after a workspace pull. The number itself is only a refresh signal.
@@ -319,13 +326,13 @@ export function AuditReportArticle({
           <p className="mt-3 max-w-[70ch] text-base leading-relaxed text-gray-100">{verdict}</p>
           {dated ? <p className="mt-4 text-sm text-gray-200">Date: {dated} · Mode: {mode}</p> : null}
           <p className="mt-4 text-sm text-gray-200">{tally ? tallyLabel : 'The score above is the only pass count for the site checks.'}</p>
-          {tally && (
+          {tally && progress.total > 0 && (
             <div
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={Math.max(progress.total, 1)}
               aria-valuenow={progress.done}
-              aria-valuetext={progress.label}
+              aria-valuetext={tallyLabel}
               className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"
             >
               <div className="h-full bg-gold motion-reduce:transition-none" style={{ width: progress.total ? `${Math.round((progress.done / progress.total) * 100)}%` : '0%' }} />
@@ -354,7 +361,16 @@ export function AuditReportArticle({
 
         <section id="audit-fixes" aria-label="Fixes" className="mt-6 space-y-3">
           <h2 className="text-xl font-semibold text-white">Fixes</h2>
-          {fixes.length === 0 && crawlerFixItems.length === 0 && <p className="text-base leading-relaxed text-gray-200">No fixes were recorded for this audit.</p>}
+          {fixes.length === 0 && crawlerFixItems.length === 0 && listedFixes.length === 0 && <p className="text-base leading-relaxed text-gray-200">No fixes were recorded for this audit.</p>}
+          {listedFixes.map((fix, index) => (
+            <article key={`listed-${index}`} className="rounded-2xl border border-white/15 bg-black px-4 py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg font-semibold text-white">{fix.task}</h3>
+                {fix.priority && <span className="rounded-full border border-white/20 px-2 py-0.5 text-xs font-semibold text-gray-100">{fix.priority}</span>}
+              </div>
+              {fix.issue && <p className="mt-2 text-base leading-relaxed text-gray-100">{fix.issue}</p>}
+            </article>
+          ))}
           {crawlerFixItems.map((fix) => (
             <article key={fix.id} className="rounded-2xl border border-white/15 bg-black px-4 py-4">
               <h3 className="text-lg font-semibold text-white">{fix.title}</h3>
@@ -366,9 +382,11 @@ export function AuditReportArticle({
             const fix = findingFix(finding, why);
             const chip = SEVERITY[finding.severity] || SEVERITY.low;
             const isNext = next?.id === finding.id && finding.status !== 'done';
+            const note = isNext ? nextFixNote(finding.id) : null;
             return (
               <article key={finding.id} className={`rounded-2xl border bg-black px-4 py-4 ${isNext ? 'border-gold' : 'border-white/15'}`}>
                 {isNext && <p className="text-xs font-semibold tracking-wide text-gold-light">Your next fix</p>}
+                {note && <p className="mt-1 text-sm leading-relaxed text-gray-300">{note}</p>}
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <h3 className="text-lg font-semibold text-white">{checkFixTitle(finding.id, finding.title)}</h3>
                   <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${chip}`}>{finding.severity}</span>

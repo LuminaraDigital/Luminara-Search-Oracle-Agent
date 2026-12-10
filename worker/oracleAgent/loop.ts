@@ -78,7 +78,7 @@ export type LoopEvent =
   | { type: 'tool_blocked'; callId: string; tool: string; reason: string }
   | { type: 'needs_approval'; callId: string; tool: string; actionId: string; preview: string; costNote: string; expiresAt: number };
 
-export type ParkResult = { ok: true; actionId: string; expiresAt: number } | { ok: false; error: string };
+export type ParkResult = { ok: true; actionId: string; expiresAt: number } | { ok: false; error: string; alreadyWaiting?: boolean };
 
 export type LoopInput = {
   env: Env;
@@ -92,6 +92,8 @@ export type LoopInput = {
   isClientGone: () => boolean;
   /** Absolute time (ms) after which no new tool round starts. */
   deadlineAt: number;
+  /** A card from an earlier turn is still pending in this session, so saying so is true. */
+  cardAlreadyWaiting?: boolean;
   callModel?: CallModel;
   /** Tests only: replace the frozen table. */
   tools?: readonly AgentTool[];
@@ -108,6 +110,8 @@ export type LoopResult = {
   userProvidedTexts: string[];
   /** URLs a tool returned this turn. */
   sourceUrls: string[];
+  /** Text of every successful tool result (capped), the evidence an AI product name may come from. */
+  toolTexts: string[];
   rounds: number;
   graceUsed: boolean;
   /** Why the loop stopped, for the done frame and the turn counter. */
@@ -122,6 +126,45 @@ export type LoopResult = {
 /** A status code the model sometimes writes in place of words. */
 export function plainStatusWords(text: string): string {
   return text.replace(/\bnot_measured\b/g, 'not measured yet');
+}
+
+/** Sentences that tell the user an approval card is waiting for them. */
+const CARD = String.raw`(?:approval|watch|action)\s+card|card\s+(?:above|below)`;
+const CARD_CLAIM_RES: RegExp[] = [
+  new RegExp(String.raw`\b(?:pending|waiting|awaiting)\b[^.!?\n]*\b(?:approval|${CARD})\b`, 'i'),
+  new RegExp(String.raw`\b(?:${CARD})\b[^.!?\n]*\b(?:pending|waiting|awaiting)\b`, 'i'),
+  /\b(?:please approve|once you approve|approving (?:it|this) will|approving will|waiting for your approval)\b/i,
+  /\bapprove (?:it|this|that|the (?:card|watch|action))\b/i,
+  new RegExp(String.raw`\bI(?:['\u2019]ll|['\u2019]ve| will| have)\s+(?:create|created|set up|prepared|made|added)\b[^.!?\n]*\b(?:${CARD}|card)\b`, 'i'),
+];
+
+export const NO_CARD_NOTE = 'No approval card was created in this reply, so nothing will run. Ask again if you want one.';
+
+/**
+ * The model sometimes says a card is waiting when none was stored (seen live when rate limits left
+ * only the closing call). Unless a card really is waiting, sentences claiming one are removed and a
+ * code-built note says no card exists.
+ */
+export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): string {
+  if (cardWaiting) return text;
+  let removed = false;
+  const lines = text.split('\n').map((line) => {
+    const sentences = line.split(/(?<=[.!?])\s+/);
+    const kept = sentences.filter((s) => {
+      const claim = CARD_CLAIM_RES.some((re) => re.test(s));
+      if (claim) removed = true;
+      return !claim;
+    });
+    // A line left with only markdown marks (bullets, emphasis) goes too; blank separators stay.
+    return line.trim() && kept.join(' ').replace(/[\s*_>#-]/g, '') === '' ? null : kept.join(' ');
+  });
+  if (!removed) return text;
+  const body = lines
+    .filter((l): l is string => l !== null)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return body ? `${body}\n\n${NO_CARD_NOTE}` : NO_CARD_NOTE;
 }
 
 function toSpec(tool: AgentTool): ModelToolSpec {
@@ -166,6 +209,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
     measuredTexts: [],
     userProvidedTexts: [],
     sourceUrls: [],
+    toolTexts: [],
     rounds: 0,
     graceUsed: false,
     stopReason: 'rounds',
@@ -173,6 +217,8 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
     notes: [],
   };
   const seen = new Set<string>();
+  // True once an approval card is really waiting for the user (stored this turn, or already there).
+  let cardWaiting = input.cardAlreadyWaiting === true;
   const errorsByTool = new Map<string, number>();
   const disabled = new Set<string>();
   let toolCallsUsed = 0;
@@ -206,7 +252,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = plainStatusWords(plain.ok ? plain.text : '');
+        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;
@@ -297,14 +343,27 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (tool.effect === 'external') {
         const prepared = await tool.prepare!(parsed.args, ctx);
         const parked = prepared.ok ? await input.park(tool, prepared, call.id) : null;
+        if (parked && !parked.ok && parked.alreadyWaiting) {
+          cardWaiting = true;
+          result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: the same card is already waiting` });
+          await emit({ type: 'tool_blocked', callId: call.id, tool: name, reason: 'The same card is already waiting for you above.' });
+          await reply('The same card is already waiting in the chat. Do not call this again; tell the user to use that card.');
+          continue;
+        }
         if (!prepared.ok || !parked || !parked.ok) {
           // The user sees why no card appeared, as a step; the model is told the same.
           const why = !prepared.ok ? `Not proposed: ${prepared.error}` : `Could not show the approval card: ${parked && !parked.ok ? parked.error : 'unknown'}`;
-          result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: no card (${!prepared.ok ? 'not valid' : 'not stored'})` });
+          const kind = !prepared.ok ? (prepared.exists ? 'already exists' : 'not valid') : 'not stored';
+          result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: no card (${kind})` });
           await emit({ type: 'tool_blocked', callId: call.id, tool: name, reason: why });
-          await reply(`${why}. Tell the user plainly that no card was created.`);
+          await reply(
+            !prepared.ok && prepared.exists
+              ? `${why}. Tell the user it already exists and no new card was created.`
+              : `${why}. Tell the user plainly that no card was created.`,
+          );
           continue;
         }
+        cardWaiting = true;
         result.receipts.push({
           id: call.id,
           tool: name,
@@ -343,6 +402,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (outcome.measured && !outcome.isError) result.measuredTexts.push(outcome.text);
       if (outcome.userProvided && !outcome.isError) result.userProvidedTexts.push(outcome.text);
       for (const s of outcome.sources) result.sourceUrls.push(s.url);
+      if (!outcome.isError) result.toolTexts.push(outcome.text.slice(0, TOOL_RESULT_PROMPT_CHARS));
       const receipt: ToolReceipt = {
         id: call.id,
         tool: name,
@@ -388,7 +448,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (!grace.ok) result.errorCode = grace.code;
     }
   }
-  result.text = plainStatusWords(result.text);
+  result.text = withoutUnbackedCardClaims(plainStatusWords(result.text), cardWaiting);
   return result;
 }
 

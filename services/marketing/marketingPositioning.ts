@@ -56,7 +56,7 @@ const free = PLAN_ENTITLEMENTS.free;
 export const MCP_HEADING = 'Use Suite from your AI.';
 
 export const MCP_BODY =
-  `Free MCP on every plan, for Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows ${free.mcpDailyCallLimit} calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own DataForSEO login. ${LIVE_ANSWER_CHECKS}`;
+  `Free MCP on every plan, for Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows ${free.mcpDailyCallLimit} calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own search login. ${LIVE_ANSWER_CHECKS}`;
 
 export const MCP_DOCS_PATH = '/docs/mcp.html';
 

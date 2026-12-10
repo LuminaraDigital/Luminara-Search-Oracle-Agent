@@ -136,20 +136,30 @@ export class ExecutiveTranslatorAgent {
               ? `**The takeaway:**${notMeasuredNote(unchecked)}`
               : '**The takeaway:** This run did not measure enough page or search evidence to judge the site.';
 
-    // Only the checks that failed get a step. A check that passed has nothing to fix.
-    const steps = HEALTH_CHECKS
+    // Page-check steps and crawler fixes are counted apart, matching the two sentences above.
+    const pageSteps = HEALTH_CHECKS
       .filter((check) => findings.some((f) => f.id === check.findingId))
       .map((check) => {
         const finding = findings.find((item) => item.id === check.findingId);
         const evidence = finding?.howWeKnowItFailed?.trim();
         const step = STEP_FOR_FAILED_CHECK[check.findingId];
         return evidence ? `${step} ${evidence}` : step;
-      })
-      .concat(crawlerFixList.map((fix) => `**${fix.title}:** ${fix.detail}`));
+      });
+    const crawlerSteps = crawlerFixList.map((fix) => `**${fix.title}:** ${fix.detail}`);
+    const steps = pageSteps.concat(crawlerSteps);
+    const pageHeading = pageSteps.length === 1
+      ? '1 step for the page check that failed'
+      : `${pageSteps.length} steps for the page checks that failed`;
+    const crawlerHeading = crawlerSteps.length === 1 ? '1 crawler fix' : `${crawlerSteps.length} crawler fixes`;
+    const stepHeading = pageSteps.length > 0 && crawlerSteps.length > 0
+      ? `#### ${pageHeading}, plus ${crawlerHeading}:`
+      : pageSteps.length > 0
+        ? `#### ${pageHeading}:`
+        : `#### ${crawlerHeading}:`;
     const listedFix = findings.some((finding) => !finding.id.endsWith('-unmeasured'));
     const stepLines = steps.length > 0
       ? [
-          steps.length === 1 ? '#### 1 step for the check that failed:' : `#### ${steps.length} steps for the checks that failed:`,
+          stepHeading,
           ...steps.map((step, index) => `${index + 1}. ${step}`),
           '',
           '*Bottom Line:* These are the steps the failed checks point to. This run did not measure what they will change.',

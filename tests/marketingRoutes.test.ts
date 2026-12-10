@@ -8,6 +8,7 @@ import {
   pathForMarketingView,
   receiptIdFromLocation,
   resolveAppView,
+  sameDocumentProductView,
   urlForView,
 } from '../utils/marketingRoutes';
 import { DASHBOARD_TAB_TITLE, ENQUIRY_DESK_TAB_TITLE, MARKETING_SHELL_BY_PATH, instantAuditTabTitle, marketingShellKey } from '../services/marketing/pageMeta';
@@ -51,6 +52,9 @@ describe('marketingRoutes', () => {
 
   it('resolveAppView prefers product hashes on / before landing pathname', () => {
     expect(resolveAppView('/', '#instant_audit')).toBe(AppView.INSTANT_AUDIT);
+    expect(sameDocumentProductView('/', '/', '#instant_audit')).toBe(AppView.INSTANT_AUDIT);
+    expect(sameDocumentProductView('/why', '/', '#instant_audit')).toBeNull();
+    expect(sameDocumentProductView('/', '/', '#pricing')).toBeNull();
     expect(resolveAppView('/', '')).toBe(AppView.LANDING);
     expect(resolveAppView('/pricing', '')).toBe(AppView.PRICING);
     expect(resolveAppView('/', '#pricing')).toBe(AppView.PRICING);
@@ -244,7 +248,8 @@ describe('marketing shell injection', () => {
     expect(out).toContain('Growth');
     expect(out).toContain('MCP');
     expect(page.description).toMatch(/Growth/i);
-    expect(page.crawlerBody).toMatch(/Starter:[\s\S]*higher daily caps on share links and MCP/);
+    expect(page.crawlerBody).toMatch(/Starter:[\s\S]*white-label PDFs/);
+    expect(page.crawlerBody).not.toMatch(/higher daily caps|your own branding/);
   });
 
   it('resolves shell keys for aliases and comparisons', () => {

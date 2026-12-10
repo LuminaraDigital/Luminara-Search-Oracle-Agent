@@ -6,6 +6,7 @@ import { dataForSeoPost } from '../../worker/dataForSeoClient';
 import { getProject } from '../../worker/projectService';
 import { mirrorProjectSnapshot } from '../../worker/projectHistoryService';
 import { getProjectContext, updateProjectContext } from '../../worker/projectContextService';
+import { resolveAccountBrowserMesh } from '../../worker/browserMeshRoute';
 import type { ContextAuthor } from '../projects/types';
 import {
   getBacklinksOverview,
@@ -79,6 +80,7 @@ export function buildPaidToolRuntime(opts: {
     llmGenerate,
     patchrightUrl: (env.PATCHRIGHT_URL || '').trim() || null,
     crawlerToken: (env.CRAWLER_TOKEN || '').trim() || null,
+    resolveBrowserMesh: () => resolveAccountBrowserMesh(env, accountId),
     getProject: async (projectId) => {
       const p = await getProject(env, accountId, projectId);
       if (!p) return null;

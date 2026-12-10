@@ -48,7 +48,7 @@ Send `resource` as the MCP URL you call, for example `https://www.luminarasuite.
 - `mcp:free` covers projects, context, and reports on every plan.
 - `mcp:research` covers hosted paid research. It is granted on Agency.
 
-Send your own DataForSEO login as `x-provider-key: login:password` to run paid tools on `mcp:free`. That path spends your provider account, not hosted research.
+Send your own search login as `x-provider-key: login:password` to run paid tools on `mcp:free`. That path spends your provider account, not hosted research.
 
 Call `get_project_context` for a project before a paid tool on that project.
 

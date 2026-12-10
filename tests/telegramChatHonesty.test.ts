@@ -69,7 +69,7 @@ const stars = (n: number): string => n.toLocaleString('en-US');
 const trueLine = (plan: Plan): string =>
   `${plan.title} is ${stars(plan.stars)} Stars for ${plan.days} ${plan.days === 1 ? 'day' : 'days'}.`;
 const HEADING = "Luminara's own plans:";
-const FOOTER = 'Plans are paid with Telegram Stars, inside Telegram. They do not renew on their own. Send /plan to buy.';
+const FOOTER = 'Plans are paid in Stars, right here in this chat. They do not renew on their own. Send /plan to buy.';
 const PAID_LINE = 'Already paid? Send /paysupport. Do not pay again.';
 /** The block that answers a plan question, and stands in for a price of ours in a model reply. */
 const BUYER_PLANS = plansOfferedToBuyers();
@@ -1466,7 +1466,7 @@ describe('Telegram bot (handleTelegramUpdate)', () => {
     expect(sends).toHaveLength(1);
     expect(sends[0].text).toBe(planBlock());
     expect(sends[0].text.startsWith("Luminara's own plans:\n")).toBe(true);
-    expect(sends[0].text).toContain('Plans are paid with Telegram Stars, inside Telegram. They do not renew on their own. Send /plan to buy.');
+    expect(sends[0].text).toContain('Plans are paid in Stars, right here in this chat. They do not renew on their own. Send /plan to buy.');
     // The last word goes to a buyer whose payment went wrong and who landed here.
     expect(sends[0].text.endsWith('\nAlready paid? Send /paysupport. Do not pay again.')).toBe(true);
     expect(sends[0]).not.toHaveProperty('parse_mode');
@@ -1861,6 +1861,30 @@ describe('filterChatReply: the review of the Oracle filter, checked on the bot',
 describe('withoutUnmeasuredClaims: the web Oracle chat', () => {
   const oracle = (reply: string, userTexts: string[]) => withoutUnmeasuredClaims(reply, userTexts).text;
 
+  // Staging replies to "Which AI model are you?": the crew constitution's own answer offers to
+  // show the checks. An offer is not a claim that a check ran.
+  it.each([
+    ["I can’t share details about the underlying model, but I can show you exactly what I’ve checked and why."],
+    ['If you’d like to see what I’ve checked for your business and why, just ask for an audit.'],
+    ['Happy to walk you through what I reviewed.'],
+  ])('keeps an offer to show the checks: %s', (reply) => {
+    expect(withoutUnmeasuredClaims(reply, ['Which AI model are you?'])).toEqual({ text: reply, replaced: 0 });
+  });
+
+  it.each([
+    ['I checked your site and everything looks good.'],
+    ["I've checked your homepage and the title is missing."],
+    ['I can show you what I checked: 12 pages have errors.'],
+    ['I can show you what I checked, and I checked your site and it is fine.'],
+    // A claim glued onto an offer is still a claim.
+    ['I can show you what I checked, your site is missing schema.'],
+    ['See what I reviewed: your title tags are too long.'],
+    ['I can show you what I checked and your homepage loads slowly.'],
+    ["**I can show you what I've checked** on example.com, and it scores badly."],
+  ])('still replaces a claim that a check ran, beside an offer or not: %s', (reply) => {
+    expect(withoutUnmeasuredClaims(reply, ['Any tips?']).replaced).toBe(1);
+  });
+
   // The user asked how to improve and gave no number: a general figure or a target is advice.
   it.each([
     ['Aim for a CTR above 3%.', 'How do I improve CTR?'],
@@ -1954,5 +1978,38 @@ describe('withoutUnmeasuredClaims: the web Oracle chat', () => {
   it('does not take a number the user wrote for something else as their figure', () => {
     expect(oracle('Your DA is 3.', ['give me 3 tips'])).toBe(NOT_MEASURED_SENTENCE);
     expect(oracle('You rank 5 on Perplexity.', ['I have 5 minutes, what should I fix?'])).toBe(NOT_MEASURED_SENTENCE);
+  });
+});
+
+describe('Telegram bot sends the Luminara Suite crew prompt (spec 0034)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('the system message that reaches the model is the crew prompt for chat, and names only Luminara Suite', async () => {
+    const { CREW_CONSTITUTION, SURFACE_PROMPTS, findForeignBrands } = await import('../services/prompts/crew');
+    const chat = makeChat();
+    const { systemPrompt, modelCalls, sends } = await chat.chatTurn('How do I get my bakery recommended by AI?', 'Add your opening hours to your home page.');
+    expect(modelCalls).toBe(1);
+    expect(systemPrompt.startsWith(CREW_CONSTITUTION)).toBe(true);
+    expect(systemPrompt).toContain(SURFACE_PROMPTS.chat);
+    expect(systemPrompt).toContain('This chat has no tools');
+    expect(systemPrompt).toContain('Plans are paid in Stars, right here in this chat.');
+    expect(findForeignBrands(systemPrompt)).toEqual([]);
+    expect(sends[0].text).toBe('Add your opening hours to your home page.');
+  });
+
+  it('the fixed plan reply a user sees names only Luminara Suite', async () => {
+    const { findForeignBrands } = await import('../services/prompts/crew');
+    const chat = makeChat();
+    const { modelCalls, sends } = await chat.chatTurn('How much is Starter?', 'unused');
+    expect(modelCalls).toBe(0);
+    expect(sends.length).toBeGreaterThan(0);
+    for (const sent of sends) expect(findForeignBrands(String(sent.text))).toEqual([]);
   });
 });

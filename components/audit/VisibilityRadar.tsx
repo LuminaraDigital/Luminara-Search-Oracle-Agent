@@ -104,6 +104,14 @@ export function mentionLabel(tally: MentionTally, unit: 'queries' | 'web results
     return `mentioned in ${tally.mentioned} of ${tally.total} ${unit}`;
 }
 
+/** The brief's own brand sentence. A rival line earlier in the report is a different count. */
+export function webMentionFromReport(markdown: string): MentionTally | null {
+    const brand = /your brand is\s+\**\s*mentioned in (\d+) of (\d+) web results/i.exec(markdown);
+    const match = brand ?? /mentioned in (\d+) of (\d+) web results/i.exec(markdown);
+    if (!match) return null;
+    return wholePair(Number(match[1]), Number(match[2]));
+}
+
 /** Header for the rows on screen, including rows that were not measured. */
 export function radarRowCaption(rows: ReadonlyArray<{ status: RadarStatus }>): string | null {
     if (!rows.length) return null;
