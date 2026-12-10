@@ -7,6 +7,7 @@ import { RouterTelemetryBoard } from '../RouterTelemetryBoard';
 import { Button } from '../../ui/Button';
 import { autoLockService, type AutoLockTimeout } from '../../../services/security/autoLockService';
 import { labsToggleVisible } from '../../../services/ui/labsAccess';
+import { TrainingConsentCard } from './TrainingConsentCard';
 
 export interface ApiKeyOverviewTabProps {
   statuses: ProviderStatus[];
@@ -122,6 +123,7 @@ export const ApiKeyOverviewTab: React.FC<ApiKeyOverviewTabProps> = ({
       </label>}
 
       <McpUsageStrip />
+      <TrainingConsentCard />
       <RouterTelemetryBoard />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">

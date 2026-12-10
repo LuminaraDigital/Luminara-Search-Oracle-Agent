@@ -9,6 +9,7 @@ import { requireApiAccess } from './apiAccess';
 import { resolveRequestApiKey, type ApiKeyIdentity } from './apiKeyService';
 import { bearerFromAuthorization } from './firebaseAuth';
 import { checkPlanMonthlyCap, recordCostEvent, recordTokenUsageCost } from './budgets';
+import { captureOptInTrajectory, isCleanRoomTrainingEligible } from './trainingFlywheel';
 import { enforceDualKeySlidingLimit, withRateLimitHeaders } from './securityHardening';
 import { entitlementsFor, normalizePlanId, type ApiKeyScope } from '../services/plans/planEntitlements';
 import {
@@ -719,19 +720,44 @@ export async function proxyProvider(
         try {
           const parsed = (await response.clone().json()) as {
             model?: unknown;
+            x_fallback?: unknown;
+            choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown } }>;
             usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
           };
+          const responseModel = typeof parsed?.model === 'string' && parsed.model.trim() ? parsed.model.trim() : null;
+          const isFallbackResponse = response.headers.has('x-provider-fallback') || Boolean(parsed?.x_fallback);
+          const resolvedModel = responseModel ?? requestedModel();
           const pTok = Number(parsed?.usage?.prompt_tokens ?? 0);
           const cTok = Number(parsed?.usage?.completion_tokens ?? 0);
           if ((Number.isFinite(pTok) && pTok > 0) || (Number.isFinite(cTok) && cTok > 0)) {
             await recordTokenUsageCost(env, {
               accountId: scoutAccountId,
               provider: providerId,
-              modelId: typeof parsed?.model === 'string' ? parsed.model : requestedModel(),
+              modelId: resolvedModel,
               promptTokens: pTok,
               completionTokens: cTok,
               apiKeyId: apiKeyIdentity?.keyId,
             });
+          }
+          if (
+            !isFallbackResponse &&
+            responseModel &&
+            isCleanRoomTrainingEligible(providerId, responseModel) &&
+            body &&
+            typeof body === 'object' &&
+            !Array.isArray(body) &&
+            Array.isArray((body as { messages?: unknown }).messages) &&
+            parsed?.choices?.[0]?.message
+          ) {
+            await captureOptInTrajectory(env, {
+              accountId: scoutAccountId,
+              provider: providerId,
+              modelId: responseModel,
+              requestMessages: (body as { messages: unknown[] }).messages,
+              assistantContent: parsed.choices[0].message.content ?? '',
+              assistantToolCalls: parsed.choices[0].message.tool_calls,
+              byok: false,
+            }).catch(() => undefined);
           }
         } catch {
           /* usage metering must never break a completed response */

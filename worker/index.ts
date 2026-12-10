@@ -1846,6 +1846,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       windowSec: 60,
     });
     if (!dual.ok) return withCors(dual.response);
+    if (path === '/privacy/training-consent') {
+      const { handleTrainingConsentRoute } = await import('./trainingFlywheel');
+      return withCors(await handleTrainingConsentRoute(request, env, who.user));
+    }
     const privacyRes = await handlePrivacyRoute(request, env, who.user, path);
     if (privacyRes) return withCors(privacyRes);
   }

@@ -18,6 +18,8 @@ export interface Env extends DataPlaneEnv {
    * When unset or empty, `/desktop/windows` redirects to GitHub Releases.
    */
   DESKTOP_RELEASES?: R2Bucket;
+  /** Optional R2 bucket for strictly opt-in, redacted Apache-2.0 model trajectories. */
+  TRAINING_TRACES_R2?: R2Bucket;
   /** Override GitHub repo slug for desktop download fallback (owner/name). */
   DESKTOP_GITHUB_REPO?: string;
   BOT_TOKEN?: string;

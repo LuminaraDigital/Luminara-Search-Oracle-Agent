@@ -667,6 +667,8 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   );
   const { revokeAllApiKeys } = await import('./apiKeyService');
   counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
+  const { deleteAccountTrainingTraces } = await import('./trainingFlywheel');
+  counts.training_traces_deleted = await deleteAccountTrainingTraces(env, accountId);
   for (const table of ERASED_TABLES) await drop(table, `DELETE FROM ${table} WHERE account_id = ?`);
   for (const [table, sql] of Object.entries(ERASE_PSEUDONYMIZED)) {
     await run(`${table}_pseudonymized`, sql, ERASED_ACCOUNT_PLACEHOLDER, accountId).catch((err) => {
