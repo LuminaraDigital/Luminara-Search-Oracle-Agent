@@ -13,6 +13,7 @@ import {
 } from '../../services/deployment/remediationTierRouter';
 import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { firstVerifiedRivalFromReport } from './CompetitorMap';
+import { needsOwnerConfirm, trustSourceLabel, type TrustTier } from '../../services/memory/memoryTrustLabels';
 
 interface SelfDrivingHabitatBarProps {
   domain: string;
@@ -42,6 +43,8 @@ interface HabitatRunItem {
 interface HabitatRule {
   id: string;
   text: string;
+  trustTier?: TrustTier;
+  origin?: string;
 }
 
 interface HabitatTokenItem {
@@ -316,6 +319,25 @@ export const SelfDrivingHabitatBar: React.FC<SelfDrivingHabitatBarProps> = ({
     }
   };
 
+  const handleConfirmRule = async (id: string) => {
+    setRuleError(null);
+    setCompilerSuccess(null);
+    try {
+      const res = await workerFetchWithAuthRetry(`${apiBase()}/api/memory/facts/${encodeURIComponent(id)}/confirm`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        setRuleError('Could not confirm this rule.');
+        return;
+      }
+      setCompiledRules((rules) =>
+        rules.map((r) => (r.id === id ? { ...r, trustTier: 'owner_stated', origin: 'app:confirm' } : r)),
+      );
+    } catch {
+      setRuleError('Could not reach the server. This rule is unchanged.');
+    }
+  };
+
   const handleRevokeToken = async (id: string) => {
     setHabitatError(null);
     try {
@@ -536,7 +558,22 @@ export const SelfDrivingHabitatBar: React.FC<SelfDrivingHabitatBarProps> = ({
                   key={rule.id}
                   className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-[11px] text-gray-300 font-mono"
                 >
-                  <span className="min-w-0 break-words">{rule.text}</span>
+                  <span className="min-w-0 break-words">
+                    {rule.text}
+                    {rule.trustTier && (
+                      <span className="block text-[10px] text-gray-500">{trustSourceLabel(rule.trustTier, rule.origin)}</span>
+                    )}
+                  </span>
+                  {needsOwnerConfirm(rule.trustTier) && (
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmRule(rule.id)}
+                      aria-label={`Confirm rule as yours: ${rule.text}`}
+                      className="shrink-0 text-[10px] uppercase tracking-wider text-green-400 hover:text-green-300"
+                    >
+                      Confirm
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleDeleteRule(rule.id)}

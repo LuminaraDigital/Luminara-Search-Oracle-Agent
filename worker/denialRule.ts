@@ -7,6 +7,7 @@
  */
 import type { Env } from './env';
 import { compileFeedbackIntoSkillRule } from './selfDrivingHabitat';
+import { OWNER_STAMPS } from './memoryTrust';
 
 export type DenialRuleInput = {
   accountId: string;
@@ -44,6 +45,7 @@ export async function compileDenialRule(env: Env, denial: DenialRuleInput): Prom
       reason: denial.reason,
       targetToolOrAsset: denial.toolName,
       sourceRef: `mcp_deny:${denial.requestId}`,
+      trust: OWNER_STAMPS.mcpDeny,
     });
     return compiled.ok ? { ruleText: compiled.ruleText, factId: compiled.factId } : null;
   } catch (err) {

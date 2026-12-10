@@ -153,7 +153,7 @@ import { handleMcpRegistryAuth, handleOAuthDiscovery } from './mcpOAuthDiscovery
 import { pruneMcpOAuthRefreshRows } from './mcpOAuthRefresh';
 import { enforceMcpOauthIpLimit, MCP_OAUTH_REGISTER_PER_MIN, MCP_OAUTH_TOKEN_PER_MIN } from './mcpLimits';
 import { executeOracleGatewayTask, type OracleGatewayRequest } from './oracleGateway';
-import { createMemoryFact, listMemoryFacts } from './memoryService';
+import { confirmMemoryFact, createMemoryFact, listMemoryFacts } from './memoryService';
 import { handleUnifiedMemoryRoute } from './unifiedMemoryRouter';
 import { handleMemoryVaultRoute } from './memoryVaultService';
 import { handleAgentHabitatRoute } from './selfDrivingHabitat';
@@ -1686,6 +1686,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   // Hosted memory facts (W8 incremental) + RAG / chat->facts + Unified Agentic Memory + Anamnesis Vault
   if (
     path === '/memory/facts' ||
+    /^\/memory\/facts\/[^/]+\/confirm$/.test(path) ||
     path === '/memory/search' ||
     path === '/memory/extract' ||
     path === '/memory/context' ||
@@ -1735,10 +1736,28 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const { handleMemoryExtractRoute } = await import('./memoryExtract');
       return withCors(await handleMemoryExtractRoute(request, env, who.user));
     }
+    const confirmMatch = path.match(/^\/memory\/facts\/([^/]+)\/confirm$/);
+    if (confirmMatch && request.method === 'POST') {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'memory_create',
+        accountId: billingId(who.user),
+        ip,
+        limitPerKey: 20,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+      let factId: string;
+      try {
+        factId = decodeURIComponent(confirmMatch[1]);
+      } catch {
+        return withCors(json({ ok: false, error: 'Invalid fact id' }, 400));
+      }
+      return withCors(await confirmMemoryFact(env, who.user, factId));
+    }
     const rag = await handleMemoryRagRoute(request, env, who.user, path);
     if (rag) return withCors(rag);
     if (path === '/memory/facts') {
-      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user));
+      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user, request));
       if (request.method === 'POST') {
         const dual = await enforceDualRateLimit(env, {
           action: 'memory_create',

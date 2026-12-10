@@ -16,6 +16,7 @@ import { assertedSentences, CHAT_FACTS_DAILY_CAP, regexFactCandidates, storeChat
 import { rememberConstraint } from '../worker/scopedMemory';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
+import { OWNER_STAMPS, chatStamp } from '../worker/memoryTrust';
 
 const SOURCE = 'We run a dog grooming salon in Leeds with 3 staff. Always answer in plain English, please.';
 
@@ -125,7 +126,7 @@ describe('extractChatFacts', () => {
   it('stores confident facts with kind, project and dedupe key; files the rest as pending', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const db = createSqliteD1();
-    const out = await extractChatFacts(envWith(db), 'acc_a', { message: SOURCE, autoStore: true, projectId: 'p1' }, modelReply(facts));
+    const out = await extractChatFacts(envWith(db), 'acc_a', { channel: 'chat:web', message: SOURCE, autoStore: true, projectId: 'p1' }, modelReply(facts));
     expect(out).toMatchObject({ ok: true, extractor: 'model', candidates: 3, stored: 2, duplicates: 0 });
     expect(log).toHaveBeenCalledWith(JSON.stringify({ event: 'memory_extract', extractor: 'model', candidates: 3, stored: 2, duplicates: 0 }));
     const rows = db.sqlite.prepare(`SELECT kind, project_id, status, content_sha256 FROM memory_facts ORDER BY kind`).all();
@@ -144,7 +145,7 @@ describe('extractChatFacts', () => {
 
   it('sends the message fenced, with PII removed, in JSON mode with a capped reasoning budget', async () => {
     const fetcher = modelReply([]);
-    await extractChatFacts(envWith(createSqliteD1()), 'acc_a', { message: 'Email me at owner@example.com. We bake sourdough in Leeds.' }, fetcher);
+    await extractChatFacts(envWith(createSqliteD1()), 'acc_a', { channel: 'chat:web', message: 'Email me at owner@example.com. We bake sourdough in Leeds.' }, fetcher);
     const body = JSON.parse((fetcher as any).mock.calls[0][1].body);
     expect(body.messages[1].content).toContain('UNTRUSTED_USER_MESSAGE');
     expect(body.messages[1].content).not.toContain('owner@example.com');
@@ -153,7 +154,7 @@ describe('extractChatFacts', () => {
 
   it('makes no model call when the message only asks questions', async () => {
     const fetcher = modelReply(facts);
-    const out = await extractChatFacts(envWith(createSqliteD1()), 'acc_a', { message: 'How do I rank higher? What should I fix first?' }, fetcher);
+    const out = await extractChatFacts(envWith(createSqliteD1()), 'acc_a', { channel: 'chat:web', message: 'How do I rank higher? What should I fix first?' }, fetcher);
     expect(fetcher).not.toHaveBeenCalled();
     expect(out).toMatchObject({ extractor: 'model', candidates: 0, stored: 0 });
   });
@@ -161,8 +162,8 @@ describe('extractChatFacts', () => {
   it('the same fact twice is stored once and logged as NONE', async () => {
     const db = createSqliteD1();
     const env = envWith(db);
-    await extractChatFacts(env, 'acc_a', { message: SOURCE, autoStore: true }, modelReply([facts[0]]));
-    const again = await extractChatFacts(env, 'acc_a', { message: SOURCE, autoStore: true }, modelReply([facts[0]]));
+    await extractChatFacts(env, 'acc_a', { channel: 'chat:web', message: SOURCE, autoStore: true }, modelReply([facts[0]]));
+    const again = await extractChatFacts(env, 'acc_a', { channel: 'chat:web', message: SOURCE, autoStore: true }, modelReply([facts[0]]));
     expect(again).toMatchObject({ stored: 0, duplicates: 1 });
     expect(db.sqlite.prepare(`SELECT COUNT(*) AS n FROM memory_facts`).get().n).toBe(1);
     expect(db.sqlite.prepare(`SELECT event FROM memory_history ORDER BY created_at`).all().map((r: any) => r.event)).toEqual(['ADD', 'NONE']);
@@ -171,15 +172,15 @@ describe('extractChatFacts', () => {
   it('dedupes against an owner rule with the same text and scope (one shared key)', async () => {
     const db = createSqliteD1();
     const env = envWith(db);
-    await rememberConstraint(env, { accountId: 'acc_a', projectId: null, domain: null, text: 'Always answer in plain English', source: 'owner' });
-    const out = await extractChatFacts(env, 'acc_a', { message: SOURCE, autoStore: true }, modelReply([facts[1]]));
+    await rememberConstraint(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_a', projectId: null, domain: null, text: 'Always answer in plain English', source: 'owner' });
+    const out = await extractChatFacts(env, 'acc_a', { channel: 'chat:web', message: SOURCE, autoStore: true }, modelReply([facts[1]]));
     expect(out).toMatchObject({ stored: 0, duplicates: 1 });
   });
 
   it('gives an event fact an expiry and leaves other kinds without one', async () => {
     const db = createSqliteD1();
     const message = 'We are launching our spring menu in Leeds next Friday. We sell sourdough.';
-    await extractChatFacts(envWith(db), 'acc_a', { message, autoStore: true }, modelReply([
+    await extractChatFacts(envWith(db), 'acc_a', { channel: 'chat:web', message, autoStore: true }, modelReply([
       { kind: 'event', text: 'Launching the spring menu in Leeds next Friday', confidence: 0.9 },
       { kind: 'profile', text: 'Sells sourdough', confidence: 0.9 },
     ]));
@@ -193,7 +194,7 @@ describe('extractChatFacts', () => {
     const db = createSqliteD1();
     const insert = db.sqlite.prepare(`INSERT INTO memory_facts (id, account_id, text, source, created_at) VALUES (?, 'acc_a', ?, 'chat', ?)`);
     for (let i = 0; i < CHAT_FACTS_DAILY_CAP; i++) insert.run(`old_${i}`, `old fact ${i}`, Date.now());
-    const out = await extractChatFacts(envWith(db), 'acc_a', { message: SOURCE, autoStore: true }, modelReply([facts[0]]));
+    const out = await extractChatFacts(envWith(db), 'acc_a', { channel: 'chat:web', message: SOURCE, autoStore: true }, modelReply([facts[0]]));
     expect(out).toMatchObject({ stored: 0 });
     expect(db.sqlite.prepare(`SELECT status FROM memory_chat_extractions`).all()).toEqual([{ status: 'pending' }]);
   });
@@ -202,7 +203,7 @@ describe('extractChatFacts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const down = vi.fn(async () => new Response('busy', { status: 503 })) as unknown as typeof fetch;
     const db = createSqliteD1();
-    const out = await extractChatFacts(envWith(db), 'acc_a', { message: 'We always reply within one day to every customer', autoStore: true, projectId: 'p9' }, down);
+    const out = await extractChatFacts(envWith(db), 'acc_a', { channel: 'chat:web', message: 'We always reply within one day to every customer', autoStore: true, projectId: 'p9' }, down);
     expect(out).toMatchObject({ extractor: 'regex', candidates: 1, stored: 1 });
     expect(db.sqlite.prepare(`SELECT kind, project_id FROM memory_facts`).get()).toEqual({ kind: 'fact', project_id: 'p9' });
     expect(warn.mock.calls.map((c) => String(c[0]))).toContain(JSON.stringify({ event: 'memory_extract_failed', status: 503 }));
@@ -213,7 +214,7 @@ describe('extractChatFacts', () => {
     const fetcher = modelReply(facts);
     const env = envWith(createSqliteD1(), { MEMORY_LLM_EXTRACT: 'false' });
     expect(memoryLlmExtractEnabled(env)).toBe(false);
-    const out = await extractChatFacts(env, 'acc_a', { message: 'We always reply within one day to every customer', autoStore: true }, fetcher);
+    const out = await extractChatFacts(env, 'acc_a', { channel: 'chat:web', message: 'We always reply within one day to every customer', autoStore: true }, fetcher);
     expect(fetcher).not.toHaveBeenCalled();
     expect(out).toMatchObject({ extractor: 'regex', candidates: 1 });
   });
@@ -222,7 +223,7 @@ describe('extractChatFacts', () => {
 describe('storeChatFacts', () => {
   it('writes nothing for no candidates', async () => {
     const db = createSqliteD1();
-    expect(await storeChatFacts({ DB: db } as unknown as Env, 'acc_a', [], { extractor: 'regex', autoStore: true })).toEqual({
+    expect(await storeChatFacts({ DB: db } as unknown as Env, 'acc_a', [], { extractor: 'regex', autoStore: true, trust: chatStamp('chat:web') })).toEqual({
       extractionIds: [],
       stored: 0,
       duplicates: 0,

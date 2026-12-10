@@ -1105,6 +1105,8 @@ export async function* streamOracleChat(input: {
   invokeTool?: 'research_keywords';
   /** Confirms paid tool side effects when invokeTool is set. */
   confirmTool?: boolean;
+  /** Most of the message was pasted into the composer. */
+  pasted?: boolean;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: 'token'; text: string }
@@ -1148,6 +1150,7 @@ export async function* streamOracleChat(input: {
         projectId: input.projectId,
         history: input.history,
         surface: isDesktopShell() ? 'desktop' : 'web',
+        ...(input.pasted ? { pasted: true } : {}),
         ...(input.invokeTool ? { invokeTool: input.invokeTool, confirmTool: Boolean(input.confirmTool) } : {}),
       }),
       signal: input.signal,
