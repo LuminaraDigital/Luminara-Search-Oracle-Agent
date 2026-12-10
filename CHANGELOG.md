@@ -5,6 +5,21 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit in Telegram (Track TM2)
+
+- The Orbit phone layout inside the Telegram Mini App, and the bot sending cards, behind the new Worker flag
+  `ORBIT_TELEGRAM` (on in staging, off in production and by default; `/api/health` `orbit.telegram`, true only
+  while the shell is on too). Off, the Mini App and the bot behave exactly as before.
+  Account age cannot be read in a Telegram session, so inside the Mini App the flags alone decide (no
+  `ORBIT_SHELL_SINCE` rule); `?orbit=0` and `?orbit=1` still work. Inside Orbit the classic header and bottom nav
+  do not render. Telegram's safe areas are respected, the chrome colours come from the shared tokens, only one
+  character moves at a time, and upgrade prompts open the Stars-only paywall.
+- Bot: `/home` sends the account's current cards (the same reader as `/api/activity`, at most five messages);
+  `/approvals on|off` opts in to one message when an agent asks for your OK (default off; it names the teammate
+  and the action only). Approval cards have "Show me" (opens the signed-in approval view) and "Not this one"
+  (declines, only for the linked owner of a pending request). There is no approve button in the bot. No
+  migration. Verify: `docs/verify/orbit.md`.
+
 ### Orbit stage (Track TM1.5)
 
 - The rest of the Orbit design on web, behind the new Worker flag `ORBIT_STAGE` (on in staging, off in
