@@ -21,7 +21,7 @@ Atmospheric dark visibility tool (Night Foundry register).
 
 Paper band: dark. Display: classical-serif roman (Instrument Serif). Accent: warm amber-gold.
 
-Tokens live in `tokens.css` (source of truth). Tailwind `gold` / `surface` / `ink` map to the same brand.
+Colour and radius tokens live in `shared/tokens/tokens.json` (source of truth; `npm run tokens:generate` writes `tokens.generated.css`, which `tokens.css` imports, and the Android and Telegram copies). Other tokens stay in `tokens.css`. Tailwind `gold` / `surface` / `ink` map to the same brand.
 
 Accent budget: at most 5% of viewport chromatic area. No second accent hue.
 Ban on marketing: gradient wordmarks (`.gold-text`); glassmorphism panels; fake browser chrome.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://luminarasuite.com/schemas/orbit-card.v1.json",
   "title": "Luminara Orbit card",
-  "description": "The five cards every surface shows (plan 4.5). Source for the TypeScript validator and the generated Kotlin types. Every field is required; a value that was not measured is an explicit null, never 0.",
+  "description": "The five cards every surface shows (plan 4.5). The Worker builds cards; clients only render them and answer by id, and a client never sends a card. Source for the TypeScript validator and the generated TypeScript and Kotlin types. Every field is required; a value that was not measured is an explicit null, never 0. minLength counts what is left after trimming whitespace; maxLength counts Unicode code points.",
   "oneOf": [
     { "$ref": "#/$defs/progress" },
     { "$ref": "#/$defs/approval" },
@@ -11,9 +11,26 @@
     { "$ref": "#/$defs/question" }
   ],
   "$defs": {
-    "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+    "safeText": {
+      "type": "string",
+      "description": "The one text rule for every free-text field, option label and evidence label: no control or format characters (so no bidi marks or NUL), no angle brackets, no link syntax (://) and no www.",
+      "pattern": "^(?![\\s\\S]*(?:://|[Ww][Ww][Ww]\\.))[^<>\\p{Cc}\\p{Cf}]+$"
+    },
+    "text": { "$ref": "#/$defs/safeText", "minLength": 1, "maxLength": 400 },
+    "label": { "$ref": "#/$defs/safeText", "minLength": 1, "maxLength": 120 },
+    "id": {
+      "type": "string",
+      "description": "Opaque id, short enough for a Telegram callback.",
+      "pattern": "^[A-Za-z0-9_-]{8,64}$"
+    },
+    "createdAt": {
+      "type": "string",
+      "description": "ISO date-time in UTC.",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+    },
     "when": {
       "type": ["string", "null"],
+      "description": "ISO date or date-time; null means not set or not measured.",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$",
       "maxLength": 40
     },
@@ -22,23 +39,44 @@
       "additionalProperties": false,
       "required": ["label", "url"],
       "properties": {
-        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "url": { "type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 2000 }
+        "label": { "$ref": "#/$defs/label" },
+        "url": { "type": "string", "description": "https on luminarasuite.com only.", "pattern": "^https://[^\\s]+$", "maxLength": 2000 }
+      }
+    },
+    "cardCost": {
+      "type": ["object", "null"],
+      "description": "null: the action has no cost concept. amount null: not measured. amount 0: free.",
+      "additionalProperties": false,
+      "required": ["amount", "unit"],
+      "properties": {
+        "amount": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000 },
+        "unit": { "type": "string", "enum": ["usd", "credits", "stars"] }
+      }
+    },
+    "questionOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "description": "What comes back when the person picks this option.", "pattern": "^[A-Za-z0-9_-]{1,16}$" },
+        "label": { "$ref": "#/$defs/safeText", "minLength": 1, "maxLength": 80 }
       }
     },
     "progress": {
       "type": "object",
       "x-buttons": ["watch", "stop"],
       "additionalProperties": false,
-      "required": ["version", "kind", "teammate", "project", "step", "done", "total", "started"],
+      "required": ["version", "kind", "id", "createdAt", "teammate", "project", "step", "done", "total", "started"],
       "properties": {
-        "version": { "type": "integer", "const": 1 },
+        "version": { "type": "integer", "const": 1, "minimum": 1, "maximum": 1000 },
         "kind": { "type": "string", "const": "progress" },
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/createdAt" },
         "teammate": { "$ref": "#/$defs/text" },
         "project": { "$ref": "#/$defs/text" },
         "step": { "$ref": "#/$defs/text" },
-        "done": { "type": ["integer", "null"], "minimum": 0 },
-        "total": { "type": ["integer", "null"], "minimum": 0 },
+        "done": { "type": ["integer", "null"], "description": "Steps finished; null when not measured.", "minimum": 0, "maximum": 1000000 },
+        "total": { "type": ["integer", "null"], "description": "Steps planned; null when not measured.", "minimum": 0, "maximum": 1000000 },
         "started": { "$ref": "#/$defs/when" }
       }
     },
@@ -46,15 +84,18 @@
       "type": "object",
       "x-buttons": ["approve", "edit", "decline"],
       "additionalProperties": false,
-      "required": ["version", "kind", "teammate", "action", "target", "why", "cost", "risk", "expires"],
+      "required": ["version", "kind", "id", "createdAt", "requestId", "teammate", "action", "target", "why", "cost", "risk", "expires"],
       "properties": {
-        "version": { "type": "integer", "const": 1 },
+        "version": { "type": "integer", "const": 1, "minimum": 1, "maximum": 1000 },
         "kind": { "type": "string", "const": "approval" },
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/createdAt" },
+        "requestId": { "$ref": "#/$defs/id" },
         "teammate": { "$ref": "#/$defs/text" },
         "action": { "$ref": "#/$defs/text" },
         "target": { "$ref": "#/$defs/text" },
         "why": { "$ref": "#/$defs/text" },
-        "cost": { "type": ["number", "null"], "minimum": 0 },
+        "cost": { "$ref": "#/$defs/cardCost" },
         "risk": { "type": "string", "enum": ["low", "medium", "high"] },
         "expires": { "$ref": "#/$defs/when" }
       }
@@ -63,10 +104,12 @@
       "type": "object",
       "x-buttons": ["open", "share"],
       "additionalProperties": false,
-      "required": ["version", "kind", "teammate", "verdict", "evidence", "checked"],
+      "required": ["version", "kind", "id", "createdAt", "teammate", "verdict", "evidence", "checked"],
       "properties": {
-        "version": { "type": "integer", "const": 1 },
+        "version": { "type": "integer", "const": 1, "minimum": 1, "maximum": 1000 },
         "kind": { "type": "string", "const": "result" },
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/createdAt" },
         "teammate": { "$ref": "#/$defs/text" },
         "verdict": { "$ref": "#/$defs/text" },
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidenceLink" }, "maxItems": 20 },
@@ -77,10 +120,12 @@
       "type": "object",
       "x-buttons": ["do_it", "not_now"],
       "additionalProperties": false,
-      "required": ["version", "kind", "teammate", "action", "reason"],
+      "required": ["version", "kind", "id", "createdAt", "teammate", "action", "reason"],
       "properties": {
-        "version": { "type": "integer", "const": 1 },
+        "version": { "type": "integer", "const": 1, "minimum": 1, "maximum": 1000 },
         "kind": { "type": "string", "const": "suggestion" },
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/createdAt" },
         "teammate": { "$ref": "#/$defs/text" },
         "action": { "$ref": "#/$defs/text" },
         "reason": { "$ref": "#/$defs/text" }
@@ -89,13 +134,15 @@
     "question": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "kind", "teammate", "question", "options"],
+      "required": ["version", "kind", "id", "createdAt", "teammate", "question", "options"],
       "properties": {
-        "version": { "type": "integer", "const": 1 },
+        "version": { "type": "integer", "const": 1, "minimum": 1, "maximum": 1000 },
         "kind": { "type": "string", "const": "question" },
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/createdAt" },
         "teammate": { "$ref": "#/$defs/text" },
         "question": { "$ref": "#/$defs/text" },
-        "options": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "minItems": 2, "maxItems": 6 }
+        "options": { "type": "array", "description": "The question's buttons, 2 to 6; the answer comes back as an option id.", "items": { "$ref": "#/$defs/questionOption" }, "minItems": 2, "maxItems": 6 }
       }
     }
   }

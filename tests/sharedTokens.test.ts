@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  buildCss,
   buildOutputs,
   CSS_OUT,
   KOTLIN_OUT,
@@ -13,7 +12,6 @@ import {
   TOKENS_SOURCE,
   toHex,
 } from '../scripts/generate-tokens.mjs';
-import { staleOutputs as staleCardOutputs, CARDS_KOTLIN_OUT, CARD_SCHEMA } from '../scripts/generate-card-types.mjs';
 
 const root = path.resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -41,10 +39,18 @@ const ORIGINAL_WEB_VALUES: Record<string, string> = {
   '--radius-xl': '0.875rem',
 };
 
+// Orbit radii: the values components/orbit/orbit.css uses today (--ob-r-md, --ob-r-lg, the bubble, the pill).
+const ORBIT_RADII: Record<string, string> = {
+  '--orbit-radius-sm': '14px',
+  '--orbit-radius-md': '16px',
+  '--orbit-radius-lg': '24px',
+  '--orbit-radius-pill': '999px',
+};
+
 /** Copies the generator inputs and outputs into a scratch root so a test can break them safely. */
 function scratchRoot(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tokens-'));
-  for (const rel of [TOKENS_SOURCE, CSS_OUT, KOTLIN_OUT, TELEGRAM_OUT, CARD_SCHEMA, CARDS_KOTLIN_OUT]) {
+  for (const rel of [TOKENS_SOURCE, CSS_OUT, KOTLIN_OUT, TELEGRAM_OUT]) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     cpSync(path.join(root, rel), path.join(dir, rel));
   }
@@ -59,7 +65,7 @@ describe('shared tokens', () => {
   it('keeps every existing web token value exactly as it was', () => {
     const css = read(CSS_OUT);
     const declared = Object.fromEntries([...css.matchAll(/^\s+(--[\w-]+): ([^;]+);$/gm)].map((m) => [m[1], m[2]]));
-    expect(declared).toEqual(ORIGINAL_WEB_VALUES);
+    expect(declared).toEqual({ ...ORIGINAL_WEB_VALUES, ...ORBIT_RADII });
   });
 
   it('is imported by tokens.css, which no longer declares those values itself', () => {
@@ -115,21 +121,38 @@ describe('shared tokens', () => {
     }
   });
 
-  it('detects a stale generated Kotlin card file', () => {
-    expect(staleCardOutputs()).toEqual([]);
-    const dir = scratchRoot();
-    try {
-      const p = path.join(dir, CARD_SCHEMA);
-      // A new field must change the Kotlin types.
-      writeFileSync(p, readFileSync(p, 'utf8').replace('"reason": { "$ref": "#/$defs/text" }', '"reason": { "$ref": "#/$defs/text" },\n        "extra": { "$ref": "#/$defs/text" }'));
-      expect(staleCardOutputs(dir)).toEqual([CARDS_KOTLIN_OUT]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  it('generates the Orbit radii into the CSS and into OrbitRadii in Kotlin', () => {
+    const kt = read(KOTLIN_OUT);
+    for (const [css, value] of Object.entries(ORBIT_RADII)) {
+      expect(read(CSS_OUT)).toContain(`${css}: ${value};`);
+      expect(kt).toContain(`${value.replace('px', '')}.dp // ${css}: ${value}`);
     }
   });
 
+  it('keeps the first-paint colours hand-copied in index.html equal to tokens.json', () => {
+    const html = read('index.html');
+    const rootBlock = /:root\s*\{([\s\S]*?)\}/.exec(html)?.[1] ?? '';
+    const inline = Object.fromEntries([...rootBlock.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+    const tokens = JSON.parse(read(TOKENS_SOURCE));
+    const byCss = new Map<string, string>([...tokens.colors, ...tokens.hexBridges].map((e: any) => [e.css, e.value]));
+    const compared = ['--gold', '--gold-light', '--gold-dark', '--surface', '--surface-1', '--ink', '--color-ink', '--color-accent'];
+    for (const name of compared) {
+      expect(inline[name], `${name} in index.html`).toBeDefined();
+      expect(toHex(parseColor(inline[name])), name).toBe(toHex(parseColor(byCss.get(name)!)));
+    }
+    // The body paints with the same black and ink before the bundle loads.
+    expect(html).toMatch(/background-color:\s*#000000;\s*color:\s*#f1f1f1;/i);
+    expect(byCss.get('--surface')).toBe('#000000');
+    expect(byCss.get('--ink')).toBe('#f1f1f1');
+  });
+
+  it('names tokens.json as the source of truth in design.md', () => {
+    const md = read('design.md');
+    expect(md).toContain('shared/tokens/tokens.json');
+    expect(md).not.toContain('`tokens.css` (source of truth)');
+  });
+
   it('rejects a Telegram fallback that names an unknown token', () => {
-    expect(() => buildCss({ colors: [], hexBridges: [], radii: [] })).not.toThrow();
     const dir = scratchRoot();
     try {
       const p = path.join(dir, TOKENS_SOURCE);

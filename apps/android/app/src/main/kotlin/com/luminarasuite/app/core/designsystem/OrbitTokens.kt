@@ -28,4 +28,8 @@ object OrbitColors {
 
 object OrbitRadii {
     val Xl = 14.dp // --radius-xl: 0.875rem
+    val OrbitSm = 14.dp // --orbit-radius-sm: 14px
+    val OrbitMd = 16.dp // --orbit-radius-md: 16px
+    val OrbitLg = 24.dp // --orbit-radius-lg: 24px
+    val OrbitPill = 999.dp // --orbit-radius-pill: 999px
 }

@@ -22,4 +22,10 @@
   --ink: #f1f1f1;
 
   --radius-xl: 0.875rem;
+
+  /* Orbit surface radii (plan section 5); the values components/orbit/orbit.css uses today */
+  --orbit-radius-sm: 14px;
+  --orbit-radius-md: 16px;
+  --orbit-radius-lg: 24px;
+  --orbit-radius-pill: 999px;
 }
