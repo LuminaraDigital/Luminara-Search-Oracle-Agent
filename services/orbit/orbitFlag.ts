@@ -49,8 +49,9 @@ export function orbitPending(i: {
 }): boolean {
   if (i.authLoading || !i.signedIn || i.choice === 'off') return false;
   if (i.choice === 'on') return !i.healthReady;
-  // Inside Telegram there is no account age to wait for: the flags decide as soon as health is known.
-  if (i.inTelegram) return false;
+  // Inside Telegram there is no account age to wait for, but the answer is still awaited: until health is
+  // known the app shows the loader, so the Mini App never flashes the classic shell and then switches.
+  if (i.inTelegram) return !i.healthReady;
   return Boolean(i.health?.enabled) && !i.ageReady;
 }
 
