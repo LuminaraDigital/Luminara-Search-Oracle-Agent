@@ -29,7 +29,7 @@ import { saveAgentReport } from '../worker/agentReportService';
 import { handleMcpRequest } from '../worker/mcpServer';
 import { resolveMcpUser } from '../worker/apiAccess';
 import { guardApiRoute } from '../worker/authMiddleware';
-import { createActionRequest, TOOL_GOVERNANCE } from '../worker/mcpGovernance';
+import { createActionRequest, createPublishRequest, TOOL_GOVERNANCE } from '../worker/mcpGovernance';
 import { AGENTIC_MEMORY_MCP_TOOLS } from '../worker/mcpAgenticMemoryTools';
 import { rememberScopedFact } from '../worker/unifiedMemoryRouter';
 import { SelfDrivingHabitatBar } from '../components/audit/SelfDrivingHabitatBar';
@@ -773,6 +773,12 @@ describe('Handoff packet and routes', () => {
       toolName: 'prepare_cms_mcp_call',
       projectId: 'proj_1',
       args: { domain: 'acmesolar.com.au' },
+    });
+    // A publish approval is decided on its own card, so this list, whose buttons call the tool routes, leaves it out.
+    await createPublishRequest(env, {
+      accountId: 'acc_growth',
+      projectId: 'proj_1',
+      args: { assetId: 'asset_1', bodyHash: 'a'.repeat(64), target: 'wordpress', connectionId: 'conn_1', scheduledFor: null },
     });
     const statusRes = await handleAgentHabitatRoute(
       new Request('https://luminarasuite.com/api/agent-habitat/status?domain=acmesolar.com.au'),
