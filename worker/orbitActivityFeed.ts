@@ -115,7 +115,7 @@ function day(ms: unknown): string | null {
 }
 
 /** Fixer for CMS changes, Auditor for site checks and the hosted browser, Coach for memory and decisions, otherwise Luminara. */
-function teammateForTool(toolName: string): string {
+export function teammateForTool(toolName: string): string {
   if (toolName === 'prepare_cms_mcp_call') return 'Fixer';
   if (toolName.startsWith('browse_') || toolName.startsWith('browser_')) return 'Auditor';
   if (toolName === 'review_dream_proposal') return 'Coach';

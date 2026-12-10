@@ -14,6 +14,7 @@ import {
   clampLimit,
   isoWeekKey,
   type ApprovalRow,
+  type ActivityResponse,
   type AuditRunRow,
   type DecisionRow,
   type PreparedAssetRow,
@@ -24,9 +25,9 @@ const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const NO_STORE = { 'cache-control': 'private, no-store' };
 
-type Scope = { accountId: string; projectId: string | null; domains: [string, string] | null };
+export type ActivityScope = { accountId: string; projectId: string | null; domains: [string, string] | null };
 
-function approvalsQuery(scope: Scope, now: number, limit: number): { sql: string; params: unknown[] } {
+function approvalsQuery(scope: ActivityScope, now: number, limit: number): { sql: string; params: unknown[] } {
   const byProject = scope.projectId ? ' AND r.project_id = ?' : '';
   return {
     sql: `SELECT r.id, r.tool_name, r.status, r.expires_at, r.created_at, p.domain AS domain
@@ -38,7 +39,7 @@ function approvalsQuery(scope: Scope, now: number, limit: number): { sql: string
   };
 }
 
-function runsQuery(scope: Scope, statuses: string[], limit: number): { sql: string; params: unknown[] } {
+function runsQuery(scope: ActivityScope, statuses: string[], limit: number): { sql: string; params: unknown[] } {
   const marks = statuses.map(() => '?').join(', ');
   const byProject = scope.projectId && scope.domains ? ' AND (project_id = ? OR domain IN (?, ?))' : '';
   return {
@@ -51,7 +52,7 @@ function runsQuery(scope: Scope, statuses: string[], limit: number): { sql: stri
   };
 }
 
-function decisionsQuery(scope: Scope, weekKey: string): { sql: string; params: unknown[] } {
+function decisionsQuery(scope: ActivityScope, weekKey: string): { sql: string; params: unknown[] } {
   const byProject = scope.projectId && scope.domains ? ' AND (project_id = ? OR domain IN (?, ?))' : '';
   return {
     sql: `SELECT id, title, why_text, status, week_key, updated_at
@@ -63,7 +64,7 @@ function decisionsQuery(scope: Scope, weekKey: string): { sql: string; params: u
 }
 
 /** prepared_assets has no domain: inside a project it is reached through its finding or its weekly decision, always in the account. */
-function assetsQuery(scope: Scope): { sql: string; params: unknown[] } {
+function assetsQuery(scope: ActivityScope): { sql: string; params: unknown[] } {
   const scoped = scope.projectId && scope.domains;
   return {
     sql: `SELECT pa.id, pa.kind, pa.title, pa.status, pa.updated_at
@@ -87,6 +88,31 @@ async function rows<T>(db: D1Database, q: { sql: string; params: unknown[] }): P
   return res.results ?? [];
 }
 
+/**
+ * The account's cards, newest first: at most five queries, every one filtered by `scope.accountId`.
+ * Shared by GET /api/activity and the bot's /home, so both show the same rows.
+ */
+export async function readActivityCards(db: D1Database, scope: ActivityScope, limit: number, now = Date.now()): Promise<ActivityResponse> {
+  const [approvals, runningRuns, finishedRuns, decisions, assets] = await Promise.all([
+    rows<ApprovalRow>(db, approvalsQuery(scope, now, limit)),
+    rows<AuditRunRow>(db, runsQuery(scope, ['running'], limit)),
+    rows<AuditRunRow>(db, runsQuery(scope, ['completed', 'failed'], limit)),
+    rows<DecisionRow>(db, decisionsQuery(scope, isoWeekKey(now))),
+    rows<PreparedAssetRow>(db, assetsQuery(scope)),
+  ]);
+
+  return buildActivityCards({
+    now,
+    limit,
+    approvals,
+    runningRuns,
+    finishedRuns,
+    decisions,
+    assets,
+    toolInfo: (toolName) => ({ risk: governanceFor(toolName).risk, consequence: approvalConsequence(toolName) }),
+  });
+}
+
 function fail(status: number, error: string, code: string) {
   return json({ ok: false, error, code }, status, NO_STORE);
 }
@@ -104,7 +130,7 @@ export async function handleActivityRoute(request: Request, env: Env, path: stri
   const params = new URL(request.url).searchParams;
   const limit = clampLimit(params.get('limit'));
   const rawProject = params.get('project');
-  let scope: Scope = { accountId, projectId: null, domains: null };
+  let scope: ActivityScope = { accountId, projectId: null, domains: null };
   if (rawProject !== null) {
     if (!PROJECT_ID_RE.test(rawProject)) {
       return fail(400, 'project must be a project id (letters, digits, - and _, up to 64 characters)', 'BAD_REQUEST');
@@ -116,25 +142,6 @@ export async function handleActivityRoute(request: Request, env: Env, path: stri
     scope = { accountId, projectId: project.id, domains: [bare, `www.${bare}`] };
   }
 
-  const now = Date.now();
-  const db = env.DB;
-  const [approvals, runningRuns, finishedRuns, decisions, assets] = await Promise.all([
-    rows<ApprovalRow>(db, approvalsQuery(scope, now, limit)),
-    rows<AuditRunRow>(db, runsQuery(scope, ['running'], limit)),
-    rows<AuditRunRow>(db, runsQuery(scope, ['completed', 'failed'], limit)),
-    rows<DecisionRow>(db, decisionsQuery(scope, isoWeekKey(now))),
-    rows<PreparedAssetRow>(db, assetsQuery(scope)),
-  ]);
-
-  const body = buildActivityCards({
-    now,
-    limit,
-    approvals,
-    runningRuns,
-    finishedRuns,
-    decisions,
-    assets,
-    toolInfo: (toolName) => ({ risk: governanceFor(toolName).risk, consequence: approvalConsequence(toolName) }),
-  });
+  const body = await readActivityCards(env.DB, scope, limit);
   return json(body, 200, NO_STORE);
 }
