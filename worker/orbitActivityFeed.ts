@@ -5,8 +5,10 @@
  *
  * Honesty: every value on a card comes from a stored row. A value that is not stored is null, never 0.
  * Every card is run through validateCard from shared/cards; one that fails is left out.
+ * An Approval card is a pointer: nobody approves from it. The client opens the signed-in approval view.
  */
 import { CARD_SCHEMA_VERSION, validateCard, type OrbitCard } from '../shared/cards';
+import { isoWeekKey } from '../services/referrals/rules';
 
 export const ACTIVITY_DEFAULT_LIMIT = 20;
 export const ACTIVITY_MAX_LIMIT = 50;
@@ -55,17 +57,18 @@ export type PreparedAssetRow = {
   updated_at: number;
 };
 
-export type ToolInfo = { risk: ToolRisk; consequence: string };
+export type ToolInfo = { risk: ToolRisk };
 
 export type ActivityInput = {
   now: number;
+  /** Already clamped by clampLimit. */
   limit: number;
   approvals: ApprovalRow[];
   runningRuns: AuditRunRow[];
   finishedRuns: AuditRunRow[];
   decisions: DecisionRow[];
   assets: PreparedAssetRow[];
-  /** Risk and the owner-facing consequence text for a tool, from the governance catalogue. */
+  /** Risk class of a tool, from the governance catalogue. */
   toolInfo: (toolName: string) => ToolInfo;
 };
 
@@ -78,20 +81,11 @@ export function clampLimit(raw: string | null): number {
   return Math.min(Math.max(Math.trunc(n), 1), ACTIVITY_MAX_LIMIT);
 }
 
-/** ISO week key as weekly_decisions.week_key is written (YYYY-Www), computed in UTC. */
-export function isoWeekKey(now: number): string {
-  const d = new Date(now);
-  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dayNum = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
-
 /**
  * Stored text, made to satisfy the card text rule: no control or format characters, no angle brackets,
- * no "://" and no "www.". Whitespace collapsed, cut to `max` characters. Empty in, fallback out.
+ * no "://" and no "www.". Also no Markdown link or code syntax and no mailto: or javascript: scheme, because
+ * a client may render card text as Markdown. Bare hosts such as robots.txt stay. Whitespace collapsed, cut to
+ * `max` characters. Empty in, fallback out. Clients still escape card text for their own surface.
  */
 export function cardText(raw: unknown, max: number, fallback: string): string {
   const flat = String(raw ?? '')
@@ -99,11 +93,22 @@ export function cardText(raw: unknown, max: number, fallback: string): string {
     .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
     .replace(/[<>]/g, ' ')
     .replace(/:\/\//g, ' ')
+    .replace(/\b(?:mailto|javascript):/gi, ' ')
+    .replace(/\]\(([^)]*)\)/g, ' $1 ')
+    .replace(/[[\]`]/g, ' ')
     .replace(/www\./gi, 'www ')
     .replace(/\s+/g, ' ')
     .trim();
   const cut = [...flat].slice(0, max).join('').trim();
   return cut || fallback;
+}
+
+const HOST_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/** A stored hostname, bare: a leading www. is dropped because the card text rule forbids "www.". Anything that is not a hostname gets the fallback. */
+export function cardHost(raw: unknown, fallback: string): string {
+  const host = String(raw ?? '').trim().toLowerCase().replace(/^www\./, '');
+  return HOST_RE.test(host) && !host.includes('www.') ? host : fallback;
 }
 
 function iso(ms: unknown): string | null {
@@ -114,20 +119,42 @@ function day(ms: unknown): string | null {
   return iso(ms)?.slice(0, 10) ?? null;
 }
 
+const isBrowserTool = (toolName: string) => toolName.startsWith('browse_') || toolName.startsWith('browser_');
+
 /** Fixer for CMS changes, Auditor for site checks and the hosted browser, Coach for memory and decisions, otherwise Luminara. */
 function teammateForTool(toolName: string): string {
   if (toolName === 'prepare_cms_mcp_call') return 'Fixer';
-  if (toolName.startsWith('browse_') || toolName.startsWith('browser_')) return 'Auditor';
+  if (isBrowserTool(toolName)) return 'Auditor';
   if (toolName === 'review_dream_proposal') return 'Coach';
   return 'Luminara';
 }
+
+/** Plain-words labels with the meaning of the web's (components/orbit/useActionRequests.ts); other tools fall back to their name. */
+const ACTION_LABELS: Record<string, string> = {
+  prepare_cms_mcp_call: 'prepare a change to your website',
+  browse_goal: 'let the hosted browser carry out a goal',
+  browse_act: 'let the hosted browser act on a page',
+  browse_close: 'close a hosted browser session',
+  decide_booking_signoff: 'decide on a proposed appointment',
+  review_dream_proposal: 'decide on a memory proposal',
+  crm_bridge_push_record: 'push a record to your connected CRM',
+};
+
+const KIND_OF_ACTION: Record<ToolRisk, string> = {
+  read: 'A read-only action.',
+  write: 'An action that can change something.',
+  destructive: 'An action that needs your approval first.',
+};
 
 const RISK_OF: Record<ToolRisk, 'low' | 'medium' | 'high'> = { read: 'low', write: 'medium', destructive: 'high' };
 
 function approvalCard(row: ApprovalRow, now: number, toolInfo: ActivityInput['toolInfo']): unknown {
   const createdAt = iso(row.created_at);
   if (!createdAt || row.status !== 'pending' || !(row.expires_at > now)) return null;
-  const info = toolInfo(row.tool_name);
+  const risk = toolInfo(row.tool_name).risk;
+  const host = cardHost(row.domain, '');
+  // The project is where the request was filed. A hosted browser may visit another site, so it is never named as the target.
+  const target = isBrowserTool(row.tool_name) ? (host ? `for your project ${host}` : 'for no project') : host || 'no project';
   return {
     version: CARD_SCHEMA_VERSION,
     kind: 'approval',
@@ -135,12 +162,12 @@ function approvalCard(row: ApprovalRow, now: number, toolInfo: ActivityInput['to
     createdAt,
     requestId: row.id,
     teammate: teammateForTool(row.tool_name),
-    action: cardText(`run ${row.tool_name.replace(/_/g, ' ')}`, 400, 'run a tool'),
-    target: cardText(row.domain, 400, 'no project'),
-    why: cardText(info.consequence, 400, 'The agent asked to run this action once.'),
+    action: ACTION_LABELS[row.tool_name] ?? cardText(`run ${row.tool_name.replace(/_/g, ' ')}`, 400, 'run a tool'),
+    target,
+    why: `${KIND_OF_ACTION[risk] ?? KIND_OF_ACTION.write} Open it to see the details before you decide.`,
     // mcp_action_requests stores no cost.
     cost: null,
-    risk: RISK_OF[info.risk] ?? 'medium',
+    risk: RISK_OF[risk] ?? 'medium',
     expires: iso(row.expires_at),
   };
 }
@@ -156,7 +183,7 @@ function progressCard(row: AuditRunRow, now: number): unknown {
     id: `prog_${row.id}`,
     createdAt,
     teammate: 'Auditor',
-    project: cardText(row.domain, 400, 'your site'),
+    project: cardHost(row.domain, 'your site'),
     step: 'Running the audit',
     // No step counts are stored for an audit run.
     done: null,
@@ -170,10 +197,11 @@ function resultCard(row: AuditRunRow): unknown {
   const finished = row.completed_at ?? row.updated_at ?? row.created_at;
   const createdAt = iso(finished);
   if (!createdAt) return null;
-  const domain = cardText(row.domain, 120, 'your site');
+  const domain = cardHost(row.domain, 'your site');
   let verdict: string;
-  if (row.status === 'failed') verdict = `The audit of ${domain} did not finish`;
+  if (row.status === 'failed') verdict = `The audit of ${domain} could not finish.`;
   else if (row.measurement_status === 'measured') verdict = `The audit of ${domain} finished and its domain overview was measured`;
+  else if (row.measurement_status === 'estimated') verdict = `The audit of ${domain} finished and its domain overview was estimated`;
   else verdict = `The audit of ${domain} finished, but its domain overview was not measured`;
   return {
     version: CARD_SCHEMA_VERSION,
@@ -235,7 +263,8 @@ function newestFirst(a: OrbitCard, b: OrbitCard): number {
 
 export function buildActivityCards(input: ActivityInput): ActivityResponse {
   const { now, toolInfo } = input;
-  const thisWeek = isoWeekKey(now);
+  const thisWeek = isoWeekKey(new Date(now));
+  // Suggestions sort by their row's last update.
   const suggestions = valid([
     ...input.decisions.map((r) => decisionCard(r, thisWeek)),
     ...input.assets.map((r) => assetCard(r)),
@@ -249,6 +278,6 @@ export function buildActivityCards(input: ActivityInput): ActivityResponse {
     ...suggestions,
   ]
     .sort(newestFirst)
-    .slice(0, Math.min(Math.max(1, input.limit), ACTIVITY_MAX_LIMIT));
+    .slice(0, input.limit);
   return { version: CARD_SCHEMA_VERSION, cards, generatedAt: new Date(now).toISOString() };
 }

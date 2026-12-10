@@ -4,22 +4,26 @@
  * filters in the SQL are what is under test.
  */
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
+import { createApiKey } from '../worker/apiKeyService';
+import { mintOpaqueSession } from '../worker/opaqueSession';
 import { createProject } from '../worker/projectService';
 import {
   buildActivityCards,
+  cardHost,
   cardText,
   clampLimit,
-  isoWeekKey,
   type ActivityInput,
   type ApprovalRow,
   type AuditRunRow,
 } from '../worker/orbitActivityFeed';
+import { isoWeekKey as weekKeyOf } from '../services/referrals/rules';
 import { validateCard, type OrbitCard } from '../shared/cards';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
+const isoWeekKey = (ms: number) => weekKeyOf(new Date(ms));
 const botToken = '123456:ORBIT_ACTIVITY';
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const MIN = 60_000;
@@ -126,9 +130,7 @@ const seed = {
 };
 
 const toolInfo: ActivityInput['toolInfo'] = (name) =>
-  name === 'prepare_cms_mcp_call'
-    ? { risk: 'destructive', consequence: "A change to your website's CMS will be prepared from the details below." }
-    : { risk: 'write', consequence: 'The agent will run this action once, with the details below.' };
+  name === 'prepare_cms_mcp_call' ? { risk: 'destructive' } : { risk: 'write' };
 
 const approvalRow: ApprovalRow = {
   id: '3f1c9a52-8d4e-4b7a-9c1e-0a1b2c3d4e5f',
@@ -240,7 +242,77 @@ describe('buildActivityCards', () => {
     expect([clampLimit(null), clampLimit(''), clampLimit('abc'), clampLimit('0'), clampLimit('-4'), clampLimit('7.9'), clampLimit('500')]).toEqual([20, 20, 20, 1, 1, 7, 50]);
     const many = Array.from({ length: 60 }, (_, i) => ({ ...approvalRow, id: `req-${String(i).padStart(8, '0')}`, created_at: NOW - i * 1000 }));
     expect(build({ approvals: many, limit: 5 }).cards).toHaveLength(5);
-    expect(build({ approvals: many, limit: 500 }).cards).toHaveLength(50);
+  });
+  it('words an approval as a pointer: plain action, card-safe why, and never the project as the site a browser visits', () => {
+    const out = build({
+      approvals: [
+        approvalRow,
+        { ...approvalRow, id: 'req-browse-0001', tool_name: 'browse_goal', created_at: NOW - 2 * MIN },
+        { ...approvalRow, id: 'req-browse-0002', tool_name: 'browse_goal', domain: null, created_at: NOW - 3 * MIN },
+        { ...approvalRow, id: 'req-other-00001', tool_name: 'some_new_tool', created_at: NOW - 4 * MIN },
+      ],
+    });
+    const by = (id: string) => out.cards.find((c) => c.id === `appr_${id}`) as Extract<OrbitCard, { kind: 'approval' }>;
+    expect(by(approvalRow.id)).toMatchObject({ action: 'prepare a change to your website', target: 'acme.io' });
+    expect(by('req-browse-0001')).toMatchObject({ action: 'let the hosted browser carry out a goal', target: 'for your project acme.io', teammate: 'Auditor' });
+    expect(by('req-browse-0002').target).toBe('for no project');
+    expect(by('req-other-00001').action).toBe('run some new tool');
+    for (const c of out.cards) {
+      const a = c as Extract<OrbitCard, { kind: 'approval' }>;
+      expect(a.why).toMatch(/Open it to see the details before you decide\.$/);
+      expect(a.why).not.toMatch(/below/i);
+    }
+  });
+
+  it('strips Markdown link and code syntax and risky schemes, but keeps bare hosts', () => {
+    expect(cardText('[click](javascript:alert(1)) now', 100, 'x')).not.toMatch(/[[\]`]|javascript:|\]\(/i);
+    expect(cardText('see `code` and [a]', 100, 'x')).toBe('see code and a');
+    expect(cardText('[a](b) and (c)', 100, 'x')).toBe('a b and (c)');
+    expect(cardText('Mail MAILTO:a@b.io or JavaScript:void(0)', 100, 'x')).not.toMatch(/mailto:|javascript:/i);
+    expect(cardText('fix robots.txt and schema.org markup (today)', 100, 'x')).toBe('fix robots.txt and schema.org markup (today)');
+    const out = build({ decisions: [{ id: 'decmd001', title: 'Update [home](mailto:a@b.io) `now`', why_text: null, status: 'open', week_key: isoWeekKey(NOW), updated_at: NOW }] });
+    expect((out.cards[0] as Extract<OrbitCard, { kind: 'suggestion' }>).action).not.toMatch(/[[\]`]|mailto:/i);
+  });
+
+  it('passes a stored hostname through a hostname check instead of the text cleaner', () => {
+    expect(cardHost('www.acme.io', 'f')).toBe('acme.io');
+    expect(cardHost(' Acme.IO ', 'f')).toBe('acme.io');
+    expect(cardHost('xn--bcher-kva.example', 'f')).toBe('xn--bcher-kva.example');
+    for (const bad of ['evil.io/<b>', 'a b.io', 'https://x.io', 'a.www.b.io', '-bad.io', '', null]) expect(cardHost(bad, 'f')).toBe('f');
+    const out = build({
+      runningRuns: [{ ...runRow, id: 'aud_running00001', domain: 'www.acme.io', status: 'running', completed_at: null }],
+      finishedRuns: [{ ...runRow, domain: 'bad host!' }],
+    });
+    expect((out.cards.find((c) => c.kind === 'progress') as Extract<OrbitCard, { kind: 'progress' }>).project).toBe('acme.io');
+    expect((out.cards.find((c) => c.kind === 'result') as Extract<OrbitCard, { kind: 'result' }>).verdict).toContain('audit of your site');
+  });
+
+  it('words failed and estimated runs', () => {
+    const out = build({
+      finishedRuns: [
+        { ...runRow, id: 'aud_failed000001', status: 'failed', measurement_status: null },
+        { ...runRow, id: 'aud_estimated001', measurement_status: 'estimated', completed_at: NOW - 6 * MIN },
+      ],
+    });
+    const verdict = (id: string) => (out.cards.find((c) => c.id === `result_${id}`) as Extract<OrbitCard, { kind: 'result' }>).verdict;
+    expect(verdict('aud_failed000001')).toBe('The audit of acme.io could not finish.');
+    expect(verdict('aud_estimated001')).toContain('was estimated');
+    expect(verdict('aud_estimated001')).not.toContain('not measured');
+  });
+
+  it('uses the ISO week across year boundaries', () => {
+    const cases: Array<[string, string]> = [
+      ['2026-12-31T12:00:00Z', '2026-W53'],
+      ['2027-01-01T00:00:00Z', '2026-W53'],
+      ['2027-01-04T00:00:00Z', '2027-W01'],
+      ['2024-12-30T12:00:00Z', '2025-W01'],
+    ];
+    for (const [at, week] of cases) {
+      const now = Date.parse(at);
+      expect(isoWeekKey(now), at).toBe(week);
+      const out = build({ now, decisions: [{ id: 'decweek1', title: 'T', why_text: 'w', status: 'open', week_key: week, updated_at: now - MIN }] });
+      expect(out.cards, at).toHaveLength(1);
+    }
   });
 });
 
@@ -388,6 +460,127 @@ describe('GET /api/activity', () => {
     await seed.asset(env, { id: 'asset-mine-0001', account: '88001', decision: 'dec-theirs-001' });
     const scoped = await get(env, `?project=${mine.project.id}`);
     expect(scoped.body.cards).toEqual([]);
+  });
+
+  it('keeps two projects on one domain apart, and shows a row with no project to both', async () => {
+    const env = makeEnv();
+    const a = await createProject(env, '88001', { domain: 'acme.io', name: 'Acme A', clientId: 'client-a' });
+    const b = await createProject(env, '88001', { domain: 'acme.io', name: 'Acme B', clientId: 'client-b' });
+    if (!a.ok || !b.ok) throw new Error('setup');
+    expect(a.project.id).not.toBe(b.project.id);
+    await seed.approval(env, { id: 'req-a-000001', user: '88001', project: a.project.id });
+    await seed.audit(env, { id: 'aud_a_0000001', account: '88001', status: 'completed', completed: Date.now(), project: a.project.id, domain: 'acme.io' });
+    await seed.audit(env, { id: 'aud_none_00001', account: '88001', status: 'completed', completed: Date.now(), project: null, domain: 'acme.io' });
+    await seed.decision(env, { id: 'dec-a-000001', account: '88001', project: a.project.id, domain: 'acme.io' });
+    await seed.asset(env, { id: 'asset-a-00001', account: '88001', decision: 'dec-a-000001' });
+    const ids = async (project: string) => ((await get(env, `?project=${project}`)).body.cards as OrbitCard[]).map((c) => c.id).sort();
+    expect(await ids(a.project.id)).toEqual(['appr_req-a-000001', 'asset_asset-a-00001', 'dec_dec-a-000001', 'result_aud_a_0000001', 'result_aud_none_00001']);
+    expect(await ids(b.project.id)).toEqual(['result_aud_none_00001']);
+  });
+
+  it('still answers when one source fails, and logs only the table name', async () => {
+    const env = makeEnv();
+    await seed.approval(env, { id: 'req-live-0001', user: '88001' });
+    await seed.decision(env, { id: 'dec-0001', account: '88001' });
+    await seed.asset(env, { id: 'asset-0001', account: '88001' });
+    (env.DB as unknown as { sqlite: { exec: (s: string) => void } }).sqlite.exec('DROP TABLE prepared_assets');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await get(env, '');
+      expect(res.status).toBe(200);
+      expect((res.body.cards as OrbitCard[]).map((c) => c.id).sort()).toEqual(['appr_req-live-0001', 'dec_dec-0001']);
+      const logged = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('orbit_activity_source_failed'));
+      expect(logged).toEqual([JSON.stringify({ event: 'orbit_activity_source_failed', table: 'prepared_assets' })]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('bounds the running query in SQL, so stale running rows cannot push out a live one', async () => {
+    const env = makeEnv();
+    const now = Date.now();
+    await seed.audit(env, { id: 'aud_live_000001', account: '88001', status: 'running', created: now - 40 * MIN, updated: now - MIN });
+    for (let i = 0; i < 3; i++) {
+      await seed.audit(env, { id: `aud_stale_00000${i}`, account: '88001', status: 'running', created: now - (5 + i) * MIN, updated: now - (35 + i) * MIN });
+    }
+    await seed.audit(env, { id: 'aud_nullupd_0001', account: '88001', status: 'running', created: now - 90 * MIN, updated: null });
+    const res = await get(env, '?limit=1');
+    expect((res.body.cards as OrbitCard[]).map((c) => c.id)).toEqual(['prog_aud_live_000001']);
+  });
+
+  it('answers 429 after 60 requests a minute from one account', async () => {
+    const env = makeEnv();
+    const call = async (n: number) => {
+      const headers = new Headers({ 'cf-connecting-ip': `203.0.113.${n % 250}`, 'x-telegram-init-data': signInitData(88001, 'Owner') });
+      return worker.fetch(new Request('https://luminarasuite.com/api/activity', { headers }), env, ctx);
+    };
+    for (let i = 0; i < 60; i++) expect((await call(i)).status, `request ${i + 1}`).toBe(200);
+    const limited = await call(61);
+    expect(limited.status).toBe(429);
+    // Another account is not limited by this one.
+    expect((await get(env, '', 88002)).status).toBe(200);
+  });
+
+  it('answers 405 to a non-GET method when the flag is on, and 404 when it is off', async () => {
+    for (const [flag, status] of [['true', 405], ['false', 404]] as const) {
+      const env = makeEnv(flag);
+      const res = await worker.fetch(
+        new Request('https://luminarasuite.com/api/activity', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': '203.0.113.61', 'x-telegram-init-data': signInitData(88001, 'Owner') },
+        }),
+        env,
+        ctx,
+      );
+      expect(res.status).toBe(status);
+    }
+  });
+
+  it('refuses an MCP token, an API key and a habitat token, and accepts cookie sessions', async () => {
+    const env = makeEnv();
+    await seed.approval(env, { id: 'req-tg-000001', user: '88001' });
+    await seed.approval(env, { id: 'req-fb-000001', user: 'fb:uid-1' });
+    const key = await createApiKey(env, { id: '88001', source: 'telegram' } as never, 'test');
+    if (!key.ok) throw new Error('setup');
+    const minted = await worker.fetch(
+      new Request('https://luminarasuite.com/api/agent-habitat/tokens', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '203.0.113.62', 'x-telegram-init-data': signInitData(88001, 'Owner'), 'content-type': 'application/json' },
+        body: JSON.stringify({ domain: 'acme.io', maxRisk: 'read' }),
+      }),
+      env,
+      ctx,
+    );
+    const habitat = ((await minted.json()) as { token?: string }).token;
+    const bearer = async (token: string) => {
+      const res = await worker.fetch(
+        new Request('https://luminarasuite.com/api/activity', { headers: { 'cf-connecting-ip': '203.0.113.63', authorization: `Bearer ${token}` } }),
+        env,
+        ctx,
+      );
+      return res.status;
+    };
+    expect(await bearer(key.key)).toBe(401);
+    expect(await bearer(habitat ?? 'lm_hab_missing')).toBe(401);
+    expect(await bearer('mcp_0123456789abcdef0123456789abcdef')).toBe(401);
+    const cookie = async (uid: string) => {
+      const sid = await mintOpaqueSession(env, { uid });
+      const res = await worker.fetch(
+        new Request('https://luminarasuite.com/api/activity', { headers: { 'cf-connecting-ip': '203.0.113.64', cookie: `__session=${sid}` } }),
+        env,
+        ctx,
+      );
+      return { status: res.status, ids: ((await res.json()) as { cards?: OrbitCard[] }).cards?.map((c) => c.id) };
+    };
+    expect(await cookie('tg:88001')).toEqual({ status: 200, ids: ['appr_req-tg-000001'] });
+    expect(await cookie('uid-1')).toEqual({ status: 200, ids: ['appr_req-fb-000001'] });
+  });
+
+  it('writes card text a client can show as plain text', async () => {
+    const env = makeEnv();
+    await seed.decision(env, { id: 'dec-md-0001', account: '88001', title: 'Fix [home](javascript:alert(1)) `now`' });
+    const res = await get(env, '');
+    expect(res.text).not.toMatch(/\]\(|`|javascript:/i);
   });
 
   it('runs the same number of queries however many rows exist', async () => {
