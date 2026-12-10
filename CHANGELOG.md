@@ -24,6 +24,12 @@ the owner's release.
   longer blocks scrolling, the keyboard no longer covers fields, and the Inbox switch, errors and
   disabled Approve button are read out by screen readers. Requests to override a spend budget are
   decided on the web, not in the app.
+- Structure review: one mode decision (`OrbitGate`), a plain navigator with tests, the approval
+  type now comes from an optional `actionType` on the request details (no tool names in the app;
+  until the Worker sends it every approval needs the confirm), one place ends approval checks when
+  the session ends, sealed states for the Inbox, and screens split into smaller files. Evidence
+  links are checked with OkHttp. The Kotlin token and card outputs lost unused aliases; the web and
+  Telegram outputs are unchanged.
 
 ### Shared tokens and cards (Track TM0b)
 

@@ -1,7 +1,7 @@
 package com.luminarasuite.app.core.orbit
 
-/** The three teammates that exist today (plan section 4.2). Analyst and Prospector come later. */
-enum class Teammate(
+/** The three teammates that exist today. Analyst and Prospector come later. */
+internal enum class Teammate(
     val displayName: String,
     val job: String,
 ) {
@@ -18,7 +18,7 @@ enum class Teammate(
 }
 
 /** The four states drive the drawing, and always have words too, so colour and motion never carry state alone. */
-enum class CrewState(
+internal enum class CrewState(
     val words: String,
 ) {
     RESTING("resting"),
@@ -28,33 +28,10 @@ enum class CrewState(
 }
 
 /** "Auditor, working": the accessible name of a character. */
-fun crewDescription(
+internal fun crewDescription(
     teammate: Teammate,
     state: CrewState,
 ): String = "${teammate.displayName}, ${state.words}"
 
-/**
- * At most one character animates at a time. The one that most needs a look wins: needs you, then
- * working, then done, then resting. Ties go to the earlier one. Returns its index, or null for none.
- */
-fun animatedCrewIndex(states: List<CrewState>): Int? {
-    val priority = listOf(CrewState.NEEDS_YOU, CrewState.WORKING, CrewState.DONE, CrewState.RESTING)
-    for (wanted in priority) {
-        val index = states.indexOf(wanted)
-        if (index >= 0) return index
-    }
-    return null
-}
-
-/**
- * Motion is allowed only when the system animator scale is above zero ("remove animations"),
- * battery saver is off, and the screen is resumed. Anything else draws the still version.
- */
-fun animationsAllowed(
-    animatorDurationScale: Float,
-    resumed: Boolean,
-    powerSave: Boolean,
-): Boolean = animatorDurationScale > 0f && resumed && !powerSave
-
 /** How many times "needs you" bobs before it settles to a still ring. */
-const val NEEDS_YOU_BOBS = 3
+internal const val NEEDS_YOU_BOBS = 3

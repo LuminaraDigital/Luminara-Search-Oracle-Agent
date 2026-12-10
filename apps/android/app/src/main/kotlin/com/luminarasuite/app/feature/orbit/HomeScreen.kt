@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,7 +44,6 @@ import com.luminarasuite.app.core.designsystem.OrbitRadii
 import com.luminarasuite.app.core.orbit.CrewState
 import com.luminarasuite.app.core.orbit.HomeFeed
 import com.luminarasuite.app.core.orbit.Teammate
-import com.luminarasuite.app.core.orbit.animatedCrewIndex
 import com.luminarasuite.app.core.orbit.checkedText
 import com.luminarasuite.app.core.orbit.costText
 import com.luminarasuite.app.core.orbit.crewStateOf
@@ -51,15 +51,9 @@ import com.luminarasuite.app.core.orbit.expiresText
 import com.luminarasuite.app.core.orbit.isSafeEvidenceUrl
 import com.luminarasuite.app.core.orbit.progressText
 
-/** One row of the feed, with the character index used to pick the single animated one. */
-private data class FeedRow(
-    val card: OrbitCard,
-    val animate: Boolean,
-)
-
 /** Home: what the crew needs from you, is doing, and has done. Newest first inside each group. */
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     viewModel: HomeViewModel,
     onStartAudit: (String) -> Unit,
     onReviewInbox: () -> Unit,
@@ -141,11 +135,9 @@ private fun FeedList(
     onReviewInbox: () -> Unit,
     onAsk: (String) -> Unit,
 ) {
-    val suggestions = feed.suggested.filter { it.id !in dismissed }
-    val ordered: List<OrbitCard> = feed.needsYou + feed.working + feed.done + suggestions
-    val animatedAt = animatedCrewIndex(ordered.map(::crewStateOf))
-    val rows = ordered.mapIndexed { index, card -> FeedRow(card, animate = index == animatedAt) }
-    val rowFor = rows.associateBy { it.card }
+    val sections = feed.sections(dismissed)
+    // Only one character moves: the first card of the first group, the one that most needs a look.
+    val animatedId = sections.firstOrNull()?.second?.firstOrNull()?.id
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("orbit_home_feed"),
@@ -153,41 +145,23 @@ private fun FeedList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { Text("Home", style = OrbitText.Display) }
-        fun section(
-            title: String,
-            cards: List<OrbitCard>,
-        ) {
-            if (cards.isEmpty()) return
+        for ((title, cards) in sections) {
             item(key = "h_$title") {
                 Text(title.uppercase(), style = OrbitText.Label, modifier = Modifier.padding(top = 8.dp))
             }
-            items(cards.size, key = { "${title}_${cardKey(cards[it])}" }) { index ->
-                val card = cards[index]
+            items(cards, key = { "${title}_${it.id}" }) { card ->
                 FeedCard(
                     card,
-                    animate = rowFor[card]?.animate == true,
+                    animate = card.id == animatedId,
                     onNotNow = onNotNow,
                     onReviewInbox = onReviewInbox,
                     onAsk = onAsk,
                 )
             }
         }
-        section("Needs you", feed.needsYou)
-        section("Working now", feed.working)
-        section("Done", feed.done)
-        section("Suggested", suggestions)
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
-
-private fun cardKey(card: OrbitCard): String =
-    when (card) {
-        is OrbitProgressCard -> card.id
-        is OrbitApprovalCard -> card.id
-        is OrbitResultCard -> card.id
-        is OrbitSuggestionCard -> card.id
-        is OrbitQuestionCard -> card.id
-    }
 
 @Composable
 private fun FeedCard(

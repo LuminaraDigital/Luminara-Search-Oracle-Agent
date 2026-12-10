@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generates the card types from shared/cards/card.schema.json (plan 7.1):
+// Generates the card types from shared/cards/card.schema.json:
 //   shared/cards/types.generated.ts                       TypeScript interfaces
 //   apps/android/.../core/cards/OrbitCards.kt              kotlinx.serialization data classes, OrbitCardJson, decodeOrbitCard
 // Every property must be listed in `required` (a not-measured value is an explicit null), so no
@@ -119,10 +119,15 @@ export function buildCardsKotlin(schema) {
     '',
     `const val ORBIT_CARD_SCHEMA_VERSION = ${version}`,
     '',
-    '/** Any one of the five cards. */',
-    'sealed interface OrbitCard',
+    '/** Any one of the five cards. Every card has these three. */',
+    'sealed interface OrbitCard {',
+    '    val id: String',
+    '    val createdAt: String',
+    '    val teammate: String',
+    '}',
     '',
   ];
+  const common = new Set(['id', 'createdAt', 'teammate']);
   for (const [name, def] of objectDefs) {
     checkRequired(name, def);
     const isCard = isCardDef(def);
@@ -130,7 +135,9 @@ export function buildCardsKotlin(schema) {
     out.push(`/** ${isCard ? `The ${name} card.${buttons}` : def.description ?? `Part of a card (${name}).`} */`);
     out.push('@Serializable');
     out.push(`data class ${ktName(name, def)}(`);
-    for (const [prop, p] of Object.entries(def.properties)) out.push(`    val ${prop}: ${kotlinType(p, defs)},`);
+    for (const [prop, p] of Object.entries(def.properties)) {
+      out.push(`    ${isCard && common.has(prop) ? 'override ' : ''}val ${prop}: ${kotlinType(p, defs)},`);
+    }
     out.push(isCard ? ') : OrbitCard' : ')');
     out.push('');
   }
@@ -138,13 +145,6 @@ export function buildCardsKotlin(schema) {
   out.push('/** The kind values a card can carry. */', 'object OrbitCardKinds {');
   for (const k of kinds) out.push(`    const val ${k.toUpperCase()} = "${k}"`);
   out.push('}', '');
-  out.push("/** Fixed buttons per kind. A question's buttons are its own options. */");
-  out.push('val ORBIT_CARD_BUTTONS: Map<String, List<String>> =', '    mapOf(');
-  for (const k of kinds) {
-    const b = defs[k]['x-buttons'];
-    if (b) out.push(`        OrbitCardKinds.${k.toUpperCase()} to listOf(${b.map((x) => `"${x}"`).join(', ')}),`);
-  }
-  out.push('    )', '');
   out.push(
     '/** Strict about missing nullable keys, tolerant of extra keys. */',
     'val OrbitCardJson: Json =',

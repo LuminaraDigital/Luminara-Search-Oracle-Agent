@@ -3,16 +3,18 @@ package com.luminarasuite.app.feature.orbit
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.luminarasuite.app.core.network.ActionRequestDetail
-import com.luminarasuite.app.core.network.ActionRequestRow
 import com.luminarasuite.app.core.network.OrbitApiException
 import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.orbit.ApprovalFlow
+import com.luminarasuite.app.core.orbit.ApprovalNotifyPort
 import com.luminarasuite.app.core.orbit.ApprovalStep
+import com.luminarasuite.app.core.orbit.DeckCard
+import com.luminarasuite.app.core.orbit.DetailState
 import com.luminarasuite.app.core.orbit.NotifySwitchState
 import com.luminarasuite.app.core.orbit.StepResult
-import com.luminarasuite.app.core.orbit.actionTypeOf
-import com.luminarasuite.app.core.orbit.canApprove
+import com.luminarasuite.app.core.orbit.actionTypeOrUnknown
+import com.luminarasuite.app.core.orbit.approveBlockReason
+import com.luminarasuite.app.core.orbit.mergeDeck
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,66 +22,48 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The Android side of "tell me when something needs my OK". The permission is only ever asked from the switch. */
-interface ApprovalNotifyPort {
-    /** On only when the check is running and the system still allows notifications. */
-    fun isOn(): Boolean
+/** What the Inbox shows. A deck with no cards is "inbox zero". */
+internal sealed interface InboxContent {
+    data object Loading : InboxContent
 
-    fun hasPermission(): Boolean
-
-    /** Starts the check. [openIds] baselines what already exists; null means take the baseline on the first run. */
-    fun enable(
-        accountKey: String?,
-        openIds: Set<String>?,
-    )
-
-    fun disable()
-}
-
-sealed interface DetailState {
-    data object Loading : DetailState
-
-    data class Loaded(
-        val detail: ActionRequestDetail,
-    ) : DetailState
-
-    data class Failed(
+    data class Error(
         val message: String,
-    ) : DetailState
+    ) : InboxContent
+
+    /** The first card is the one on top. */
+    data class Deck(
+        val cards: List<DeckCard>,
+    ) : InboxContent
 }
 
-data class DeckCard(
-    val row: ActionRequestRow,
-    val detail: DetailState = DetailState.Loading,
-    val step: ApprovalStep = ApprovalStep.Reviewing,
-    val error: String? = null,
-)
-
-data class InboxUiState(
-    val loading: Boolean = true,
-    val error: String? = null,
-    /** Deck order: the first card is the one on top. */
-    val cards: List<DeckCard> = emptyList(),
+/** The content plus the two things shown above it whatever the content is. */
+internal data class InboxUiState(
+    val content: InboxContent = InboxContent.Loading,
     val notice: String? = null,
-    val notify: NotifySwitchState = NotifySwitchState(),
+    val notify: NotifySwitchState = NotifySwitchState.Off(),
 ) {
-    val inboxZero: Boolean get() = !loading && error == null && cards.isEmpty()
+    val cards: List<DeckCard> get() = (content as? InboxContent.Deck)?.cards.orEmpty()
 }
 
-const val ALREADY_HANDLED_NOTICE = "Already handled or expired."
+internal const val ALREADY_HANDLED_NOTICE = "Already handled or expired."
+private const val APPROVED_NOTICE = "Approved. Your teammate will go ahead."
+private const val DECLINED_NOTICE = "Declined. Nothing was run."
 
 /**
  * One per account (the screen keys it). [now] is wall time, for expiry. [elapsed] is a monotonic clock,
  * for the confirm pause; in the app it is SystemClock.elapsedRealtime.
  */
-class InboxViewModel(
+internal class InboxViewModel(
     private val orbit: OrbitRepository,
     private val notifyPort: ApprovalNotifyPort,
     private val accountKey: String?,
     private val now: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(InboxUiState(notify = NotifySwitchState(on = notifyPort.isOn())))
+    private val _state =
+        MutableStateFlow(
+            InboxUiState(notify = if (notifyPort.isOn()) NotifySwitchState.On else NotifySwitchState.Off()),
+        )
     val state: StateFlow<InboxUiState> = _state.asStateFlow()
 
     private var refreshJob: Job? = null
@@ -88,26 +72,13 @@ class InboxViewModel(
     /** A newer refresh replaces an older one still in flight. */
     fun refresh() {
         refreshJob?.cancel()
-        _state.update { it.copy(loading = it.cards.isEmpty(), error = null) }
+        change { if (it.content is InboxContent.Deck) it else it.copy(content = InboxContent.Loading) }
         refreshJob =
             viewModelScope.launch {
                 orbit.pendingApprovals(now())
-                    .onSuccess { rows ->
-                        _state.update { current ->
-                            val fresh = rows.sortedBy { it.expiresAt }.map { row ->
-                                current.cards.firstOrNull { it.row.id == row.id }?.copy(row = row) ?: DeckCard(row)
-                            }
-                            // Keep the order the person already sees; new requests go to the back.
-                            val kept = current.cards.mapNotNull { old -> fresh.firstOrNull { it.row.id == old.row.id } }
-                            current.copy(
-                                loading = false,
-                                cards =
-                                kept + fresh.filter { f -> kept.none { it.row.id == f.row.id } },
-                            )
-                        }
-                    }
-                    .onFailure { err ->
-                        _state.update { it.copy(loading = false, error = err.message ?: "Could not load your Inbox.") }
+                    .onSuccess { rows -> change { it.copy(content = InboxContent.Deck(mergeDeck(it.cards, rows))) } }
+                    .onFailure { e ->
+                        change { it.copy(content = InboxContent.Error(e.message ?: "Could not load your Inbox.")) }
                     }
             }
     }
@@ -121,36 +92,23 @@ class InboxViewModel(
             orbit.approvalDetail(id)
                 .onSuccess { d -> updateCard(id) { it.copy(detail = DetailState.Loaded(d)) } }
                 .onFailure { e ->
-                    updateCard(id) {
-                        it.copy(
-                            detail = DetailState.Failed(
-                                e.message ?: "Could not read this request.",
-                            ),
-                        )
-                    }
+                    updateCard(id) { it.copy(detail = DetailState.Failed(e.message ?: "Could not read this request.")) }
                 }
         }
     }
 
     /** Skipping moves the card to the back of the deck and cancels an open confirm. It decides nothing. */
     fun skip(id: String) {
-        _state.update { s ->
-            val card = s.cards.firstOrNull { it.row.id == id } ?: return@update s
-            if (card.step is ApprovalStep.Submitting) {
-                s
-            } else {
-                s.copy(cards = s.cards.filterNot { it.row.id == id } + card.copy(step = ApprovalStep.Reviewing))
-            }
-        }
+        val card = card(id)?.takeUnless { it.step is ApprovalStep.Submitting } ?: return
+        setCards { cards -> cards.filterNot { it.row.id == id } + card.copy(step = ApprovalStep.Reviewing()) }
     }
 
     fun approveTapped(id: String) {
         val card = card(id) ?: return
-        val detail = (card.detail as? DetailState.Loaded)?.detail
-        // Expiry is checked at the tap, not when the details loaded.
-        val result =
-            ApprovalFlow.approveTapped(card.step, canApprove(detail, now()), actionTypeOf(card.row.toolName), elapsed())
-        applyStep(id, result, approve = true)
+        // The reason is worked out again now, so a request that expired since it loaded cannot be approved.
+        val allowed = reasonFor(card) == null
+        val type = card.loadedDetail.actionTypeOrUnknown()
+        applyStep(id, ApprovalFlow.approveTapped(card.step, allowed, type, elapsed()), approve = true)
     }
 
     fun confirmTapped(id: String) {
@@ -158,9 +116,7 @@ class InboxViewModel(
         applyStep(id, ApprovalFlow.confirmTapped(card.step, elapsed()), approve = true)
     }
 
-    fun cancelConfirm(id: String) {
-        updateCard(id) { it.copy(step = ApprovalFlow.cancelConfirm(it.step)) }
-    }
+    fun cancelConfirm(id: String) = updateCard(id) { it.copy(step = ApprovalFlow.cancelConfirm(it.step)) }
 
     /** Decline is one tap from the review or from the confirm step. */
     fun declineTapped(id: String) {
@@ -173,22 +129,13 @@ class InboxViewModel(
         result: StepResult,
         approve: Boolean,
     ) {
-        updateCard(id) { it.copy(step = result.step, error = if (result.submit) null else it.error) }
+        updateCard(id) { it.copy(step = result.step) }
         if (!result.submit) return
         viewModelScope.launch {
             orbit.decide(id, approve)
                 .onSuccess {
-                    _state.update { s ->
-                        s.copy(
-                            cards = s.cards.filterNot { it.row.id == id },
-                            notice =
-                            if (approve) {
-                                "Approved. Your teammate will go ahead."
-                            } else {
-                                "Declined. Nothing was run."
-                            },
-                        )
-                    }
+                    val notice = if (approve) APPROVED_NOTICE else DECLINED_NOTICE
+                    setCards(notice) { cards -> cards.filterNot { it.row.id == id } }
                 }
                 .onFailure { e -> decisionFailed(id, e) }
         }
@@ -200,34 +147,33 @@ class InboxViewModel(
     ) {
         if ((e as? OrbitApiException)?.requestIsDead == true) {
             // Someone else decided it, or it expired. Drop the card and show what is really left.
-            _state.update { s ->
-                s.copy(cards = s.cards.filterNot { it.row.id == id }, notice = ALREADY_HANDLED_NOTICE)
-            }
+            setCards(ALREADY_HANDLED_NOTICE) { cards -> cards.filterNot { it.row.id == id } }
             refresh()
         } else {
             // Still undecided: back to reviewing, with the reason.
-            updateCard(id) { it.copy(step = ApprovalFlow.failed(), error = e.message ?: "Could not send your answer.") }
+            updateCard(id) { it.copy(step = ApprovalFlow.failed(e.message ?: "Could not send your answer.")) }
         }
     }
 
-    fun dismissNotice() = _state.update { it.copy(notice = null) }
+    fun dismissNotice() = change { it.copy(notice = null) }
 
-    /** The switch. When [NotifySwitchState.askingPermission] turns true the screen asks the system. */
+    /** The switch. When it moves to [NotifySwitchState.AskingPermission] the screen asks the system. */
     fun setNotify(wantOn: Boolean) {
-        val next = _state.value.notify.toggled(wantOn, notifyPort.hasPermission())
-        if (!wantOn) {
+        if (wantOn) {
+            applyNotify(_state.value.notify.turnedOn(notifyPort.hasPermission()))
+        } else {
             // Off wins over an enable that is still waiting on the network.
             enableJob?.cancel()
             notifyPort.disable()
+            applyNotify(NotifySwitchState.Off())
         }
-        _state.update { it.copy(notify = next) }
-        if (next.on) startNotifying()
     }
 
-    fun notifyPermissionResult(granted: Boolean) {
-        val next = _state.value.notify.permissionResult(granted)
-        _state.update { it.copy(notify = next) }
-        if (next.on) startNotifying()
+    fun notifyPermissionResult(granted: Boolean) = applyNotify(_state.value.notify.permissionResult(granted))
+
+    private fun applyNotify(next: NotifySwitchState) {
+        change { it.copy(notify = next) }
+        if (next == NotifySwitchState.On) startNotifying()
     }
 
     private fun startNotifying() {
@@ -238,14 +184,33 @@ class InboxViewModel(
                 // background run takes the baseline.
                 val ids = orbit.pendingApprovals(now()).getOrNull()?.map { it.id }?.toSet()
                 // The switch may have been turned off while that call was in flight.
-                if (_state.value.notify.on) notifyPort.enable(accountKey, ids)
+                if (_state.value.notify == NotifySwitchState.On) notifyPort.enable(accountKey, ids)
             }
     }
 
     private fun card(id: String): DeckCard? = _state.value.cards.firstOrNull { it.row.id == id }
 
+    private fun reasonFor(card: DeckCard): String? =
+        approveBlockReason(card.loadedDetail, loading = card.detail is DetailState.Loading, now = now())
+
+    private fun setCards(
+        notice: String? = null,
+        transform: (List<DeckCard>) -> List<DeckCard>,
+    ) = change { s ->
+        val deck = s.content as? InboxContent.Deck ?: return@change s
+        s.copy(content = InboxContent.Deck(transform(deck.cards)), notice = notice ?: s.notice)
+    }
+
     private fun updateCard(
         id: String,
-        change: (DeckCard) -> DeckCard,
-    ) = _state.update { s -> s.copy(cards = s.cards.map { if (it.row.id == id) change(it) else it }) }
+        edit: (DeckCard) -> DeckCard,
+    ) = setCards { cards -> cards.map { if (it.row.id == id) edit(it) else it } }
+
+    /** Every change refreshes each card's block reason, so it never goes stale beside its details. */
+    private fun change(edit: (InboxUiState) -> InboxUiState) =
+        _state.update { s ->
+            val next = edit(s)
+            val deck = next.content as? InboxContent.Deck ?: return@update next
+            next.copy(content = InboxContent.Deck(deck.cards.map { it.copy(blockReason = reasonFor(it)) }))
+        }
 }

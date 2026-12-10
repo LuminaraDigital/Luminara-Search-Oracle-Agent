@@ -98,17 +98,29 @@ class OrbitRepositoryTest {
         }
 
     @Test
-    fun errorBodiesAreParsedForMessageAndCode() {
-        assertEquals(
-            OrbitErrorBody("Already decided", "ALREADY_DECIDED"),
-            parseOrbitError("""{"ok":false,"error":"Already decided","code":"ALREADY_DECIDED"}"""),
-        )
-        assertEquals(OrbitErrorBody(null, "X"), parseOrbitError("""{"code":"X"}"""))
-        assertEquals(OrbitErrorBody(null, null), parseOrbitError("<html>bad gateway</html>"))
-        assertEquals(OrbitErrorBody(null, null), parseOrbitError(""))
-        assertEquals(OrbitErrorBody(null, null), parseOrbitError(null))
-        assertEquals(OrbitErrorBody(null, null), parseOrbitError("[1,2]"))
-    }
+    fun errorBodiesAreReadForMessageAndCode() =
+        runTest {
+            suspend fun failure(
+                status: Int,
+                body: String,
+            ): OrbitApiException {
+                api.decision = { _, _ -> throw httpError(status, body) }
+                return repo.decide("r1", approve = true).exceptionOrNull() as OrbitApiException
+            }
+            val full = failure(409, """{"ok":false,"error":"Already decided","code":"ALREADY_DECIDED"}""")
+            assertEquals("Already decided", full.message)
+            assertEquals("ALREADY_DECIDED", full.code)
+            val codeOnly = failure(500, """{"code":"X"}""")
+            assertEquals("X", codeOnly.code)
+            assertEquals("Something went wrong. Try again.", codeOnly.message)
+            // Not JSON, empty, or the wrong shape: no code, a plain message.
+            listOf("<html>bad gateway</html>", "", "[1,2]").forEach {
+                val e = failure(502, it)
+                assertNull(e.code)
+                assertEquals("Something went wrong. Try again.", e.message)
+            }
+            assertEquals("Your session ended. Sign in again.", failure(401, "{}").message)
+        }
 
     @Test
     fun aFailedDecisionCarriesTheStatusAndCode() =

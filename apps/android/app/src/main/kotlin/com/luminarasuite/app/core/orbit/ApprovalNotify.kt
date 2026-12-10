@@ -1,7 +1,7 @@
 package com.luminarasuite.app.core.orbit
 
 /** What the approval check remembers between runs. */
-interface ApprovalSeenStore {
+internal interface ApprovalSeenStore {
     var enabled: Boolean
 
     /** The account the seen ids belong to. Null means no baseline has been taken yet. */
@@ -15,7 +15,7 @@ interface ApprovalSeenStore {
  * - Each request id fires at most once.
  * - A new account, or a missed baseline, is baselined silently on the next run.
  */
-class ApprovalNotifyPlanner(
+internal class ApprovalNotifyPlanner(
     private val store: ApprovalSeenStore,
 ) {
     /** The switch was turned on: everything open right now counts as already seen. */
@@ -50,35 +50,26 @@ class ApprovalNotifyPlanner(
     }
 }
 
-const val NOTIFICATIONS_DENIED_MESSAGE =
+internal const val NOTIFICATIONS_DENIED_MESSAGE =
     "Notifications are off for Luminara, so I cannot tell you when something needs your OK. " +
         "You can allow them in your phone's settings."
 
 /** The "Tell me when something needs my OK" switch. The permission is asked only from here. */
-data class NotifySwitchState(
-    val on: Boolean = false,
-    val message: String? = null,
-    /** True while the system permission dialog is open. */
-    val askingPermission: Boolean = false,
-) {
-    /** The person flipped the switch. [permissionGranted] is true on phones that need no permission. */
-    fun toggled(
-        wantOn: Boolean,
-        permissionGranted: Boolean,
-    ): NotifySwitchState =
-        when {
-            !wantOn -> NotifySwitchState(on = false)
-            permissionGranted -> NotifySwitchState(on = true)
-            else -> NotifySwitchState(on = false, askingPermission = true)
-        }
+internal sealed interface NotifySwitchState {
+    /** Off, with the reason when the person was refused. */
+    data class Off(
+        val message: String? = null,
+    ) : NotifySwitchState
+
+    /** The system permission dialog is open. */
+    data object AskingPermission : NotifySwitchState
+
+    data object On : NotifySwitchState
+
+    /** The person turned the switch on. [permissionGranted] is true on phones that need no permission. */
+    fun turnedOn(permissionGranted: Boolean): NotifySwitchState = if (permissionGranted) On else AskingPermission
 
     /** The system dialog answered. Denied puts the switch back off and says why. */
     fun permissionResult(granted: Boolean): NotifySwitchState =
-        if (granted) {
-            NotifySwitchState(
-                on = true,
-            )
-        } else {
-            NotifySwitchState(on = false, message = NOTIFICATIONS_DENIED_MESSAGE)
-        }
+        if (granted) On else Off(NOTIFICATIONS_DENIED_MESSAGE)
 }

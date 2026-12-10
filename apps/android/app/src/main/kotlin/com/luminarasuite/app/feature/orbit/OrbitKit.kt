@@ -31,9 +31,9 @@ import com.luminarasuite.app.core.designsystem.PlayfairFamily
 
 /**
  * Orbit type. The web uses Instrument Serif and Outfit; the app ships Playfair Display and Plus Jakarta
- * Sans, so those stand in. Numerals and questions stay roman, never italic.
+ * Sans, which are used until the brand fonts are added. Numerals and questions stay roman, never italic.
  */
-object OrbitText {
+internal object OrbitText {
     val Display =
         TextStyle(
             fontFamily = PlayfairFamily,
@@ -77,12 +77,12 @@ object OrbitText {
         )
 }
 
-val OrbitGutter = 20.dp
+internal val OrbitGutter = 20.dp
 private val ButtonHeight = 52.dp
 
 /** A card. The one that needs you gets a gold gradient border; the rest a quiet rule. */
 @Composable
-fun OrbitSurface(
+internal fun OrbitSurface(
     modifier: Modifier = Modifier,
     needsYou: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -112,7 +112,7 @@ fun OrbitSurface(
 
 /** The one gold action. Black text on gold, 4.5:1 or better. */
 @Composable
-fun GoldButton(
+internal fun GoldButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -131,7 +131,7 @@ fun GoldButton(
 
 /** A quiet button for the safe choices: skip, decline, not now. */
 @Composable
-fun QuietButton(
+internal fun QuietButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

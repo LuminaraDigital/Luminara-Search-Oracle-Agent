@@ -16,7 +16,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,89 +39,114 @@ class OrbitModeTest {
 
     private fun health(android: Boolean) = HealthResponse(orbit = OrbitHealth(enabled = true, android = android))
 
+    private fun mode(
+        prefs: OrbitPrefs = MemoryPrefs(),
+        signedIn: Boolean = true,
+    ) = OrbitModeViewModel(DefaultOrbitRepository(api), prefs, signedIn)
+
     @Test
-    fun onlyACleanFalseTurnsItOffAfterTheStart() {
-        assertTrue(OrbitMode.afterResume(current = true, answer = true))
-        assertTrue("an error keeps it", OrbitMode.afterResume(current = true, answer = null))
-        assertFalse(OrbitMode.afterResume(current = true, answer = false))
+    fun signedOutIsClassicAtOnceWithNoWaitingAndNoWayToTryTheNewLook() {
+        val vm = mode(signedIn = false)
+        assertEquals(OrbitUi.Classic(canTryNewLook = false), vm.ui.value)
     }
 
     @Test
-    fun classicNeverFlipsToOrbitMidSession() {
-        assertFalse(OrbitMode.afterResume(current = false, answer = true))
-    }
-
-    @Test
-    fun theFirstDecisionUsesTheAnswerThenTheLastKnownThenClassic() {
-        assertTrue(OrbitMode.atStart(true, false))
-        assertFalse(OrbitMode.atStart(false, true))
-        assertTrue(OrbitMode.atStart(null, true))
-        assertFalse(OrbitMode.atStart(null, null))
-    }
-
-    @Test
-    fun aColdStartWaitsOnASplashThenTakesTheAnswerAndRemembersIt() =
+    fun aColdStartShowsTheSplashThenTakesTheAnswerAndRemembersIt() =
         runTest(dispatcher) {
             api.health = { health(android = true) }
             val prefs = MemoryPrefs()
-            val vm = OrbitModeViewModel(DefaultOrbitRepository(api), prefs)
-            assertNull("splash until health answers", vm.serverOn.value)
+            val vm = mode(prefs)
+            assertEquals(OrbitUi.Splash, vm.ui.value)
             advanceUntilIdle()
-            assertEquals(true, vm.serverOn.value)
+            assertEquals(OrbitUi.Orbit, vm.ui.value)
             assertEquals(true, prefs.lastKnownServer)
         }
 
     @Test
-    fun aSlowHealthFallsBackToTheLastKnownValueAfterTheCap() =
+    fun aCleanFalseIsClassicWithNoWayToTryTheNewLook() =
+        runTest(dispatcher) {
+            api.health = { health(android = false) }
+            val vm = mode(MemoryPrefs(lastKnownServer = true))
+            advanceUntilIdle()
+            assertEquals(OrbitUi.Classic(canTryNewLook = false), vm.ui.value)
+        }
+
+    @Test
+    fun aSlowHealthWaitsForTheCapThenUsesTheLastKnownValue() =
         runTest(dispatcher) {
             val never = CompletableDeferred<HealthResponse>()
             api.healthSuspend = { never.await() }
-            val vm = OrbitModeViewModel(DefaultOrbitRepository(api), MemoryPrefs(lastKnownServer = true))
-            advanceTimeBy(OrbitMode.SPLASH_CAP_MS - 1)
-            assertNull(vm.serverOn.value)
+            val vm = mode(MemoryPrefs(lastKnownServer = true))
+            advanceTimeBy(ORBIT_SPLASH_CAP_MS - 1)
+            assertEquals(OrbitUi.Splash, vm.ui.value)
             advanceTimeBy(2)
             advanceUntilIdle()
-            assertEquals(true, vm.serverOn.value)
+            assertEquals(OrbitUi.Orbit, vm.ui.value)
         }
 
     @Test
-    fun aFailedHealthWithNothingKnownIsClassic() =
+    fun aFailedHealthUsesTheLastKnownValueElseClassic() =
         runTest(dispatcher) {
             api.health = { throw IOException("offline") }
-            val vm = OrbitModeViewModel(DefaultOrbitRepository(api), MemoryPrefs())
+            val known = mode(MemoryPrefs(lastKnownServer = true))
+            val unknown = mode(MemoryPrefs(lastKnownServer = null))
             advanceUntilIdle()
-            assertEquals(false, vm.serverOn.value)
+            assertEquals(OrbitUi.Orbit, known.ui.value)
+            assertEquals(OrbitUi.Classic(canTryNewLook = false), unknown.ui.value)
         }
 
     @Test
-    fun resumeTurnsItOffOnACleanFalseButNeverOnFromClassic() =
+    fun anErrorOnResumeKeepsOrbitAndACleanFalseTurnsItOff() =
         runTest(dispatcher) {
             api.health = { health(android = true) }
-            val vm = OrbitModeViewModel(DefaultOrbitRepository(api), MemoryPrefs())
+            val vm = mode()
             advanceUntilIdle()
             api.health = { throw IOException("offline") }
             vm.onResume()
             advanceUntilIdle()
-            assertEquals(true, vm.serverOn.value)
+            assertEquals(OrbitUi.Orbit, vm.ui.value)
             api.health = { health(android = false) }
             vm.onResume()
             advanceUntilIdle()
-            assertEquals(false, vm.serverOn.value)
-            api.health = { health(android = true) }
-            vm.onResume()
-            advanceUntilIdle()
-            assertEquals(false, vm.serverOn.value)
+            assertEquals(OrbitUi.Classic(canTryNewLook = false), vm.ui.value)
         }
 
     @Test
-    fun theClassicChoiceIsStoredAndRestored() {
-        val prefs = MemoryPrefs()
-        val vm = OrbitModeViewModel(DefaultOrbitRepository(api), prefs)
-        assertFalse(vm.classic.value)
-        vm.useClassic(true)
-        assertTrue(prefs.classicOverride)
-        assertTrue(OrbitModeViewModel(DefaultOrbitRepository(api), prefs).classic.value)
-        vm.useClassic(false)
-        assertFalse(prefs.classicOverride)
-    }
+    fun classicNeverFlipsToOrbitOnResume() =
+        runTest(dispatcher) {
+            api.health = { health(android = false) }
+            val prefs = MemoryPrefs()
+            val vm = mode(prefs)
+            advanceUntilIdle()
+            api.health = { health(android = true) }
+            vm.onResume()
+            advanceUntilIdle()
+            assertEquals(OrbitUi.Classic(canTryNewLook = false), vm.ui.value)
+            // It is remembered for the next launch.
+            assertEquals(true, prefs.lastKnownServer)
+        }
+
+    @Test
+    fun theClassicChoiceIsHonouredAndOffersTheNewLookBack() =
+        runTest(dispatcher) {
+            api.health = { health(android = true) }
+            val prefs = MemoryPrefs()
+            val vm = mode(prefs)
+            advanceUntilIdle()
+            vm.useClassic(true)
+            assertEquals(OrbitUi.Classic(canTryNewLook = true), vm.ui.value)
+            assertTrue(prefs.classicOverride)
+            vm.useClassic(false)
+            assertEquals(OrbitUi.Orbit, vm.ui.value)
+            assertFalse(prefs.classicOverride)
+        }
+
+    @Test
+    fun aStoredClassicChoiceIsHonouredFromTheFirstDecision() =
+        runTest(dispatcher) {
+            api.health = { health(android = true) }
+            val vm = mode(MemoryPrefs(classicOverride = true))
+            advanceUntilIdle()
+            assertEquals(OrbitUi.Classic(canTryNewLook = true), vm.ui.value)
+        }
 }

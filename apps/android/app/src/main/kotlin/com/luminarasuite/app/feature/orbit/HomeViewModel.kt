@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-sealed interface HomeUi {
+internal sealed interface HomeUi {
     data object Loading : HomeUi
 
     /** No cards yet, or the feed does not exist yet: the one "Give Auditor your website" card. */
@@ -28,7 +28,7 @@ sealed interface HomeUi {
 }
 
 /** One per account (the screen keys it). The feed is account-wide, so no project is sent. */
-class HomeViewModel(
+internal class HomeViewModel(
     private val orbit: OrbitRepository,
 ) : ViewModel() {
     private val _ui = MutableStateFlow<HomeUi>(HomeUi.Loading)

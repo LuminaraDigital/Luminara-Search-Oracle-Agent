@@ -85,4 +85,33 @@ class OrbitFeedTest {
         assertFalse(isSafeEvidenceUrl("https://evil.example/luminarasuite.com"))
         assertFalse(isSafeEvidenceUrl("javascript:alert(1)"))
     }
+
+    @Test
+    fun evidenceLinkHostChecksAreStrict() {
+        // The host is compared in lower case.
+        assertTrue(isSafeEvidenceUrl("https://LUMINARASUITE.COM/report"))
+        assertTrue(isSafeEvidenceUrl("https://app.luminarasuite.com/report"))
+        // A trailing dot, sign-in details, another port and look-alike hosts are all refused.
+        assertFalse(isSafeEvidenceUrl("https://luminarasuite.com./report"))
+        assertFalse(isSafeEvidenceUrl("https://luminarasuite.com@evil.example/"))
+        assertFalse(isSafeEvidenceUrl("https://user:pass@luminarasuite.com/"))
+        assertFalse(isSafeEvidenceUrl("https://user@luminarasuite.com/"))
+        assertFalse(isSafeEvidenceUrl("https://luminarasuite.com:8443/"))
+        assertFalse(isSafeEvidenceUrl("https://notluminarasuite.com/"))
+        assertFalse(isSafeEvidenceUrl("https://evil.example/?u=https://luminarasuite.com"))
+        assertFalse(isSafeEvidenceUrl("//luminarasuite.com/x"))
+        assertFalse(isSafeEvidenceUrl(""))
+    }
+
+    @Test
+    fun sectionsAreInPriorityOrderWithoutEmptyOnesOrDismissedSuggestions() {
+        val feed = HomeFeed.from(cards(OrbitFixtures.RESULT, OrbitFixtures.SUGGESTION, OrbitFixtures.PROGRESS))
+        assertEquals(listOf("Working now", "Done", "Suggested"), feed.sections(emptySet()).map { it.first })
+        val dismissed = feed.suggested.map { it.id }.toSet()
+        assertEquals(listOf("Working now", "Done"), feed.sections(dismissed).map { it.first })
+        assertTrue(HomeFeed.from(emptyList()).sections(emptySet()).isEmpty())
+        // Needs you comes first, so its first card is the one animated.
+        val withApproval = HomeFeed.from(cards(OrbitFixtures.PROGRESS, OrbitFixtures.APPROVAL))
+        assertEquals("Needs you", withApproval.sections(emptySet()).first().first)
+    }
 }

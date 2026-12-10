@@ -25,6 +25,7 @@ import com.luminarasuite.app.core.network.appCheckHeaderValue
 import com.luminarasuite.app.core.network.chooseSessionRefresh
 import com.luminarasuite.app.core.network.refreshOverHttp
 import com.luminarasuite.app.core.orbit.ApprovalNotifications
+import com.luminarasuite.app.core.orbit.SessionEndVault
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -48,7 +49,8 @@ class LuminaraApplication : Application() {
         // Auth enforcement rejects sign-in unless this runs before FirebaseAuth.
         installAppCheck(this)
         val appCheckTokens = AppCheckTokens(read = { blockingAppCheckToken() })
-        val vault: VaultStorage = KeystoreCredentialVault(this)
+        val vault: VaultStorage =
+            SessionEndVault(KeystoreCredentialVault(this)) { ApprovalNotifications.disable(this) }
         val firebase = AndroidFirebaseAccount(FirebaseAuth.getInstance())
         val database = LuminaraDatabase.build(this)
         val json = LuminaraWireJson
@@ -74,10 +76,7 @@ class LuminaraApplication : Application() {
                 .authenticator(
                     SessionAuthenticator(
                         vault,
-                        onSessionCleared = {
-                            runBlocking { database.dao().wipeLocalWorkspace() }
-                            ApprovalNotifications.disable(this@LuminaraApplication)
-                        },
+                        onSessionCleared = { runBlocking { database.dao().wipeLocalWorkspace() } },
                     ) { refreshToken ->
                         chooseSessionRefresh(
                             refreshToken,

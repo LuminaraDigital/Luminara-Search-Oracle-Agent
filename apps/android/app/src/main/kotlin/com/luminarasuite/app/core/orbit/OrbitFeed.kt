@@ -7,13 +7,15 @@ import com.luminarasuite.app.core.cards.OrbitProgressCard
 import com.luminarasuite.app.core.cards.OrbitQuestionCard
 import com.luminarasuite.app.core.cards.OrbitResultCard
 import com.luminarasuite.app.core.cards.OrbitSuggestionCard
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 
-const val NOT_MEASURED = "not measured"
-const val MAX_SUGGESTED = 3
+internal const val NOT_MEASURED = "not measured"
+internal const val MAX_SUGGESTED = 3
+private const val SITE_HOST = "luminarasuite.com"
 
 /** Home's groups, each newest first. */
-data class HomeFeed(
+internal data class HomeFeed(
     val needsYou: List<OrbitCard>,
     val working: List<OrbitProgressCard>,
     val done: List<OrbitResultCard>,
@@ -21,10 +23,22 @@ data class HomeFeed(
 ) {
     val isEmpty: Boolean get() = needsYou.isEmpty() && working.isEmpty() && done.isEmpty() && suggested.isEmpty()
 
+    /**
+     * The groups in the order Home shows them, without empty ones and without suggestions the person
+     * said "Not now" to. The first card of the first group is the one that most needs a look.
+     */
+    fun sections(dismissed: Set<String>): List<Pair<String, List<OrbitCard>>> =
+        listOf(
+            "Needs you" to needsYou,
+            "Working now" to working,
+            "Done" to done,
+            "Suggested" to suggested.filter { it.id !in dismissed },
+        ).filter { it.second.isNotEmpty() }
+
     companion object {
         /** Approvals and questions are pinned on top. At most [MAX_SUGGESTED] suggestions. ISO times sort as text. */
         fun from(cards: List<OrbitCard>): HomeFeed {
-            val newest = cards.sortedByDescending { createdAt(it) }
+            val newest = cards.sortedByDescending { it.createdAt }
             return HomeFeed(
                 needsYou = newest.filter { it is OrbitApprovalCard || it is OrbitQuestionCard },
                 working = newest.filterIsInstance<OrbitProgressCard>(),
@@ -32,20 +46,11 @@ data class HomeFeed(
                 suggested = newest.filterIsInstance<OrbitSuggestionCard>().take(MAX_SUGGESTED),
             )
         }
-
-        private fun createdAt(card: OrbitCard): String =
-            when (card) {
-                is OrbitProgressCard -> card.createdAt
-                is OrbitApprovalCard -> card.createdAt
-                is OrbitResultCard -> card.createdAt
-                is OrbitSuggestionCard -> card.createdAt
-                is OrbitQuestionCard -> card.createdAt
-            }
     }
 }
 
 /** The state a card's teammate shows. */
-fun crewStateOf(card: OrbitCard): CrewState =
+internal fun crewStateOf(card: OrbitCard): CrewState =
     when (card) {
         is OrbitProgressCard -> CrewState.WORKING
         is OrbitApprovalCard, is OrbitQuestionCard -> CrewState.NEEDS_YOU
@@ -54,14 +59,14 @@ fun crewStateOf(card: OrbitCard): CrewState =
     }
 
 /** "12 of 38 done", or "not measured". A missing number is never shown as 0. */
-fun progressText(card: OrbitProgressCard): String {
+internal fun progressText(card: OrbitProgressCard): String {
     val done = card.done
     val total = card.total
     return if (done == null || total == null) "Progress: $NOT_MEASURED" else "$done of $total done"
 }
 
 /** "$1.50", "free", or "cost not measured". A card with no cost concept shows nothing. */
-fun costText(cost: OrbitCardCost?): String? =
+internal fun costText(cost: OrbitCardCost?): String? =
     when {
         cost == null -> null
         cost.amount == null -> "Cost: $NOT_MEASURED"
@@ -70,14 +75,22 @@ fun costText(cost: OrbitCardCost?): String? =
         else -> String.format(Locale.US, "Costs about %.2f %s", cost.amount, cost.unit)
     }
 
-fun checkedText(checked: String?): String = if (checked == null) "Checked: $NOT_MEASURED" else "Checked $checked"
+internal fun checkedText(checked: String?): String =
+    if (checked == null) "Checked: $NOT_MEASURED" else "Checked $checked"
 
-fun expiresText(expires: String?): String = if (expires == null) "Expires: $NOT_MEASURED" else "Expires $expires"
+internal fun expiresText(expires: String?): String =
+    if (expires == null) "Expires: $NOT_MEASURED" else "Expires $expires"
 
-/** Evidence links open only on luminarasuite.com over https, whatever the feed says. */
-fun isSafeEvidenceUrl(url: String): Boolean {
-    val rest = url.removePrefix("https://")
-    if (rest == url) return false
-    val host = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-    return host == "luminarasuite.com" || host == "www.luminarasuite.com"
+/**
+ * Evidence links open only on luminarasuite.com (or a subdomain) over https, whatever the feed says:
+ * no sign-in details in the address, and the standard port.
+ */
+internal fun isSafeEvidenceUrl(url: String): Boolean {
+    val parsed = url.toHttpUrlOrNull() ?: return false
+    val host = parsed.host
+    return parsed.isHttps &&
+        parsed.username.isEmpty() &&
+        parsed.password.isEmpty() &&
+        parsed.port == 443 &&
+        (host == SITE_HOST || host.endsWith(".$SITE_HOST"))
 }

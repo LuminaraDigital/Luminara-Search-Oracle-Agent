@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the app remembers about the switch between launches. */
-interface OrbitPrefs {
+internal interface OrbitPrefs {
     /** The last clean answer from the server, or null if it never gave one. */
     var lastKnownServer: Boolean?
 
@@ -21,7 +21,7 @@ interface OrbitPrefs {
     var classicOverride: Boolean
 }
 
-class SharedOrbitPrefs(
+internal class SharedOrbitPrefs(
     context: Context,
 ) : OrbitPrefs {
     private val prefs = context.applicationContext.getSharedPreferences("orbit_switch", Context.MODE_PRIVATE)
@@ -43,66 +43,80 @@ class SharedOrbitPrefs(
     }
 }
 
-/** The rules for which UI a signed-in person gets. */
-object OrbitMode {
-    /** How long a cold start waits for health before using what it knew last time. */
-    const val SPLASH_CAP_MS = 4_000L
+/** Which UI to show right now. There is nothing else to combine: this is the whole decision. */
+internal sealed interface OrbitUi {
+    /** A plain black screen while a signed-in cold start waits for the server switch. */
+    data object Splash : OrbitUi
 
-    /** The first decision of a session: a clean answer, else the last known one, else classic. */
-    fun atStart(
-        answer: Boolean?,
-        lastKnown: Boolean?,
-    ): Boolean = answer ?: lastKnown ?: false
+    data object Orbit : OrbitUi
 
-    /**
-     * A later answer (on resume). Only a clean false can turn Orbit off. A true never turns it on under
-     * the person's hands; it is remembered for the next launch.
-     */
-    fun afterResume(
-        current: Boolean,
-        answer: Boolean?,
-    ): Boolean = current && answer != false
+    /** Today's screens. [canTryNewLook] is true when the person chose them while the new look is on. */
+    data class Classic(
+        val canTryNewLook: Boolean,
+    ) : OrbitUi
 }
 
+/** How long a cold start waits for the switch before using what it knew last time. */
+internal const val ORBIT_SPLASH_CAP_MS = 4_000L
+
 /**
- * Holds the server switch and the person's classic choice for one signed-in session.
- * [serverOn] is null until the first decision, so the screen can show a plain splash.
+ * Decides [ui] for one account. Signed out is classic with no waiting. Signed in starts on [OrbitUi.Splash]
+ * until the first clean answer, or the cap: then the answer, else the last known value, else classic.
+ * Later checks only ever switch Orbit off (a clean false); classic never flips to Orbit by itself.
  */
-class OrbitModeViewModel(
+internal class OrbitModeViewModel(
     private val orbit: OrbitRepository,
     private val prefs: OrbitPrefs,
-    private val capMs: Long = OrbitMode.SPLASH_CAP_MS,
+    private val signedIn: Boolean,
+    private val capMs: Long = ORBIT_SPLASH_CAP_MS,
 ) : ViewModel() {
-    private val _serverOn = MutableStateFlow<Boolean?>(null)
-    val serverOn: StateFlow<Boolean?> = _serverOn.asStateFlow()
-
-    private val _classic = MutableStateFlow(prefs.classicOverride)
-    val classic: StateFlow<Boolean> = _classic.asStateFlow()
-
+    private var server: Boolean? = null
+    private var classic = prefs.classicOverride
     private var checking: Job? = null
 
+    private val _ui = MutableStateFlow<OrbitUi>(OrbitUi.Splash)
+    val ui: StateFlow<OrbitUi> = _ui.asStateFlow()
+
     init {
-        checking =
-            viewModelScope.launch {
-                val answer = withTimeoutOrNull(capMs) { orbit.androidEnabled() }
-                answer?.let { prefs.lastKnownServer = it }
-                _serverOn.value = OrbitMode.atStart(answer, prefs.lastKnownServer)
-            }
+        if (signedIn) {
+            checking =
+                viewModelScope.launch {
+                    val answer = withTimeoutOrNull(capMs) { orbit.androidEnabled() }
+                    answer?.let { prefs.lastKnownServer = it }
+                    server = answer ?: prefs.lastKnownServer ?: false
+                    publish()
+                }
+        } else {
+            publish()
+        }
     }
 
     /** Asks again when the app comes back. Does nothing until the first decision is made. */
     fun onResume() {
-        if (_serverOn.value == null || checking?.isActive == true) return
+        if (!signedIn || server == null || checking?.isActive == true) return
         checking =
             viewModelScope.launch {
                 val answer = orbit.androidEnabled()
                 answer?.let { prefs.lastKnownServer = it }
-                _serverOn.value = OrbitMode.afterResume(_serverOn.value == true, answer)
+                // Only a clean false can turn Orbit off; a true is kept for the next launch.
+                if (answer == false) server = false
+                publish()
             }
     }
 
     fun useClassic(classic: Boolean) {
         prefs.classicOverride = classic
-        _classic.value = classic
+        this.classic = classic
+        publish()
+    }
+
+    private fun publish() {
+        _ui.value =
+            when {
+                !signedIn -> OrbitUi.Classic(canTryNewLook = false)
+                server == null -> OrbitUi.Splash
+                server == true && !classic -> OrbitUi.Orbit
+                else -> OrbitUi.Classic(canTryNewLook = server == true)
+            }
     }
 }

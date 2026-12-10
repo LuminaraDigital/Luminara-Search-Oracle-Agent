@@ -16,18 +16,10 @@ object OrbitColors {
     val Accent = Color(0xFFBF9540) // --color-accent: oklch(69.3% 0.114 82.6)
     val Accent2 = Color(0xFFFCF6BA) // --color-accent-2: oklch(96.4% 0.077 102.9)
     val Accent3 = Color(0xFFAA771C) // --color-accent-3: oklch(60.7% 0.118 76.2)
-    val Focus = Color(0xFFFCF6BA) // --color-focus: oklch(96.4% 0.077 102.9)
     val AccentInk = Color(0xFF000000) // --color-accent-ink: oklch(0% 0 0)
-    val Gold = Color(0xFFBF953F) // --gold: #bf953f
-    val GoldLight = Color(0xFFFCF6BA) // --gold-light: #fcf6ba
-    val GoldDark = Color(0xFFAA771C) // --gold-dark: #aa771c
-    val Surface = Color(0xFF000000) // --surface: #000000
-    val Surface1 = Color(0xFF0A0A0A) // --surface-1: #0a0a0a
-    val InkHex = Color(0xFFF1F1F1) // --ink: #f1f1f1
 }
 
 object OrbitRadii {
-    val Xl = 14.dp // --radius-xl: 0.875rem
     val OrbitSm = 14.dp // --orbit-radius-sm: 14px
     val OrbitMd = 16.dp // --orbit-radius-md: 16px
     val OrbitLg = 24.dp // --orbit-radius-lg: 24px

@@ -77,9 +77,9 @@ class ApprovalCheckTest {
     fun theTextCountsEverythingWaitingNotOnlyTheNewOnes() {
         val one = approvalNotificationText(listOf("draft_fix"), totalPending = 4)
         assertEquals("Fixer needs your OK", one.title)
-        assertTrue(one.text, one.text.endsWith(". 4 waiting in your Inbox"))
+        assertEquals("4 waiting in your Inbox", one.text)
         val alone = approvalNotificationText(listOf("draft_fix"), totalPending = 1)
-        assertFalse(alone.text.contains("waiting"))
+        assertEquals("Open your Inbox to decide", alone.text)
         assertEquals("5 things need your OK", approvalNotificationText(listOf("a", "b"), 5).title)
         assertEquals("2 things need your OK", approvalNotificationText(listOf("a", "b"), 0).title)
     }
@@ -88,12 +88,5 @@ class ApprovalCheckTest {
     fun theNotificationNeverCarriesTheRequestDetails() {
         val words = approvalNotificationText(listOf("prepare_cms_mcp_call"), 1)
         assertFalse((words.title + words.text).contains("prepare_cms"))
-    }
-
-    @Test
-    fun anInboxTapIsHandledOnceAndNeverOnARestore() {
-        assertTrue(InboxDeepLink.wanted(hasExtra = true, restoredFromSavedState = false))
-        assertFalse(InboxDeepLink.wanted(hasExtra = true, restoredFromSavedState = true))
-        assertFalse(InboxDeepLink.wanted(hasExtra = false, restoredFromSavedState = false))
     }
 }

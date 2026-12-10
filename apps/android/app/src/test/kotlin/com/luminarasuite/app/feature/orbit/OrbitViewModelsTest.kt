@@ -9,8 +9,12 @@ import com.luminarasuite.app.core.network.DefaultOrbitRepository
 import com.luminarasuite.app.core.network.FakeOrbitApi
 import com.luminarasuite.app.core.network.httpError
 import com.luminarasuite.app.core.orbit.ApprovalFlow
+import com.luminarasuite.app.core.orbit.ApprovalNotifyPort
 import com.luminarasuite.app.core.orbit.ApprovalStep
+import com.luminarasuite.app.core.orbit.DeckCard
 import com.luminarasuite.app.core.orbit.NOTIFICATIONS_DENIED_MESSAGE
+import com.luminarasuite.app.core.orbit.NotifySwitchState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -18,7 +22,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,6 +59,7 @@ class OrbitViewModelsTest {
     private val api = FakeOrbitApi()
     private val port = FakePort()
     private var elapsedClock = 5_000L
+    private var wallClock = now
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -63,46 +67,38 @@ class OrbitViewModelsTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun row(
-        id: String,
-        tool: String,
-    ) = ActionRequestRow(id, null, tool, "pending", "tool", now + 600_000)
+    private fun row(id: String) = ActionRequestRow(id, null, "some_tool", "pending", "tool", now + 600_000)
 
     private fun detail(
         id: String,
-        tool: String,
+        actionType: String?,
         truncated: Boolean = false,
     ) = ActionRequestDetail(
-        id,
-        tool,
-        "example.com",
-        "{\"title\":\"x\"}",
-        truncated,
-        "Does a thing",
-        "pending",
-        now + 600_000,
+        id = id,
+        toolName = "some_tool",
+        domain = "example.com",
+        args = "{\"title\":\"x\"}",
+        argsTruncated = truncated,
+        consequence = "Does a thing",
+        status = "pending",
+        expiresAt = now + 600_000,
+        actionType = actionType,
     )
 
-    private fun inbox(vararg requests: Pair<String, String>): InboxViewModel {
-        api.requests = { ActionRequestListResponse(requests.map { row(it.first, it.second) }) }
+    /** Each request is an id and the `actionType` the server sends for it (null: the field is absent). */
+    private fun newInbox() = InboxViewModel(DefaultOrbitRepository(api), port, "acct", { wallClock }, { elapsedClock })
+
+    private fun inbox(vararg requests: Pair<String, String?>): InboxViewModel {
+        api.requests = { ActionRequestListResponse(requests.map { row(it.first) }) }
         api.detail =
-            { id ->
-                ActionRequestDetailResponse(
-                    detail(
-                        id,
-                        requests.first { it.first == id }.second,
-                        truncated =
-                        id == "long",
-                    ),
-                )
-            }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
+            { id -> ActionRequestDetailResponse(detail(id, requests.first { it.first == id }.second, id == "long")) }
+        val vm = newInbox()
         vm.refresh()
         requests.forEach { vm.loadDetail(it.first) }
         return vm
     }
 
-    private fun InboxViewModel.card(id: String) = state.value.cards.first { it.row.id == id }
+    private fun InboxViewModel.card(id: String): DeckCard = state.value.cards.first { it.row.id == id }
 
     @Test
     fun feedWith404ShowsTheEmptyState() {
@@ -124,16 +120,27 @@ class OrbitViewModelsTest {
     }
 
     @Test
-    fun oneTapActionIsDecidedOnTheFirstApproveTap() {
-        val vm = inbox("r1" to "draft_fix")
+    fun aDraftIsDecidedOnTheFirstApproveTap() {
+        val vm = inbox("r1" to "draft")
         vm.approveTapped("r1")
         assertEquals(listOf("r1" to true), api.decisions)
-        assertTrue(vm.state.value.inboxZero)
+        assertTrue((vm.state.value.content as InboxContent.Deck).cards.isEmpty())
     }
 
     @Test
-    fun publishNeedsAConfirmAndDoubleTapCannotSkipIt() {
-        val vm = inbox("r1" to "prepare_cms_mcp_call")
+    fun everyOtherTypeAndAnAbsentTypeNeedsAConfirmStep() {
+        listOf("publish", "spend", "send", "delete", "weird", null).forEach { type ->
+            api.decisions.clear()
+            val vm = inbox("r1" to type)
+            vm.approveTapped("r1")
+            assertTrue("$type", api.decisions.isEmpty())
+            assertTrue("$type", vm.card("r1").step is ApprovalStep.Confirming)
+        }
+    }
+
+    @Test
+    fun aConfirmCannotBeSkippedByADoubleTap() {
+        val vm = inbox("r1" to "publish")
         vm.approveTapped("r1")
         vm.confirmTapped("r1") // the second tap of a double tap, a few milliseconds later
         assertTrue(api.decisions.isEmpty())
@@ -142,7 +149,7 @@ class OrbitViewModelsTest {
 
     @Test
     fun aConfirmAfterThePauseSendsExactlyOneApproval() {
-        val vm = inbox("r1" to "prepare_cms_mcp_call")
+        val vm = inbox("r1" to "publish")
         vm.approveTapped("r1")
         elapsedClock += ApprovalFlow.CONFIRM_DELAY_MS
         vm.confirmTapped("r1")
@@ -151,29 +158,28 @@ class OrbitViewModelsTest {
     }
 
     @Test
-    fun approveFailureLeavesTheCardPendingWithAnError() {
+    fun approveFailureLeavesTheCardPendingWithItsErrorInTheStep() {
         api.decision = { _, _ -> throw httpError(500) }
-        val vm = inbox("r1" to "draft_fix")
+        val vm = inbox("r1" to "draft")
         vm.approveTapped("r1")
-        val card = vm.card("r1")
-        assertEquals(ApprovalStep.Reviewing, card.step)
-        assertNotNull(card.error)
-        assertFalse(vm.state.value.inboxZero)
+        val step = vm.card("r1").step
+        assertTrue(step is ApprovalStep.Reviewing)
+        assertNotNull((step as ApprovalStep.Reviewing).error)
         assertEquals(1, vm.state.value.cards.size)
     }
 
     @Test
     fun declineFailureAlsoLeavesTheCardPending() {
         api.decision = { _, _ -> throw httpError(500) }
-        val vm = inbox("r1" to "draft_fix")
+        val vm = inbox("r1" to "draft")
         vm.declineTapped("r1")
-        assertEquals(ApprovalStep.Reviewing, vm.card("r1").step)
-        assertNotNull(vm.card("r1").error)
+        assertNotNull((vm.card("r1").step as ApprovalStep.Reviewing).error)
     }
 
     @Test
-    fun aTruncatedRequestCanOnlyBeDeclined() {
-        val vm = inbox("long" to "draft_fix")
+    fun aTruncatedRequestCanOnlyBeDeclinedAndSaysWhy() {
+        val vm = inbox("long" to "draft")
+        assertEquals("Too long to review here: decline only", vm.card("long").blockReason)
         vm.approveTapped("long")
         assertTrue(api.decisions.isEmpty())
         vm.declineTapped("long")
@@ -182,16 +188,24 @@ class OrbitViewModelsTest {
 
     @Test
     fun approveDoesNothingBeforeTheDetailsHaveLoaded() {
-        api.requests = { ActionRequestListResponse(listOf(row("r1", "draft_fix"))) }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
+        api.requests = { ActionRequestListResponse(listOf(row("r1"))) }
+        api.detail = { throw httpError(500) }
+        val vm = newInbox()
         vm.refresh()
+        vm.loadDetail("r1")
+        assertEquals("Could not load the details. Try again.", vm.card("r1").blockReason)
         vm.approveTapped("r1")
         assertTrue(api.decisions.isEmpty())
     }
 
     @Test
+    fun theBlockReasonIsClearWhenTheDetailsAreWhole() {
+        assertNull(inbox("r1" to "draft").card("r1").blockReason)
+    }
+
+    @Test
     fun declineWorksFromTheConfirmStep() {
-        val vm = inbox("r1" to "prepare_cms_mcp_call")
+        val vm = inbox("r1" to "publish")
         vm.approveTapped("r1")
         assertTrue(vm.card("r1").step is ApprovalStep.Confirming)
         vm.declineTapped("r1")
@@ -200,22 +214,36 @@ class OrbitViewModelsTest {
 
     @Test
     fun skipWhileConfirmingGoesBackToReviewing() {
-        val vm = inbox("r1" to "prepare_cms_mcp_call", "r2" to "draft_fix")
+        val vm = inbox("r1" to "publish", "r2" to "draft")
         vm.approveTapped("r1")
         vm.skip("r1")
-        assertEquals(ApprovalStep.Reviewing, vm.card("r1").step)
+        assertEquals(ApprovalStep.Reviewing(), vm.card("r1").step)
+        assertTrue(api.decisions.isEmpty())
+    }
+
+    @Test
+    fun skipMovesTheCardToTheBackAndNeverDecidesInAnyStep() {
+        val vm = inbox("r1" to "draft", "r2" to "publish")
+        vm.skip("r1")
+        assertEquals(listOf("r2", "r1"), vm.state.value.cards.map { it.row.id })
+        // Not from Reviewing, not from Confirming: a swipe only ever calls skip, and skip decides nothing.
+        vm.approveTapped("r2")
+        vm.skip("r2")
+        vm.skip("r2")
         assertTrue(api.decisions.isEmpty())
     }
 
     @Test
     fun aDeadRequestOn404Or409IsRemovedAndExplained() {
-        listOf(
-            httpError(404, """{"code":"NOT_FOUND"}"""),
-            httpError(409, """{"code":"ALREADY_DECIDED"}"""),
-            httpError(409, """{"code":"EXPIRED"}"""),
-        ).forEach { failure ->
+        val failures =
+            listOf(
+                httpError(404, """{"code":"NOT_FOUND"}"""),
+                httpError(409, """{"code":"ALREADY_DECIDED"}"""),
+                httpError(409, """{"code":"EXPIRED"}"""),
+            )
+        failures.forEach { failure ->
             api.decisions.clear()
-            val vm = inbox("r1" to "draft_fix")
+            val vm = inbox("r1" to "draft")
             // The server no longer lists it, so the refresh after the failure comes back empty.
             api.decision = { _, _ ->
                 api.requests = { ActionRequestListResponse() }
@@ -230,85 +258,81 @@ class OrbitViewModelsTest {
     @Test
     fun aTooLongAnswerKeepsTheCard() {
         api.decision = { _, _ -> throw httpError(409, """{"code":"TOO_LONG_TO_REVIEW","error":"Too long"}""") }
-        val vm = inbox("r1" to "draft_fix")
+        val vm = inbox("r1" to "draft")
         vm.approveTapped("r1")
         assertEquals(1, vm.state.value.cards.size)
-        assertNotNull(vm.card("r1").error)
+        assertEquals("Too long", (vm.card("r1").step as ApprovalStep.Reviewing).error)
     }
 
     @Test
     fun expiryBetweenLoadAndTapIsCheckedAtTapTime() {
-        var wall = now
-        api.requests = { ActionRequestListResponse(listOf(row("r1", "draft_fix"))) }
-        api.detail = { ActionRequestDetailResponse(detail("r1", "draft_fix")) }
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { wall }, elapsed = { elapsedClock })
-        vm.refresh()
-        vm.loadDetail("r1")
-        wall = now + 700_000
+        val vm = inbox("r1" to "draft")
+        assertNull(vm.card("r1").blockReason)
+        wallClock = now + 700_000
         vm.approveTapped("r1")
         assertTrue(api.decisions.isEmpty())
-    }
-
-    @Test
-    fun switchingOffDuringAnInFlightEnableKeepsItOff() {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        api.requestsGate = gate
-        val vm = InboxViewModel(DefaultOrbitRepository(api), port, "acct", now = { now }, elapsed = { elapsedClock })
-        vm.setNotify(true) // waits on the list call
-        vm.setNotify(false)
-        gate.complete(Unit)
-        assertFalse(vm.state.value.notify.on)
-        assertNull("a late enable must not turn it back on", port.enabledWith)
-    }
-
-    @Test
-    fun theSwitchShowsOffWhenThePhoneNoLongerAllowsNotifications() {
-        val revoked = FakePort(on = false, permission = false)
-        val vm = InboxViewModel(DefaultOrbitRepository(api), revoked, "acct", now = { now }, elapsed = { elapsedClock })
-        assertFalse(vm.state.value.notify.on)
-    }
-
-    @Test
-    fun skipMovesTheCardToTheBackAndNeverDecides() {
-        val vm = inbox("r1" to "draft_fix", "r2" to "draft_fix")
-        vm.skip("r1")
-        assertEquals(listOf("r2", "r1"), vm.state.value.cards.map { it.row.id })
-        assertTrue(api.decisions.isEmpty())
-        assertNull(vm.card("r1").error)
+        assertEquals("This request has expired: decline only", vm.card("r1").blockReason)
     }
 
     @Test
     fun emptyDeckIsInboxZero() {
         val vm = inbox()
-        assertTrue(vm.state.value.inboxZero)
+        assertEquals(InboxContent.Deck(emptyList()), vm.state.value.content)
+    }
+
+    @Test
+    fun aFailedRefreshIsAnErrorNotAStaleDeck() {
+        api.requests = { throw httpError(500) }
+        val vm = newInbox()
+        vm.refresh()
+        assertTrue(vm.state.value.content is InboxContent.Error)
     }
 
     @Test
     fun deniedNotificationPermissionTurnsTheSwitchOffWithAReason() {
         port.permission = false
-        val vm = inbox("r1" to "draft_fix")
+        val vm = inbox("r1" to "draft")
         vm.setNotify(true)
-        assertTrue(vm.state.value.notify.askingPermission)
+        assertEquals(NotifySwitchState.AskingPermission, vm.state.value.notify)
         assertNull("nothing is enabled before the person answers", port.enabledWith)
         vm.notifyPermissionResult(granted = false)
-        assertFalse(vm.state.value.notify.on)
-        assertEquals(NOTIFICATIONS_DENIED_MESSAGE, vm.state.value.notify.message)
+        assertEquals(NotifySwitchState.Off(NOTIFICATIONS_DENIED_MESSAGE), vm.state.value.notify)
         assertNull(port.enabledWith)
     }
 
     @Test
     fun turningItOnBaselinesTheRequestsThatAlreadyExist() {
-        val vm = inbox("r1" to "draft_fix", "r2" to "draft_fix")
+        val vm = inbox("r1" to "draft", "r2" to "draft")
         vm.setNotify(true)
-        assertTrue(vm.state.value.notify.on)
+        assertEquals(NotifySwitchState.On, vm.state.value.notify)
         assertEquals("acct" to setOf("r1", "r2"), port.enabledWith)
         vm.setNotify(false)
-        assertFalse(vm.state.value.notify.on)
+        assertEquals(NotifySwitchState.Off(), vm.state.value.notify)
         assertTrue(port.disabled)
     }
 
     @Test
     fun theSwitchStartsOffUntilThePersonTurnsItOn() {
-        assertFalse(inbox().state.value.notify.on)
+        assertEquals(NotifySwitchState.Off(), inbox().state.value.notify)
+    }
+
+    @Test
+    fun switchingOffDuringAnInFlightEnableKeepsItOff() {
+        val gate = CompletableDeferred<Unit>()
+        api.requestsGate = gate
+        val vm = newInbox()
+        vm.setNotify(true) // waits on the list call
+        vm.setNotify(false)
+        gate.complete(Unit)
+        assertEquals(NotifySwitchState.Off(), vm.state.value.notify)
+        assertNull("a late enable must not turn it back on", port.enabledWith)
+    }
+
+    @Test
+    fun theSwitchShowsOffWhenThePhoneNoLongerAllowsNotifications() {
+        // The real port reports off when the permission is gone, even if the check is still scheduled.
+        val revoked = FakePort(on = false, permission = false)
+        val vm = InboxViewModel(DefaultOrbitRepository(api), revoked, "acct", { now }, { elapsedClock })
+        assertEquals(NotifySwitchState.Off(), vm.state.value.notify)
     }
 }

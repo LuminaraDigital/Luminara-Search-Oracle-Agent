@@ -64,21 +64,17 @@ class ApprovalNotifyTest {
 
     @Test
     fun deniedPermissionTurnsTheSwitchBackOffAndSaysWhy() {
-        val asking = NotifySwitchState().toggled(wantOn = true, permissionGranted = false)
-        assertTrue(asking.askingPermission)
-        assertFalse(asking.on)
+        val asking = NotifySwitchState.Off().turnedOn(permissionGranted = false)
+        assertEquals(NotifySwitchState.AskingPermission, asking)
         val denied = asking.permissionResult(granted = false)
-        assertFalse(denied.on)
-        assertFalse(denied.askingPermission)
-        assertEquals(NOTIFICATIONS_DENIED_MESSAGE, denied.message)
+        assertEquals(NotifySwitchState.Off(NOTIFICATIONS_DENIED_MESSAGE), denied)
     }
 
     @Test
     fun grantedPermissionTurnsItOn() {
-        val granted = NotifySwitchState().toggled(true, false).permissionResult(true)
-        assertTrue(granted.on)
-        assertNull(granted.message)
-        assertTrue(NotifySwitchState().toggled(true, permissionGranted = true).on)
-        assertFalse(NotifySwitchState(on = true).toggled(false, true).on)
+        val granted = NotifySwitchState.Off().turnedOn(false).permissionResult(true)
+        assertEquals(NotifySwitchState.On, granted)
+        // Phones that need no permission go straight on.
+        assertEquals(NotifySwitchState.On, NotifySwitchState.Off().turnedOn(permissionGranted = true))
     }
 }

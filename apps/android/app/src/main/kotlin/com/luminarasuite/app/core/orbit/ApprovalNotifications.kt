@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /** Preferences-backed memory for the approval check. Holds request ids only, never request content. */
-class PrefsApprovalSeenStore(
+internal class PrefsApprovalSeenStore(
     context: Context,
 ) : ApprovalSeenStore {
     private val prefs = context.applicationContext.getSharedPreferences("orbit_approvals", Context.MODE_PRIVATE)
@@ -55,7 +55,7 @@ class PrefsApprovalSeenStore(
  * version), the full text is the teammate and the action type only, tapping opens the Inbox, and
  * there is no approve button on the notification.
  */
-object ApprovalNotifications {
+internal object ApprovalNotifications {
     const val CHANNEL_ID = "approvals"
     const val EXTRA_OPEN_INBOX = "com.luminarasuite.app.OPEN_INBOX"
     private const val WORK_NAME = "orbit_approval_check"
@@ -67,7 +67,14 @@ object ApprovalNotifications {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
 
-    fun isEnabled(context: Context): Boolean = PrefsApprovalSeenStore(context).enabled
+    private var seenStore: ApprovalSeenStore? = null
+
+    /** The one store for this process. */
+    @Synchronized
+    fun store(context: Context): ApprovalSeenStore =
+        seenStore ?: PrefsApprovalSeenStore(context).also { seenStore = it }
+
+    fun isEnabled(context: Context): Boolean = store(context).enabled
 
     /** Turns checking on. [openIds] and [accountId] baseline what already exists, so none of it notifies. */
     fun enable(
@@ -75,7 +82,7 @@ object ApprovalNotifications {
         accountId: String?,
         openIds: Set<String>?,
     ) {
-        val store = PrefsApprovalSeenStore(context)
+        val store = store(context)
         store.enabled = true
         // Without a baseline now, the first background run takes it silently.
         if (accountId != null && openIds != null) ApprovalNotifyPlanner(store).baseline(accountId, openIds)
@@ -90,7 +97,7 @@ object ApprovalNotifications {
     }
 
     fun disable(context: Context) {
-        ApprovalNotifyPlanner(PrefsApprovalSeenStore(context)).turnedOff()
+        ApprovalNotifyPlanner(store(context)).turnedOff()
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
     }
 
@@ -108,7 +115,6 @@ object ApprovalNotifications {
         context: Context,
         words: ApprovalNotificationText,
     ) {
-        if (needsPermission(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.notify(SUMMARY_ID, build(context, words.title, words.text))
     }
@@ -158,11 +164,12 @@ class ApprovalCheckWorker(
         val accountKey = vault.accountId.ifBlank { vault.email }.takeIf { vault.isSignedIn }
         ApprovalCheck(
             orbit = app.orbit,
-            planner = ApprovalNotifyPlanner(PrefsApprovalSeenStore(applicationContext)),
+            planner = ApprovalNotifyPlanner(ApprovalNotifications.store(applicationContext)),
             canNotify = { !ApprovalNotifications.needsPermission(applicationContext) },
             onNoSession = { ApprovalNotifications.disable(applicationContext) },
             post = { ApprovalNotifications.post(applicationContext, it) },
         ).run(accountKey)
+        // Success even when the list could not be read: the next 15-minute run tries again.
         return Result.success()
     }
 }

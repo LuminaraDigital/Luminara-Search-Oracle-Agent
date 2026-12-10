@@ -15,20 +15,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.luminarasuite.app.core.orbit.CrewState
 import com.luminarasuite.app.core.orbit.Teammate
-import com.luminarasuite.app.core.orbit.animatedCrewIndex
 
 /**
  * Auditor, Fixer and Coach, each with one job line and one real action that exists in the app today.
  * Fixer has no screen of its own yet (fixes are drafted inside the audit report), so it shows its job only.
  */
 @Composable
-fun TeammatesScreen(
+internal fun TeammatesScreen(
     onOpenAudit: () -> Unit,
     onOpenAsk: () -> Unit,
 ) {
-    val crew = Teammate.entries
     // All three are resting, so only the first one breathes.
-    val animatedAt = animatedCrewIndex(crew.map { CrewState.RESTING })
     Column(
         modifier =
         Modifier
@@ -39,13 +36,13 @@ fun TeammatesScreen(
     ) {
         Text("Teammates", style = OrbitText.Display)
         Text("Three teammates, each with one job. They ask before they change anything.", style = OrbitText.Body)
-        crew.forEachIndexed { index, teammate ->
+        Teammate.entries.forEachIndexed { index, teammate ->
             OrbitSurface(modifier = Modifier.testTag("orbit_teammate_${teammate.name.lowercase()}")) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    CrewCharacter(teammate, CrewState.RESTING, size = 56.dp, animate = index == animatedAt)
+                    CrewCharacter(teammate, CrewState.RESTING, size = 56.dp, animate = index == 0)
                     Column(Modifier.weight(1f)) {
                         Text(teammate.displayName, style = OrbitText.Question)
                         Text(teammate.job, style = OrbitText.Body)
