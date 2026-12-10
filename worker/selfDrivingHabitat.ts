@@ -471,7 +471,9 @@ export async function getAgentHabitatStatus(
 
   const now = Date.now();
   return {
-    pendingRequests: allRequests.filter((r) => r.status === 'pending' && r.expires_at > now),
+    // Only tool requests: the Approve and Deny buttons here call the tool routes, which read kind = 'tool'.
+    // Publish approvals are decided on their own card, and budget overrides where the run asked for them.
+    pendingRequests: allRequests.filter((r) => r.kind === 'tool' && r.status === 'pending' && r.expires_at > now),
     recentRuns,
     budget,
     compiledRules,
