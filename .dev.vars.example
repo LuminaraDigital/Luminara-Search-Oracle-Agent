@@ -49,6 +49,20 @@ COMMUNITY_FEED_ENABLED=false
 LUMENS_ENABLED=false
 # "true" lets hosted chat use the Luminara Social prompt. Off: chat stays the Oracle.
 CREW_SOCIAL_ENABLED=false
+# "true" offers the Orbit app shell to web accounts created on or after ORBIT_SHELL_SINCE. Off: everyone keeps the current app.
+ORBIT_SHELL=false
+# First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age.
+ORBIT_SHELL_SINCE=
+# "true" adds the stage, command bar, week tiles and decision cards to Orbit Home (needs ORBIT_SHELL too).
+ORBIT_STAGE=false
+# "true" turns on GET /api/activity, the Orbit Home feed. Off: the route answers 404.
+ORBIT_ACTIVITY=false
+# "true" lets the Android app show Orbit (needs ORBIT_ACTIVITY too). /api/health reports orbit.android.
+ORBIT_ANDROID=false
+# "true" shows Orbit inside the Telegram Mini App and sends Orbit cards from the bot (needs ORBIT_SHELL too).
+ORBIT_TELEGRAM=false
+# "true" turns on per-project approval rules for connected agents. Run migration 0073 first.
+ORBIT_RULES=false
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet

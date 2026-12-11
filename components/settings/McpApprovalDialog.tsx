@@ -30,7 +30,7 @@ function call(path: string, init?: RequestInit): Promise<Response> {
   return workerFetchWithAuthRetry(`${apiBase()}/api${path}`, init);
 }
 
-function prettyArgs(text: string): string {
+export function prettyArgs(text: string): string {
   try {
     return JSON.stringify(JSON.parse(text), null, 2);
   } catch {

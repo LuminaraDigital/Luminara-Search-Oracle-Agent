@@ -1338,7 +1338,7 @@ const App: React.FC = () => {
     );
   }
 
-  // Orbit app shell (Track TM1): web accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
+  // Orbit app shell (Track TM1, and inside Telegram TM2): accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
   if (orbit.pending) {
     return (
       <>
@@ -1359,6 +1359,10 @@ const App: React.FC = () => {
         <OrbitShell
           dna={dna}
           accountLabel={appAuth.label}
+          stage={orbit.stage}
+          inTelegram={inTelegram}
+          launch={orbit.launch}
+          initialAuditUrl={inTelegram ? telegramAuditUrl : undefined}
           onOpenClassic={(target) => {
             orbit.openClassic();
             setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
@@ -1369,6 +1373,8 @@ const App: React.FC = () => {
           }}
           onSignOut={() => void logoutToLanding()}
         />
+        {/* Upgrade prompts in Orbit open the same Stars-only paywall as the classic Mini App. */}
+        {inTelegram && <PaywallSlot />}
       </Suspense>
       </>
     );

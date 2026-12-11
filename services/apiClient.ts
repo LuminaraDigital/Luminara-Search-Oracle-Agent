@@ -14,6 +14,7 @@ import { noteScoutReceipt } from './referrals/scoutReceiptCapture';
 import { entitlementsFor, normalizePlanId } from './plans/planEntitlements';
 import { getCurrentQuotaSync, quotaEpoch, subscribeQuota, writeQuotaSnapshot, type QuotaInfo } from './plans/quotaSnapshot';
 import { auditRunHeaders } from './audit/auditRunSlot';
+import type { OrbitHealth } from './orbit/orbitHealth';
 
 export interface ServerHealth {
   ok: boolean;
@@ -47,8 +48,8 @@ export interface ServerHealth {
   lumens?: boolean;
   /** Oracle chat runs its tool loop for every signed-in plan. Absent or false: Agency-only server chat. */
   oracleAgent?: boolean;
-  /** Orbit app shell (Track TM1). Absent on older Workers: treat as off. `since` is YYYY-MM-DD or null. */
-  orbit?: { enabled: boolean; since: string | null };
+  /** Orbit switches. Absent on older Workers: treat as off. */
+  orbit?: OrbitHealth;
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };
