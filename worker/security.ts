@@ -224,6 +224,17 @@ export function clampHostedFirecrawlCrawlBody(body: unknown): { ok: true; body: 
 
   // Never follow external sites on hosted crawls.
   b.allowExternalLinks = false;
+
+  // Hosted crawls forward only the crawl options the app uses.
+  for (const key of ['webhook', 'allowSubdomains', 'crawlEntireDomain', 'maxConcurrency']) delete b[key];
+  const scrape = b.scrapeOptions && typeof b.scrapeOptions === 'object' && !Array.isArray(b.scrapeOptions)
+    ? (b.scrapeOptions as Record<string, unknown>)
+    : {};
+  const kept: Record<string, unknown> = {};
+  for (const key of ['formats', 'onlyMainContent', 'maxAge']) {
+    if (key in scrape) kept[key] = scrape[key];
+  }
+  b.scrapeOptions = kept;
   return { ok: true, body: b };
 }
 

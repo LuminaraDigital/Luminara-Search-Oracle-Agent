@@ -7,7 +7,7 @@ the owner's release.
 
 ### Page fetch moved to the current Firecrawl API
 
-- Audits could not fetch pages and ended with "could not finish a report", because the page-fetch provider (Firecrawl) retired the old version of its API and now answers those calls with an error. Page fetch, site mapping and crawling now use the current version (v2). Page fetches and crawls ask Firecrawl for the page as it is now, never a copy cached in the last two days, so a re-run right after a fix sees the fix. One small difference: a crawl limits how deep it goes by URL path length instead of link hops. If Firecrawl ever refuses a call again, the audit still says the page fetch did not run, and does not report an empty page as read.
+- Audits could not fetch pages and ended with "could not finish a report", because the page-fetch provider (Firecrawl) retired the old version of its API and now answers those calls with an error. Page fetch, site mapping and crawling now use the current version (v2). Page fetches and crawls ask Firecrawl for the page as it is now, never a copy cached in the last two days, so a re-run right after a fix sees the fix. One small difference: a crawl limits how deep it goes by URL path length instead of link hops. Hosted crawls forward only the crawl options the app uses. If Firecrawl ever refuses a call again, the audit still says the page fetch did not run, and does not report an empty page as read.
 
 ### Orbit clean-up (one pass over the merged Orbit work)
 

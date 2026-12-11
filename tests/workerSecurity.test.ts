@@ -532,6 +532,43 @@ describe('hosted LLM cost caps', () => {
     }
   });
 
+  it('hosted Firecrawl crawls forward only the crawl options the app uses', () => {
+    const r = clampHostedFirecrawlCrawlBody({
+      url: 'https://example.com',
+      webhook: 'https://example.net/hook',
+      allowSubdomains: true,
+      crawlEntireDomain: true,
+      maxConcurrency: 50,
+      scrapeOptions: {
+        formats: [{ type: 'markdown' }],
+        onlyMainContent: true,
+        maxAge: 0,
+        actions: [{ type: 'wait', milliseconds: 1000 }],
+        proxy: 'enhanced',
+      },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const body = r.body as any;
+      for (const key of ['webhook', 'allowSubdomains', 'crawlEntireDomain', 'maxConcurrency']) {
+        expect(key in body).toBe(false);
+      }
+      expect(body.scrapeOptions).toEqual({ formats: [{ type: 'markdown' }], onlyMainContent: true, maxAge: 0 });
+    }
+    const partial = clampHostedFirecrawlCrawlBody({ url: 'https://example.com', scrapeOptions: { onlyMainContent: true, proxy: 'basic' } });
+    expect(partial.ok && Object.keys((partial.body as any).scrapeOptions)).toEqual(['onlyMainContent']);
+    const odd = clampHostedFirecrawlCrawlBody({ url: 'https://example.com', scrapeOptions: 'x' });
+    expect(odd.ok && (odd.body as any).scrapeOptions).toEqual({});
+  });
+
+  it('caps a hosted Firecrawl maxDiscoveryDepth given as a string, a huge number or an object', () => {
+    for (const value of ['50', 1e12, { n: 9 }]) {
+      const r = clampHostedFirecrawlCrawlBody({ url: 'https://example.com', maxDiscoveryDepth: value });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect((r.body as any).maxDiscoveryDepth).toBe(HOSTED_FIRECRAWL_MAX_DEPTH);
+    }
+  });
+
   it('allows only Gemini generate/stream/count actions', () => {
     expect(isGeminiModelActionAllowed('/v1beta/models/gemini-2.0-flash:generateContent')).toBe(true);
     expect(isGeminiModelActionAllowed('/v1beta/models/gemini-2.0-flash:streamGenerateContent')).toBe(true);
