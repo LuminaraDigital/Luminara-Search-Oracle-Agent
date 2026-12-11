@@ -33,7 +33,6 @@ import {
   insertReplacing,
   needsOwner,
   writePolicy,
-  type ReplaceError,
 } from './memoryTrustedWrites';
 import { recallStyle } from './memoryRecallStyle';
 
@@ -229,7 +228,6 @@ export async function rememberScopedFact(
   input: RememberFactInput,
 ): Promise<
   | { ok: true; fact: ScopedMemoryFact; deduplicated: boolean; supersededFactId: string | null; vectorProvider?: string }
-  | ReplaceError
   | { ok: false; error: string; code: string }
 > {
   if (!env.DB) return { ok: false, error: 'Database unavailable', code: 'DB_UNAVAILABLE' };
