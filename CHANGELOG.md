@@ -146,6 +146,10 @@ the owner's release.
   taking its five lines, so left-out web lines no longer shrink the block.
 - The Brand Memory panel reloads when you come back to its tab, so facts an agent saved from
   another app appear without a page reload.
+- Two saves of the same memory at the same moment now leave one row (MT3b). The duplicate check
+  sits inside each INSERT for facts, links, owner rules and chat-extracted facts; a save that
+  meets a twin retries once and is treated as a duplicate under the usual tier rules. On staging,
+  19 of 50 same-moment tries had made two rows (MT3-0).
 - A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
   labels before production; its dry run is free and a paid run needs a spending cap.
   Verify: `docs/verify/memory-trust.md`.

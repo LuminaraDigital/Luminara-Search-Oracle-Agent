@@ -11,6 +11,7 @@ import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import { recallStyle } from './memoryRecallStyle';
+import { NO_ACTIVE_FACT_TWIN } from './memoryTrustedWrites';
 import {
   TRUST_RANK,
   toTrustTier,
@@ -98,14 +99,25 @@ export async function rememberConstraint(
 
     const now = Date.now();
     const factId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO memory_facts (
         id, account_id, project_id, domain, kind, text, source,
         importance, confidence, content_sha256, status, created_at, updated_at, trust_tier, origin
-      ) VALUES (?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?, ?, ?
+        WHERE ${NO_ACTIVE_FACT_TWIN}`,
     )
-      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin)
+      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin, accountId, contentSha256)
       .run();
+    if (Number(inserted.meta?.changes ?? 0) === 0) {
+      // The same text was saved at the same moment: report that row (MT3b).
+      const twin = await env.DB.prepare(
+        `SELECT id FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
+      )
+        .bind(accountId, contentSha256)
+        .first<{ id: string }>();
+      if (twin) return { ok: true, factId: twin.id, deduplicated: true };
+      return { ok: false, error: 'Could not save the rule' };
+    }
     await appendMemoryHistory(env, {
       accountId,
       memoryFactId: factId,
@@ -156,15 +168,31 @@ export async function rememberRuleEdge(
 
     const now = Date.now();
     const edgeId = `edge_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO memory_edges (
         id, account_id, project_id, domain, subject_entity, predicate, object_entity,
         valid_from, confidence, derivation, source_ref, created_at, trust_tier, origin
-      ) VALUES (?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM memory_edges
+          WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND subject_entity = ?
+            AND predicate = 'never_bring_up' AND object_entity = ? AND valid_to IS NULL)`,
     )
-      .bind(edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now, trust.tier, trust.origin)
+      .bind(
+        edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now, trust.tier, trust.origin,
+        accountId, domain, subjectEntity, objectEntity,
+      )
       .run();
-    return edgeId;
+    if (Number(inserted.meta?.changes ?? 0) > 0) return edgeId;
+    // The same rule link was saved at the same moment: report that one (MT3b).
+    const twin = await env.DB.prepare(
+      `SELECT id FROM memory_edges
+       WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND subject_entity = ?
+         AND predicate = 'never_bring_up' AND object_entity = ? AND valid_to IS NULL
+       LIMIT 1`,
+    )
+      .bind(accountId, domain, subjectEntity, objectEntity)
+      .first<{ id: string }>();
+    return twin?.id ?? null;
   } catch (err) {
     console.error('[scoped-memory] rememberRuleEdge failed:', err);
     return null;

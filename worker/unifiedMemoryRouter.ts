@@ -13,7 +13,7 @@ import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { billingId, json, sha256Hex } from './workerUtils';
-import { appendMemoryHistory, searchMemoryVectors, upsertMemoryVector } from './memoryRag';
+import { appendMemoryHistory, attachMemoryVector, searchMemoryVectors } from './memoryRag';
 import { getActiveBusinessMemories } from './dreamingService';
 import type { BusinessMemoryItem } from './dreamingTypes';
 import { getProjectContext } from './projectContextService';
@@ -30,6 +30,7 @@ import {
   EDGE_TABLE,
   FACT_TABLE,
   NEEDS_OWNER_MESSAGE,
+  NO_ACTIVE_FACT_TWIN,
   insertReplacing,
   needsOwner,
   writePolicy,
@@ -223,13 +224,18 @@ async function verifyOwnedProjectId(env: Env, accountId: string, raw?: string | 
  * With MEMORY_TRUST_WRITES on, the writer's trust stamp decides what it may change (section 2.3 T2-T4
  * of docs/plans/memory-trust-tiers.md).
  */
-export async function rememberScopedFact(
-  env: Env,
-  input: RememberFactInput,
-): Promise<
+export async function rememberScopedFact(env: Env, input: RememberFactInput): Promise<RememberFactResult> {
+  const first = await saveScopedFact(env, input);
+  // A twin saved at the same moment: the second try finds it and takes the duplicate path, so the
+  // tier rules apply to it as to any duplicate (MT3b).
+  return !first.ok && first.code === 'SAVED_AT_SAME_MOMENT' ? saveScopedFact(env, input) : first;
+}
+
+type RememberFactResult =
   | { ok: true; fact: ScopedMemoryFact; deduplicated: boolean; supersededFactId: string | null; vectorProvider?: string }
-  | { ok: false; error: string; code: string }
-> {
+  | { ok: false; error: string; code: string };
+
+async function saveScopedFact(env: Env, input: RememberFactInput): Promise<RememberFactResult> {
   if (!env.DB) return { ok: false, error: 'Database unavailable', code: 'DB_UNAVAILABLE' };
   const text = String(input.text || '').trim().slice(0, 2000);
   if (text.length < (input.allowLooseText ? 1 : 3)) {
@@ -408,9 +414,10 @@ export async function rememberScopedFact(
       columns,
       placeholders,
       values: [...values, null, null, metadataJson, writer.tier, writer.origin],
+      unlessExists: { sql: NO_ACTIVE_FACT_TWIN, binds: [input.accountId, contentSha256] },
     });
     if (failed) return failed;
-    const vectorProvider = await attachVector(env, input.accountId, newId, text, { source, projectId, domain, kind });
+    const vectorProvider = await attachMemoryVector(env, input.accountId, newId, text, { source, projectId, domain, kind });
 
     await appendMemoryHistory(env, {
       accountId: input.accountId,
@@ -435,32 +442,6 @@ export async function rememberScopedFact(
   }
 }
 
-/**
- * Writes the vector after the row is saved and records it on the row. A vector error leaves the
- * row saved (still found by keyword search) and is logged.
- */
-async function attachVector(
-  env: Env,
-  accountId: string,
-  factId: string,
-  text: string,
-  meta: { source: string; projectId: string | null; domain: string | null; kind: MemoryFactKind },
-): Promise<string> {
-  try {
-    const vector = await upsertMemoryVector(env, accountId, factId, text, meta);
-    if (vector.provider !== 'none' && env.DB) {
-      await env.DB.prepare(
-        `UPDATE memory_facts SET embedding_provider = ?, vector_id = ? WHERE id = ? AND account_id = ?`,
-      )
-        .bind(vector.provider, vector.vectorId, factId, accountId)
-        .run();
-    }
-    return vector.provider;
-  } catch (err) {
-    console.warn(JSON.stringify({ event: 'memory_vector_write_failed', error: String(err) }));
-    return 'none';
-  }
-}
 
 /**
  * Soft-delete a memory fact, purge its vector if bound, and record a DELETE audit entry.
@@ -535,18 +516,18 @@ export async function forgetScopedFact(
  * If an active edge (`valid_to IS NULL`) for the same `(subject, predicate)` has a different object,
  * it closes the old edge's validity interval (`valid_to = validFrom`) and points `superseded_by` to the new edge.
  */
-export async function upsertTemporalEdge(
-  env: Env,
-  input: UpsertEdgeInput,
-): Promise<
-  | {
-      ok: true;
-      edge: TemporalMemoryEdge;
-      deduplicated: boolean;
-      supersededEdgeId: string | null;
-    }
-  | { ok: false; error: string; code?: string }
-> {
+export async function upsertTemporalEdge(env: Env, input: UpsertEdgeInput): Promise<UpsertEdgeResult> {
+  const first = await saveTemporalEdge(env, input);
+  // An edge for this subject and predicate saved at the same moment: the second try finds it and
+  // either merges (same object) or replaces it (MT3b).
+  return !first.ok && first.code === 'SAVED_AT_SAME_MOMENT' ? saveTemporalEdge(env, input) : first;
+}
+
+type UpsertEdgeResult =
+  | { ok: true; edge: TemporalMemoryEdge; deduplicated: boolean; supersededEdgeId: string | null }
+  | { ok: false; error: string; code?: string };
+
+async function saveTemporalEdge(env: Env, input: UpsertEdgeInput): Promise<UpsertEdgeResult> {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
   const subjectEntity = String(input.subjectEntity || '').trim().slice(0, 200);
   const predicate = String(input.predicate || '')
@@ -656,6 +637,12 @@ export async function upsertTemporalEdge(
       columns: edgeColumns,
       placeholders: edgePlaceholders,
       values: edgeValues,
+      unlessExists: {
+        sql: `NOT EXISTS (SELECT 1 FROM memory_edges
+          WHERE account_id = ? AND COALESCE(project_id, '') = COALESCE(?, '') AND COALESCE(domain, '') = COALESCE(?, '')
+            AND LOWER(subject_entity) = LOWER(?) AND predicate = ? AND valid_to IS NULL)`,
+        binds: [input.accountId, projectId, domain, subjectEntity, predicate],
+      },
     });
     if (failed) return failed;
 
