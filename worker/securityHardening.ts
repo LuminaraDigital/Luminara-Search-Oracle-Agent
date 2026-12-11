@@ -584,9 +584,12 @@ export async function enforceKvSlidingWindow(
   }
 }
 
-/** True the first time `key` is seen in a window of `seconds`, false for the rest of it. For a note or a log entry that should appear once. */
+/**
+ * True the first time `key` is seen in a window of `seconds`, false for the rest of it. For a note or a log entry that should appear once.
+ * With no store, or a store error, it says false: the note or log entry is skipped rather than left uncapped.
+ */
 export async function oncePerWindow(env: Env, key: string, seconds: number): Promise<boolean> {
-  return (await enforceKvSlidingWindow(env, { key, maxRequests: 1, windowSeconds: seconds })).ok;
+  return (await enforceKvSlidingWindow(env, { key, maxRequests: 1, windowSeconds: seconds, failClosedWithoutKv: true })).ok;
 }
 
 /**

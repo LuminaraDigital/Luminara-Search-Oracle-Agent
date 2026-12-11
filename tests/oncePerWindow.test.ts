@@ -25,4 +25,16 @@ describe('oncePerWindow', () => {
     expect(await oncePerWindow(env, 'rl:test:a', 60)).toBe(true);
     expect(await oncePerWindow(env, 'rl:test:b', 60)).toBe(true);
   });
+
+  it('says no when there is no store, so the log entry or note is skipped', async () => {
+    expect(await oncePerWindow({} as Env, 'rl:test:a', 60)).toBe(false);
+  });
+
+  it('says no when the store errors', async () => {
+    const LUMINARA_KV = {
+      get: async () => { throw new Error('down'); },
+      put: async () => { throw new Error('down'); },
+    } as unknown as KVNamespace;
+    expect(await oncePerWindow({ LUMINARA_KV } as Env, 'rl:test:a', 60)).toBe(false);
+  });
 });
