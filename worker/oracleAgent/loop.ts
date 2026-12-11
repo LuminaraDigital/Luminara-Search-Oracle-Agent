@@ -138,9 +138,14 @@ const CARD_CLAIM_RES: RegExp[] = [
   /\b(?:please approve|once you approve|approving (?:it|this) will|approving will|waiting for your approval)\b/i,
   /\bapprove (?:it|this|that|the (?:card|watch|action))\b/i,
   new RegExp(String.raw`\bI(?:['\u2019]ll|['\u2019]ve| will| have)\s+(?:create|created|set up|prepared|made|added)\b[^.!?\n]*\b(?:${CARD}|card)\b`, 'i'),
+  // Seen live after a reject: "Open the card in your Inbox and click “Approve” to activate ...".
+  /\b(?:click|tap|press)\s+["\u201c']?approve\b/i,
+  /\b(?:open|review|check)\s+the\s+card\b/i,
+  /\bonce approved\b/i,
 ];
 
 export const NO_CARD_NOTE = 'No approval card was created in this reply, so nothing will run. Ask again if you want one.';
+export const REJECTED_NOTE = 'You rejected the card, so nothing was changed and no new card was offered. Ask again if you change your mind.';
 
 /** Sentences that say the outside action already happened. A sentence about the card itself is not one. */
 const DONE_CLAIM_RES: RegExp[] = [
@@ -179,7 +184,7 @@ function dropSentences(text: string, isClaim: (sentence: string) => boolean): st
  * - with a card waiting, sentences saying the action already happened are removed and a note says
  *   nothing runs before approval.
  */
-export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): string {
+export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean, noCardNote: string = NO_CARD_NOTE): string {
   if (cardWaiting) {
     const body = dropSentences(text, (s) => !/\bcard\b/i.test(s) && DONE_CLAIM_RES.some((re) => re.test(s)));
     if (body === null) return text;
@@ -187,7 +192,7 @@ export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): s
   }
   const body = dropSentences(text, (s) => CARD_CLAIM_RES.some((re) => re.test(s)));
   if (body === null) return text;
-  return body ? `${body}\n\n${NO_CARD_NOTE}` : NO_CARD_NOTE;
+  return body ? `${body}\n\n${noCardNote}` : noCardNote;
 }
 
 function toSpec(tool: AgentTool): ModelToolSpec {
@@ -275,7 +280,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting);
+        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input.afterRejection ? REJECTED_NOTE : NO_CARD_NOTE);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;
@@ -478,7 +483,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (!grace.ok) result.errorCode = grace.code;
     }
   }
-  result.text = withoutUnbackedCardClaims(plainStatusWords(result.text), cardWaiting);
+  result.text = withoutUnbackedCardClaims(plainStatusWords(result.text), cardWaiting, input.afterRejection ? REJECTED_NOTE : NO_CARD_NOTE);
   return result;
 }
 
