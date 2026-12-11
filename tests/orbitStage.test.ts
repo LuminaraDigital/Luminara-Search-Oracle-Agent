@@ -15,7 +15,7 @@ import {
   CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, parseDetail, sendDecision, shipLabel,
   type DecisionEvent, type DecisionState, type RequestDetail,
 } from '../components/orbit/orbitDecisions';
-import { emptyTileWords } from '../components/orbit/WeekTiles';
+import { emptyTileWords, syncOnceReady } from '../components/orbit/WeekTiles';
 import { typingPlan } from '../components/orbit/TypedLine';
 import { CALM_KEY, motionAllowed, readCalm, writeCalm } from '../components/orbit/orbitMotion';
 import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types';
@@ -218,6 +218,36 @@ describe('"This week, together" tiles hide a zero', () => {
   it('audits with no AI answer count leave that tile not measured', () => {
     const tiles = byId(weekTiles({ audits: [{ measuredAt: now - day }, { measuredAt: now - day, savedView: { mentions: null } }, { measuredAt: now - day, savedView: { mentions: { total: 0 } } }], board: {}, now }));
     expect(tiles).toEqual({ fixes: null, audits: 3, answers: null });
+  });
+
+  it('waits for the account workspace before refreshing history, and reports no failure while waiting', async () => {
+    let ready = false;
+    let restored: () => void = () => {};
+    let stopped = false;
+    const sync = vi.fn(async () => ({ ok: true }));
+    const settle = vi.fn();
+    const stop = syncOnceReady({ ready: () => ready, onRestored: (l) => { restored = l; return () => { stopped = true; }; }, sync, settle });
+    expect(sync).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+    restored(); // a restore event that leaves it not ready changes nothing
+    expect(sync).not.toHaveBeenCalled();
+    ready = true;
+    restored();
+    restored(); // later restores do not refresh again
+    await Promise.resolve();
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(settle.mock.calls).toEqual([[true]]);
+    stop();
+    expect(stopped).toBe(true);
+  });
+
+  it('refreshes at once when the workspace is already ready, and a refused or thrown refresh settles as failed', async () => {
+    const settle = vi.fn();
+    const none = () => () => {};
+    syncOnceReady({ ready: () => true, onRestored: none, sync: async () => ({ ok: false }), settle });
+    syncOnceReady({ ready: () => true, onRestored: none, sync: async () => { throw new Error('offline'); }, settle });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settle.mock.calls).toEqual([[false], [false]]);
   });
 
   it('with the history synced and no audit, audits and answers say none yet; otherwise not measured', () => {
