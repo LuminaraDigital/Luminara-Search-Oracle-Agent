@@ -11,7 +11,8 @@ import { actionWording } from './actionWording';
 export interface NeedsYouItem {
   id: string;
   teammate: string;
-  actionType: string;
+  /** The action as a question to the owner, never its arguments. */
+  question: string;
 }
 
 export interface NeedsYouState {
@@ -43,7 +44,7 @@ export function needsYouState(open: ActionRequestRow[]): NeedsYouState {
     items: open.slice(0, MAX_ITEMS).map((row) => {
       const wording = actionWording(row.tool_name);
       // The Orbit wording of the action ("Prepare a change to your website?"), never its arguments.
-      return { id: row.id, teammate: wording.teammate, actionType: wording.question };
+      return { id: row.id, teammate: wording.teammate, question: wording.question };
     }),
     ids: open.slice(0, MAX_COUNT).map((row) => row.id),
   };

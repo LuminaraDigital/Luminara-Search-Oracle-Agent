@@ -55,7 +55,7 @@ const integration = require('../electron/desktopIntegration.cjs');
 const { readDesktopPrefs, writeDesktopPrefs, DEFAULTS } = require('../electron/desktopPrefs.cjs');
 const { createShellPolicy } = require('../electron/security.cjs');
 
-const item = (id = 'req-1') => ({ id, teammate: 'Fixer', actionType: 'Prepare a change to your website?' });
+const item = (id = 'req-1') => ({ id, teammate: 'Fixer', question: 'Prepare a change to your website?' });
 const stateOf = (ids: string[], extra: Record<string, unknown> = {}) => ({
   count: ids.length,
   items: ids.slice(0, 20).map((id) => item(id)),
@@ -107,17 +107,17 @@ describe('validateNeedsYou', () => {
   it('caps long strings and strips markup and control characters', () => {
     const out = needs.validateNeedsYou({
       count: 1,
-      items: [{ id: 'a'.repeat(500), teammate: '<b>Fixer</b>\u0000\n', actionType: 'x'.repeat(500) }],
+      items: [{ id: 'a'.repeat(500), teammate: '<b>Fixer</b>\u0000\n', question: 'x'.repeat(500) }],
     });
     expect(out.items[0].id).toHaveLength(needs.MAX_ID_LENGTH);
-    expect(out.items[0].actionType).toHaveLength(needs.MAX_LABEL_LENGTH);
+    expect(out.items[0].question).toHaveLength(needs.MAX_LABEL_LENGTH);
     expect(out.items[0].teammate).toBe('b Fixer /b');
     for (const ch of ['<', '>', '\u0000']) expect(out.items[0].teammate.includes(ch)).toBe(false);
   });
 
   it('cuts on code points, never in the middle of a character', () => {
     const emoji = '\u{1F600}'.repeat(200);
-    const out = needs.validateNeedsYou({ count: 1, items: [{ id: 'a', teammate: emoji, actionType: 'b' }] });
+    const out = needs.validateNeedsYou({ count: 1, items: [{ id: 'a', teammate: emoji, question: 'b' }] });
     expect(Array.from(out.items[0].teammate)).toHaveLength(needs.MAX_LABEL_LENGTH);
     expect(out.items[0].teammate).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
@@ -128,8 +128,8 @@ describe('validateNeedsYou', () => {
     expect(needs.validateNeedsYou([])).toBeNull();
     expect(needs.validateNeedsYou({ count: 1, items: 'nope' })).toBeNull();
     expect(needs.validateNeedsYou({ count: 1, items: [null] })).toBeNull();
-    expect(needs.validateNeedsYou({ count: 1, items: [{ id: 5, teammate: 'a', actionType: 'b' }] })).toBeNull();
-    expect(needs.validateNeedsYou({ count: 1, items: [{ id: '  ', teammate: 'a', actionType: 'b' }] })).toBeNull();
+    expect(needs.validateNeedsYou({ count: 1, items: [{ id: 5, teammate: 'a', question: 'b' }] })).toBeNull();
+    expect(needs.validateNeedsYou({ count: 1, items: [{ id: '  ', teammate: 'a', question: 'b' }] })).toBeNull();
   });
 });
 
@@ -451,8 +451,8 @@ describe('web desktop bridge', () => {
     expect(setNeedsYou).toHaveBeenCalledWith({
       count: 2,
       items: [
-        { id: 'a', teammate: 'Fixer', actionType: 'Prepare a change to your website?' },
-        { id: 'b', teammate: 'Auditor', actionType: 'Let the hosted browser carry out a goal on your site?' },
+        { id: 'a', teammate: 'Fixer', question: 'Prepare a change to your website?' },
+        { id: 'b', teammate: 'Auditor', question: 'Let the hosted browser carry out a goal on your site?' },
       ],
       ids: ['a', 'b'],
     });
