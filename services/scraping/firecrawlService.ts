@@ -19,6 +19,7 @@ async function noteFirecrawlAuth(res: Response): Promise<void> {
   noteHostedAuthFailure(res.status, 'firecrawl');
 }
 
+/** Audits report the page as it is now, so every fetch skips Firecrawl's cache (maxAge: 0). */
 const FIRECRAWL_API = 'https://api.firecrawl.dev/v2';
 
 export interface FirecrawlScrapeResult {
@@ -196,6 +197,7 @@ export class FirecrawlService {
             url,
             formats: formats.map((type) => ({ type })),
             onlyMainContent: true,
+            maxAge: 0,
             waitFor: 1000,
           }),
         },
@@ -343,6 +345,7 @@ export class FirecrawlService {
             scrapeOptions: {
               formats: [{ type: 'markdown' }, { type: 'html' }, { type: 'rawHtml' }],
               onlyMainContent: true,
+              maxAge: 0,
             },
           }),
         },

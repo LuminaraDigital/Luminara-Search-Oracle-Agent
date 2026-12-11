@@ -88,6 +88,12 @@ describe('Firecrawl v2 client', () => {
       expect(res.metadata?.statusCode).toBe(200);
     });
 
+    it('asks for a fresh fetch, never a cached page', async () => {
+      const calls = stubFetch(() => json({ success: true, data: { markdown: 'x' } }));
+      await firecrawlService.scrapeUrl('https://example.com');
+      expect(calls[0].body.maxAge).toBe(0);
+    });
+
     it('keeps the first string when title or description arrive as lists', async () => {
       stubFetch(() => json({
         success: true,
@@ -226,6 +232,12 @@ describe('Firecrawl v2 client', () => {
       const depthExclude = new RegExp(body.excludePaths[1]);
       expect(depthExclude.test('/docs/a')).toBe(false);
       expect(depthExclude.test('/docs/a/b')).toBe(true);
+    });
+
+    it('asks the crawl for fresh pages, never cached ones', async () => {
+      const calls = stubFetch(() => json({ success: true, id: 'job1', url: 'u' }));
+      await firecrawlService.startCrawl('https://example.com');
+      expect(calls[0].body.scrapeOptions.maxAge).toBe(0);
     });
 
     it('fails when a start answer has no job id', async () => {
