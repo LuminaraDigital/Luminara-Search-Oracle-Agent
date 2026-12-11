@@ -1,7 +1,8 @@
 ﻿/**
  * Firecrawl client: scrape, map, crawl (+ status poll).
  * Routes through Worker proxy when hosted / BYOK relay is active (see providerFetch).
- * Uses Firecrawl v1 paths to match worker PROVIDERS.firecrawl.base.
+ * Uses the Firecrawl v2 API, matching worker PROVIDERS.firecrawl.base.
+ * Responses are read defensively here so callers only see the stable types below.
  */
 
 import { configService } from '../configService';
@@ -18,7 +19,7 @@ async function noteFirecrawlAuth(res: Response): Promise<void> {
   noteHostedAuthFailure(res.status, 'firecrawl');
 }
 
-const FIRECRAWL_V1 = 'https://api.firecrawl.dev/v1';
+const FIRECRAWL_API = 'https://api.firecrawl.dev/v2';
 
 export interface FirecrawlScrapeResult {
   success: boolean;
@@ -97,6 +98,61 @@ async function parseErrorBody(res: Response): Promise<{ error: string; code?: st
   }
 }
 
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null;
+}
+
+/** Reads a JSON object from a response; null when the body is missing, malformed or not an object. */
+async function readJsonObject(res: Response): Promise<JsonRecord | null> {
+  try {
+    return asRecord(await res.json());
+  } catch {
+    return null;
+  }
+}
+
+/** Page fields can arrive as a string or a list of strings; keep the first string. */
+function firstString(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.find((v): v is string => typeof v === 'string');
+  return undefined;
+}
+
+function normalizeMetadata(raw: unknown): FirecrawlScrapeResult['metadata'] {
+  const meta = asRecord(raw);
+  if (!meta) return undefined;
+  const out: NonNullable<FirecrawlScrapeResult['metadata']> = { ...meta };
+  for (const key of ['title', 'description', 'language'] as const) {
+    if (key in meta) out[key] = firstString(meta[key]);
+  }
+  return out;
+}
+
+function pageText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+const DEFAULT_CRAWL_EXCLUDES = ['blog/.*', 'tag/.*', 'category/.*', 'wp-admin/.*', 'cart/.*', 'checkout/.*'];
+
+/**
+ * Crawl path filters. The v2 API has no maxDepth, so depth is a limit on URL path segments.
+ * Caller include patterns stay as given and depth becomes an exclude pattern instead.
+ */
+function pathDepthPatterns(
+  maxDepth: number,
+  includePaths: string[] | undefined,
+  excludePaths: string[] | undefined,
+): { includePaths?: string[]; excludePaths: string[] } {
+  const excludes = excludePaths ?? DEFAULT_CRAWL_EXCLUDES;
+  if (includePaths?.length) return { includePaths, excludePaths: [...excludes, `^(/+[^/]+){${maxDepth + 1}}`] };
+  return {
+    includePaths: [`^(/+[^/]+){0,${maxDepth}}/*$`, `^(/+[^/]+){0,${maxDepth}}/+index\\.(html|php)/*$`],
+    excludePaths: excludes,
+  };
+}
+
 export class FirecrawlService {
   private static instance: FirecrawlService;
 
@@ -129,7 +185,7 @@ export class FirecrawlService {
       const response = await providerFetch(
         'firecrawl',
         '/scrape',
-        `${FIRECRAWL_V1}/scrape`,
+        `${FIRECRAWL_API}/scrape`,
         {
           method: 'POST',
           headers: {
@@ -138,7 +194,7 @@ export class FirecrawlService {
           },
           body: JSON.stringify({
             url,
-            formats,
+            formats: formats.map((type) => ({ type })),
             onlyMainContent: true,
             waitFor: 1000,
           }),
@@ -152,15 +208,19 @@ export class FirecrawlService {
         return { success: false, ...err, httpStatus: response.status };
       }
 
-      const resData = await response.json();
-      const data = resData.data || resData;
+      const resData = await readJsonObject(response);
+      if (!resData || resData.success === false) {
+        const message = resData && typeof resData.error === 'string' ? resData.error : 'Firecrawl returned an unreadable response';
+        return { success: false, error: message, httpStatus: response.status };
+      }
+      const data = asRecord(resData.data) ?? resData;
 
       return {
         success: true,
-        markdown: data.markdown,
-        html: data.html,
-        rawHtml: typeof data.rawHtml === 'string' ? data.rawHtml : typeof data.raw_html === 'string' ? data.raw_html : undefined,
-        metadata: data.metadata,
+        markdown: pageText(data.markdown),
+        html: pageText(data.html),
+        rawHtml: pageText(data.rawHtml) ?? pageText(data.raw_html),
+        metadata: normalizeMetadata(data.metadata),
         httpStatus: response.status,
       };
     } catch (err: unknown) {
@@ -191,7 +251,7 @@ export class FirecrawlService {
       const response = await providerFetch(
         'firecrawl',
         '/map',
-        `${FIRECRAWL_V1}/map`,
+        `${FIRECRAWL_API}/map`,
         {
           method: 'POST',
           headers: {
@@ -202,7 +262,7 @@ export class FirecrawlService {
             url,
             limit,
             includeSubdomains: options.includeSubdomains ?? false,
-            ignoreSitemap: false,
+            sitemap: 'include',
             ...(options.search ? { search: options.search } : {}),
           }),
         },
@@ -215,19 +275,26 @@ export class FirecrawlService {
         return { success: false, links: [], ...err, httpStatus: response.status };
       }
 
-      const resData = await response.json();
-      const rawLinks = resData.links || resData.data?.links || resData.data || [];
+      const resData = await readJsonObject(response);
+      if (!resData || resData.success === false) {
+        const message = resData && typeof resData.error === 'string' ? resData.error : 'Firecrawl returned an unreadable response';
+        return { success: false, links: [], error: message, httpStatus: response.status };
+      }
+      const rawLinks = resData.links ?? asRecord(resData.data)?.links ?? resData.data ?? [];
       const links: FirecrawlMapLink[] = [];
 
       if (Array.isArray(rawLinks)) {
         for (const item of rawLinks) {
           if (typeof item === 'string') {
             links.push({ url: item });
-          } else if (item && typeof item === 'object' && typeof item.url === 'string') {
+            continue;
+          }
+          const entry = asRecord(item);
+          if (entry && typeof entry.url === 'string') {
             links.push({
-              url: item.url,
-              title: typeof item.title === 'string' ? item.title : undefined,
-              description: typeof item.description === 'string' ? item.description : undefined,
+              url: entry.url,
+              title: firstString(entry.title),
+              description: firstString(entry.description),
             });
           }
         }
@@ -253,12 +320,13 @@ export class FirecrawlService {
 
     const limit = Math.max(1, Math.min(options.limit ?? 8, 25));
     const maxDepth = Math.max(1, Math.min(options.maxDepth ?? 2, 3));
+    const depthLimit = pathDepthPatterns(maxDepth, options.includePaths, options.excludePaths);
 
     try {
       const response = await providerFetch(
         'firecrawl',
         '/crawl',
-        `${FIRECRAWL_V1}/crawl`,
+        `${FIRECRAWL_API}/crawl`,
         {
           method: 'POST',
           headers: {
@@ -268,21 +336,12 @@ export class FirecrawlService {
           body: JSON.stringify({
             url,
             limit,
-            maxDepth,
-            allowBackwardLinks: false,
             allowExternalLinks: false,
-            ignoreSitemap: false,
-            includePaths: options.includePaths,
-            excludePaths: options.excludePaths ?? [
-              'blog/.*',
-              'tag/.*',
-              'category/.*',
-              'wp-admin/.*',
-              'cart/.*',
-              'checkout/.*',
-            ],
+            sitemap: 'include',
+            includePaths: depthLimit.includePaths,
+            excludePaths: depthLimit.excludePaths,
             scrapeOptions: {
-              formats: ['markdown', 'html', 'rawHtml'],
+              formats: [{ type: 'markdown' }, { type: 'html' }, { type: 'rawHtml' }],
               onlyMainContent: true,
             },
           }),
@@ -296,8 +355,12 @@ export class FirecrawlService {
         return { success: false, pages: [], ...err, httpStatus: response.status };
       }
 
-      const resData = await response.json();
-      const id = resData.id || resData.jobId || resData.data?.id;
+      const resData = await readJsonObject(response);
+      if (!resData || resData.success === false) {
+        const message = resData && typeof resData.error === 'string' ? resData.error : 'Firecrawl returned an unreadable response';
+        return { success: false, pages: [], error: message, httpStatus: response.status };
+      }
+      const id = resData.id || resData.jobId || asRecord(resData.data)?.id;
       if (!id) {
         // Some responses may return completed data inline.
         const pages = this.normalizeCrawlPages(resData.data || resData.pages || []);
@@ -330,7 +393,7 @@ export class FirecrawlService {
       const response = await providerFetch(
         'firecrawl',
         path,
-        `${FIRECRAWL_V1}${path}`,
+        `${FIRECRAWL_API}${path}`,
         {
           method: 'GET',
           headers: {
@@ -346,9 +409,12 @@ export class FirecrawlService {
         return { success: false, pages: [], ...err, httpStatus: response.status };
       }
 
-      const resData = await response.json();
+      const resData = await readJsonObject(response);
+      if (!resData) {
+        return { success: false, pages: [], error: 'Firecrawl returned an unreadable response', httpStatus: response.status };
+      }
       const status = String(resData.status || 'unknown');
-      const pages = this.normalizeCrawlPages(resData.data || []);
+      const pages = this.normalizeCrawlPages(resData.data);
 
       return {
         success: status === 'completed' || pages.length > 0,
@@ -359,7 +425,7 @@ export class FirecrawlService {
         completed: typeof resData.completed === 'number' ? resData.completed : undefined,
         creditsUsed: typeof resData.creditsUsed === 'number' ? resData.creditsUsed : undefined,
         httpStatus: response.status,
-        error: status === 'failed' ? (resData.error || 'Crawl failed') : undefined,
+        error: status === 'failed' ? (typeof resData.error === 'string' && resData.error ? resData.error : 'Crawl failed') : undefined,
       };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Crawl status failed';
@@ -409,14 +475,18 @@ export class FirecrawlService {
 
   private normalizeCrawlPages(raw: unknown): FirecrawlCrawlPage[] {
     if (!Array.isArray(raw)) return [];
-    return raw
-      .filter((p) => p && typeof p === 'object')
-      .map((p: any) => ({
-        markdown: typeof p.markdown === 'string' ? p.markdown : undefined,
-        html: typeof p.html === 'string' ? p.html : undefined,
-        rawHtml: typeof p.rawHtml === 'string' ? p.rawHtml : typeof p.raw_html === 'string' ? p.raw_html : undefined,
-        metadata: p.metadata && typeof p.metadata === 'object' ? p.metadata : undefined,
-      }));
+    const pages: FirecrawlCrawlPage[] = [];
+    for (const item of raw) {
+      const p = asRecord(item);
+      if (!p) continue;
+      pages.push({
+        markdown: pageText(p.markdown),
+        html: pageText(p.html),
+        rawHtml: pageText(p.rawHtml) ?? pageText(p.raw_html),
+        metadata: normalizeMetadata(p.metadata),
+      });
+    }
+    return pages;
   }
 }
 

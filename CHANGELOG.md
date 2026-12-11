@@ -5,6 +5,10 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Page fetch moved to the current Firecrawl API
+
+- Audits could not fetch pages and ended with "could not finish a report", because the page-fetch provider (Firecrawl) retired the old version of its API and now answers those calls with an error. Page fetch, site mapping and crawling now use the current version (v2). Expect the same results with two small differences: Firecrawl may serve a page it fetched in the last two days instead of fetching it again, and a crawl limits how deep it goes by URL path length instead of link hops. If Firecrawl ever refuses a call again, the audit still says the page fetch did not run, and does not report an empty page as read.
+
 ### Orbit clean-up (one pass over the merged Orbit work)
 
 - Confirm step on Home follows the action type the server sends, not the tool's name. An approval for a read or draft action is one tap; publish, spend, send and delete actions, and anything the app cannot classify, ask for the second, named confirm. As a result some draft actions (for example saving a report or creating a project) lost the second step, and the paid lookups (domain overview, SERP results, backlinks, visibility snapshot, page speed) gained it.

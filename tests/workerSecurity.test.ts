@@ -526,7 +526,8 @@ describe('hosted LLM cost caps', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect((r.body as any).limit).toBe(HOSTED_FIRECRAWL_MAX_LIMIT);
-      expect((r.body as any).maxDepth).toBe(HOSTED_FIRECRAWL_MAX_DEPTH);
+      expect((r.body as any).maxDiscoveryDepth).toBe(HOSTED_FIRECRAWL_MAX_DEPTH);
+      expect((r.body as any).maxDepth).toBeUndefined();
       expect((r.body as any).allowExternalLinks).toBe(false);
     }
   });
