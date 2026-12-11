@@ -5,6 +5,10 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Fixes
+
+- A tab left open across a release now reloads itself once when it next opens Orbit, instead of showing "Something went wrong". The app already did this for a missing script; it now does it for a missing stylesheet too.
+
 ### Orbit clean-up (one pass over the merged Orbit work)
 
 - Confirm step on Home follows the action type the server sends, not the tool's name. An approval for a read or draft action is one tap; publish, spend, send and delete actions, and anything the app cannot classify, ask for the second, named confirm. As a result some draft actions (for example saving a report or creating a project) lost the second step, and the paid lookups (domain overview, SERP results, backlinks, visibility snapshot, page speed) gained it.
