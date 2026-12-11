@@ -7,7 +7,7 @@ the owner's release.
 
 ### Orbit clean-up (one pass over the merged Orbit work)
 
-- Safer confirm step: a decision card on Home is one tap only when the server says the action is a read or a draft. Any other type, a missing type or one the app does not know now asks for the second, named confirm. Before, the app guessed from the tool's name.
+- Confirm step on Home follows the action type the server sends, not the tool's name. An approval for a read or draft action is one tap; publish, spend, send and delete actions, and anything the app cannot classify, ask for the second, named confirm. As a result some draft actions (for example saving a report or creating a project) lost the second step, and the paid lookups (domain overview, SERP results, backlinks, visibility snapshot, page speed) gained it.
 - One set of words for each agent action, with the same teammate everywhere. The MCP approval sentence now names the teammate (Fixer, Auditor, Coach or Luminara) and says what the action does in plain words, instead of "Your connected agent asks to run <tool name>". Telegram pushes and the "Not this one" reply read the same way. The desktop tray names Auditor for hosted-browser actions and Coach for memory proposals, as Telegram already did, and Inbox questions for six more actions read in plain words.
 - A cost above 1,000,000 in a Telegram card now reads "not measured", as it already did in the card's one-sentence form.
 
