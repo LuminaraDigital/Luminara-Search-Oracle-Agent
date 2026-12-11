@@ -10,6 +10,8 @@ const path = require('node:path');
 
 const DEFAULTS = {
   autoUpdateEnabled: true,
+  // Off until the user ticks "Launch at login" in the tray menu.
+  launchAtLogin: false,
 };
 
 /**
@@ -22,7 +24,7 @@ function prefsPath(userDataDir) {
 
 /**
  * @param {string} userDataDir
- * @returns {{ autoUpdateEnabled: boolean }}
+ * @returns {{ autoUpdateEnabled: boolean, launchAtLogin: boolean }}
  */
 function readDesktopPrefs(userDataDir) {
   try {
@@ -33,6 +35,7 @@ function readDesktopPrefs(userDataDir) {
         typeof parsed.autoUpdateEnabled === 'boolean'
           ? parsed.autoUpdateEnabled
           : DEFAULTS.autoUpdateEnabled,
+      launchAtLogin: parsed.launchAtLogin === true,
     };
   } catch {
     return { ...DEFAULTS };
@@ -41,14 +44,15 @@ function readDesktopPrefs(userDataDir) {
 
 /**
  * @param {string} userDataDir
- * @param {Partial<{ autoUpdateEnabled: boolean }>} patch
- * @returns {{ autoUpdateEnabled: boolean }}
+ * @param {Partial<{ autoUpdateEnabled: boolean, launchAtLogin: boolean }>} patch
+ * @returns {{ autoUpdateEnabled: boolean, launchAtLogin: boolean }}
  */
 function writeDesktopPrefs(userDataDir, patch) {
   const next = { ...readDesktopPrefs(userDataDir), ...patch };
   if (typeof next.autoUpdateEnabled !== 'boolean') {
     next.autoUpdateEnabled = DEFAULTS.autoUpdateEnabled;
   }
+  next.launchAtLogin = next.launchAtLogin === true;
   fs.mkdirSync(userDataDir, { recursive: true });
   fs.writeFileSync(prefsPath(userDataDir), JSON.stringify(next, null, 2), 'utf8');
   return next;

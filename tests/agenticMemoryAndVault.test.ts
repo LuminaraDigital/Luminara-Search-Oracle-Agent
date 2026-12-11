@@ -42,6 +42,7 @@ import {
   ingestDreamProposalToGraph,
   ingestWeeklyDecisionToGraph,
 } from '../worker/memoryAutoIngest';
+import { OWNER_STAMPS } from '../worker/memoryTrust';
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
@@ -79,6 +80,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
   it('rejects raw questions from being stored as declarative facts unless kind is episode', async () => {
     const env = makeEnv();
     const rejected = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_1',
       text: 'What is our current Google AI Overview citation share?',
       domain: 'acme.io',
@@ -90,6 +92,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
     }
 
     const allowedEpisode = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_1',
       text: 'What is our current Google AI Overview citation share?',
       domain: 'acme.io',
@@ -101,6 +104,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
   it('deduplicates identical scoped facts, supports superseding, and logs verifiable forgetting', async () => {
     const env = makeEnv();
     const first = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_1',
       projectId: 'proj_1',
       domain: 'https://www.Acme.io/pricing',
@@ -116,6 +120,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
 
     // Duplicate write boosts importance/confidence without inserting a second row
     const dup = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_1',
       projectId: 'proj_1',
       domain: 'acme.io',
@@ -132,6 +137,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
 
     // Supersede with updated positioning
     const second = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_1',
       projectId: 'proj_1',
       domain: 'acme.io',
@@ -174,6 +180,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
     const t2 = 1_710_000_000_000;
 
     const e1 = await upsertTemporalEdge(env, {
+      trust: OWNER_STAMPS.unifiedEdges,
       accountId: 'acc_graph',
       domain: 'acme.io',
       subjectEntity: 'acme.io',
@@ -188,6 +195,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
 
     // Update the same (subject, predicate) to a new object at t2 -> closes e1 at t2
     const e2 = await upsertTemporalEdge(env, {
+      trust: OWNER_STAMPS.unifiedEdges,
       accountId: 'acc_graph',
       domain: 'acme.io',
       subjectEntity: 'acme.io',
@@ -241,6 +249,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
     );
 
     await upsertTemporalEdge(env, {
+      trust: OWNER_STAMPS.unifiedEdges,
       accountId: 'acc_drag',
       projectId: createdProj.project.id,
       domain: 'luminara.ai',
@@ -251,6 +260,7 @@ describe('Phase 1: Unified Scoped Memory + Bi-Temporal Knowledge Graph', () => {
     });
 
     await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_drag',
       projectId: createdProj.project.id,
       domain: 'luminara.ai',
@@ -276,18 +286,21 @@ describe('Phase 2: Anamnesis Encrypted Vault + OriginTrail Merkle Proofs + TON C
   it('creates an AES-256-GCM encrypted snapshot, verifies Merkle inclusion proofs, and binds a TON tx', async () => {
     const env = makeEnv();
     await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_vault',
       domain: 'vault.example.com',
       kind: 'brand_fact',
       text: 'Vault fact 1: canonical entity home is https://vault.example.com/about.',
     });
     await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_vault',
       domain: 'vault.example.com',
       kind: 'decision',
       text: 'Vault fact 2: prioritize Perplexity citation growth in Q4.',
     });
     await upsertTemporalEdge(env, {
+      trust: OWNER_STAMPS.unifiedEdges,
       accountId: 'acc_vault',
       domain: 'vault.example.com',
       subjectEntity: 'vault.example.com',
@@ -639,6 +652,7 @@ describe('Phase 5: Autonomous Chat Delta Loop, GAM Negative Constraints & Graphi
     const syntheticKey = ['sk', '1234567890abcdefghijklmnop'].join('-');
 
     await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId,
       domain: 'privacy.io',
       kind: 'brand_fact',
@@ -709,6 +723,7 @@ describe('Phase 5: Autonomous Chat Delta Loop, GAM Negative Constraints & Graphi
     });
 
     await ingestDreamProposalToGraph(env, {
+      approvedByOwner: false,
       accountId,
       domain,
       memoryType: 'strategy_shift',
@@ -736,6 +751,7 @@ describe('Phase 6: Anamnesis IPFS Pinning & Evidence-Bound TON On-Chain Memo Ver
     const accountId = 'acc_ipfs_ton';
 
     await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId,
       domain: 'verifiable.io',
       kind: 'brand_fact',
@@ -938,6 +954,7 @@ describe('Phase 7: Trust-Boundary Enforcement & Pre-0044 Schema Graceful Degrada
 
     await expect(
       ingestDreamProposalToGraph(env, {
+        approvedByOwner: false,
         accountId: 'acc_pre0044',
         domain: 'pre0044.io',
         memoryType: 'strategy_shift',
@@ -1080,6 +1097,7 @@ describe('Phase 7: Trust-Boundary Enforcement & Pre-0044 Schema Graceful Degrada
     if (!otherProj.ok) return;
 
     const factRes = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
       accountId: 'acc_attacker',
       projectId: otherProj.project.id,
       domain: 'attacker.io',
@@ -1091,6 +1109,7 @@ describe('Phase 7: Trust-Boundary Enforcement & Pre-0044 Schema Graceful Degrada
     }
 
     const edgeRes = await upsertTemporalEdge(env, {
+      trust: OWNER_STAMPS.unifiedEdges,
       accountId: 'acc_attacker',
       projectId: otherProj.project.id,
       domain: 'attacker.io',

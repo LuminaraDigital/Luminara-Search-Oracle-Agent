@@ -1,0 +1,81 @@
+import React, { useRef, useState } from 'react';
+import { CrewMark } from './Crew';
+import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand, type ChipId } from './orbitCommands';
+import { TEAMMATES, type CrewState } from './orbitActivity';
+
+export interface CommandBarProps {
+  /** The host an audit is running on, or null: a new link waits for it. */
+  busyHost: string | null;
+  onAudit: (url: string) => void;
+  onFix: () => void;
+  onPlan: () => void;
+  onWatch: () => void;
+}
+
+/**
+ * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
+ * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
+ */
+export const CommandBar: React.FC<CommandBarProps> = ({ busyHost, onAudit, onFix, onPlan, onWatch }) => {
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const teammate = TEAMMATES.find((t) => t.id === answeringTeammate(text)) ?? TEAMMATES[0];
+  const face: CrewState = busyHost && teammate.id === 'auditor' ? 'working' : 'resting';
+
+  const run = (raw: string) => {
+    const cmd = parseCommand(raw);
+    if (cmd.kind === 'empty') { setProblem('Paste a website, or pick a move.'); return; }
+    if (cmd.kind === 'problem') { setProblem(cmd.message); return; }
+    if (cmd.kind === 'audit' && busyHost) {
+      setProblem(`I am still on ${busyHost}. Send this one when I am done.`);
+      return;
+    }
+    setProblem(null);
+    setText('');
+    if (cmd.kind === 'audit') onAudit(cmd.url);
+    else if (cmd.kind === 'fix') onFix();
+    else if (cmd.kind === 'plan') onPlan();
+    else onWatch();
+  };
+
+  const chip = (id: ChipId, label: string) => {
+    if (chipNeedsInput(id)) {
+      setText('/audit ');
+      setProblem(null);
+      input.current?.focus();
+      return;
+    }
+    run(label.split(' ')[0]);
+  };
+
+  return (
+    <form className="ob-command" onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
+      <ul className="ob-chips" aria-label="Moves">
+        {CHIPS.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="ob-chip" onClick={() => chip(c.id, c.label)}>{c.label}</button>
+          </li>
+        ))}
+      </ul>
+      <div className="ob-pill">
+        <CrewMark id={teammate.id} name={teammate.name} state={face} size={32} stage />
+        <label htmlFor="ob-command-input" className="ob-sr">Tell {teammate.name} what to do, or paste a website</label>
+        <input
+          id="ob-command-input"
+          ref={input}
+          type="text"
+          inputMode="url"
+          autoComplete="off"
+          placeholder="Paste a website, or pick a move"
+          value={text}
+          onChange={(e) => { setText(e.target.value); setProblem(null); }}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? 'ob-command-problem' : undefined}
+        />
+        <button type="submit" className="ob-btn ob-btn--gold ob-send">Send</button>
+      </div>
+      {problem && <p id="ob-command-problem" className="ob-warn ob-command-problem" role="alert">{problem}</p>}
+    </form>
+  );
+};

@@ -3,7 +3,7 @@ import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
 import { OracleSession } from '../worker/oracleSession';
 import { AGENT_ACTION_EXECUTING_MS } from '../worker/oracleAgent/actionStore';
-import { decideAction, parkAction } from '../worker/oracleAgent/approvals';
+import { AGENT_SESSION_ACTIONS, decideAction, parkAction } from '../worker/oracleAgent/approvals';
 import { buildAgentToolContext } from '../worker/oracleAgent/context';
 import { admitAgentTurn, refundAgentTurn } from '../worker/oracleAgent/admission';
 import { agentToolByName } from '../worker/oracleAgent/toolTable';
@@ -297,8 +297,15 @@ describe('who may start an agent turn', () => {
     const on = { ORACLE_AGENT_ENABLED: 'true' } as Env;
     const off = { ORACLE_AGENT_ENABLED: 'false' } as Env;
     expect(isAgentChatExemptRoute(on, '/oracle/chat')).toBe(true);
-    expect(isAgentChatExemptRoute(on, '/oracle/session/default/approval')).toBe(true);
-    expect(isAgentChatExemptRoute(on, '/oracle/session/default/state/patch')).toBe(false);
+    // The allowlist itself is pinned, so adding a session action here fails this test.
+    expect([...AGENT_SESSION_ACTIONS].sort()).toEqual(['approval', 'events', 'history']);
+    for (const action of ['approval', 'history', 'events']) {
+      expect(isAgentChatExemptRoute(on, `/oracle/session/default/${action}`)).toBe(true);
+    }
+    for (const action of ['state', 'state/patch', 'checkpoint', 'action/park', 'action/continue', 'approval/extra']) {
+      expect(isAgentChatExemptRoute(on, `/oracle/session/default/${action}`)).toBe(false);
+    }
+    expect(isAgentChatExemptRoute(on, '/oracle/chat/extra')).toBe(false);
     expect(isAgentChatExemptRoute(on, '/oracle/session/default/callback')).toBe(false);
     expect(isAgentChatExemptRoute(off, '/oracle/chat')).toBe(false);
   });
@@ -383,8 +390,13 @@ describe('action store', () => {
     expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 4).body).toMatchObject({ ok: false, status: 'not_decided' });
     finishGate(actions, { actionId: id, ok: true, summary: 'Watch created.' }, 5);
     expect(continueGate(actions, { actionId: id, requesterId: 'acct_b' }, 6).status).toBe(403);
-    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 6)).toMatchObject({ status: 200, changed: true });
+    expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 6)).toMatchObject({ status: 200, changed: true, body: { ok: true, decided: 'approved_done' } });
     expect(continueGate(actions, { actionId: id, requesterId: 'acct_a' }, 7).body).toMatchObject({ ok: false, status: 'already_continued' });
+    // A rejected card says so, so the chat offers no new card in that turn.
+    const no = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    parkGate(actions, { actionId: no, toolName: 't', requesterId: 'acct_a', args: { x: 1 } }, 8, null, never);
+    claimGate(actions, { actionId: no, requesterId: 'acct_a', approved: false }, 8);
+    expect(continueGate(actions, { actionId: no, requesterId: 'acct_a' }, 9).body).toEqual({ ok: true, decided: 'denied' });
 
     // An expired card was never decided by the user, so it earns no continue turn.
     const late = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

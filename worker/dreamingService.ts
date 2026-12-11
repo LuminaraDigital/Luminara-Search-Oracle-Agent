@@ -329,6 +329,7 @@ export async function executeDreamRun(
           title: p.title,
           content: p.proposedContent,
           proposalId: p.id,
+          approvedByOwner: false,
         });
       }
     } catch {
@@ -363,6 +364,8 @@ export async function reviewDreamProposal(
   reviewAction: 'approve' | 'reject',
   reviewedBy: string,
   editedContent?: string,
+  /** True only for the owner's own signed-in screen; an approval over MCP stays agent-written. */
+  viaOwnerScreen = false,
 ): Promise<{ ok: true; proposal: DreamProposal } | { ok: false; error: string; status?: number }> {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
 
@@ -454,6 +457,7 @@ export async function reviewDreamProposal(
           title: row.title,
           content: finalContent,
           proposalId,
+          approvedByOwner: reviewAction === 'approve' && viaOwnerScreen,
         });
       } catch {
         /* optional unified graph sync */
@@ -722,6 +726,7 @@ export async function handleDreamingRoute(
       body.action,
       user.id || 'user',
       body.editedContent,
+      true,
     );
     return json(res, res.ok ? 200 : res.status || 400);
   }

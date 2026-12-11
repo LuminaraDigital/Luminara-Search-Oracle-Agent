@@ -34,6 +34,7 @@
 
 import type { Env } from './env';
 import { orbitShellHealth } from './orbitShell';
+import { handleActivityRoute } from './orbitActivity';
 import type { HostedIdentity } from './userTypes';
 import { validateInitData, createTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, verifyFirebaseIdToken } from './firebaseAuth';
@@ -124,7 +125,8 @@ import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
-import { handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { declaredKeysOf, handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { actionTypeForRequest } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -153,10 +155,11 @@ import { handleMcpRegistryAuth, handleOAuthDiscovery } from './mcpOAuthDiscovery
 import { pruneMcpOAuthRefreshRows } from './mcpOAuthRefresh';
 import { enforceMcpOauthIpLimit, MCP_OAUTH_REGISTER_PER_MIN, MCP_OAUTH_TOKEN_PER_MIN } from './mcpLimits';
 import { executeOracleGatewayTask, type OracleGatewayRequest } from './oracleGateway';
-import { createMemoryFact, listMemoryFacts } from './memoryService';
+import { confirmMemoryFact, createMemoryFact, listMemoryFacts } from './memoryService';
 import { handleUnifiedMemoryRoute } from './unifiedMemoryRouter';
 import { handleMemoryVaultRoute } from './memoryVaultService';
-import { compileFeedbackIntoSkillRule, handleAgentHabitatRoute } from './selfDrivingHabitat';
+import { handleAgentHabitatRoute } from './selfDrivingHabitat';
+import { compileDenialRule } from './denialRule';
 import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
@@ -211,6 +214,7 @@ import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
 import { handleProjectHistoryRoute } from './projectHistoryRoute';
 import { handleProjectMonitorRoute, runProjectMonitorTick } from './projectMonitor';
+import { handleProjectActionRulesRoute } from './projectActionRulesRoute';
 import { runOutcomeFollowUpTick } from './outcomeFollowups';
 import { getProjectContext, updateProjectContext, seedContextFromDna } from './projectContextService';
 import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlForAccount } from './agentReportService';
@@ -297,11 +301,7 @@ async function auditAccountLink(
   });
 }
 
-/**
- * A denial with a reason becomes a review rule, scoped to the denied call. The domain in the
- * request is only a fallback: it names the page on screen, which may be another client's.
- * The denial has already committed, so a failure here loses the rule and never the response.
- */
+/** Reads the owner's reason from the deny request, then hands plain values to the shared helper (worker/denialRule.ts). */
 async function compileDenialIntoRule(
   request: Request,
   env: Env,
@@ -316,34 +316,7 @@ async function compileDenialIntoRule(
 ): Promise<{ ruleText: string; factId: string } | null> {
   const read = await readBody(request, MAX_SMALL_BODY_BYTES);
   const body = (read.ok && read.value ? read.value : {}) as { reason?: unknown; domain?: unknown };
-  if (typeof body.reason !== 'string' || !body.reason.trim()) return null;
-
-  let domain: string | null = null;
-  if (denial.argsJson) {
-    try {
-      const args = JSON.parse(denial.argsJson) as { domain?: unknown };
-      if (typeof args.domain === 'string') domain = args.domain;
-    } catch {
-      /* malformed args only lose the domain */
-    }
-  }
-  if (!domain && !denial.projectId && typeof body.domain === 'string') domain = body.domain;
-
-  try {
-    const compiled = await compileFeedbackIntoSkillRule(env, {
-      accountId: denial.accountId,
-      userId: denial.userId,
-      domain,
-      projectId: denial.projectId,
-      reason: body.reason,
-      targetToolOrAsset: denial.toolName,
-      sourceRef: `mcp_deny:${denial.requestId}`,
-    });
-    return compiled.ok ? { ruleText: compiled.ruleText, factId: compiled.factId } : null;
-  } catch (err) {
-    console.error('[habitat] denial rule failed:', err);
-    return null;
-  }
+  return compileDenialRule(env, { ...denial, reason: body.reason, screenDomain: body.domain });
 }
 
 /** Public MCP OAuth posts. Separate buckets: hosted agents share egress IPs. */
@@ -413,6 +386,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     });
     if (!edgeHigh.ok) return withCors(edgeHigh.response);
   }
+
+  // Per-project approval rules (Track TM3, ORBIT_RULES). Runs before the guard because it has its own auth:
+  // agent tokens may read the rules, never write them.
+  const actionRules = await handleProjectActionRulesRoute(request, env, path);
+  if (actionRules) return withCors(actionRules);
 
   // Universal Edge Route Guard: intercepts unauthenticated requests to protected endpoints
   const guard = await guardApiRoute(request, env, path);
@@ -1718,6 +1696,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   // Hosted memory facts (W8 incremental) + RAG / chat->facts + Unified Agentic Memory + Anamnesis Vault
   if (
     path === '/memory/facts' ||
+    /^\/memory\/facts\/[^/]+\/confirm$/.test(path) ||
     path === '/memory/search' ||
     path === '/memory/extract' ||
     path === '/memory/context' ||
@@ -1767,10 +1746,28 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const { handleMemoryExtractRoute } = await import('./memoryExtract');
       return withCors(await handleMemoryExtractRoute(request, env, who.user));
     }
+    const confirmMatch = path.match(/^\/memory\/facts\/([^/]+)\/confirm$/);
+    if (confirmMatch && request.method === 'POST') {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'memory_create',
+        accountId: billingId(who.user),
+        ip,
+        limitPerKey: 20,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+      let factId: string;
+      try {
+        factId = decodeURIComponent(confirmMatch[1]);
+      } catch {
+        return withCors(json({ ok: false, error: 'Invalid fact id' }, 400));
+      }
+      return withCors(await confirmMemoryFact(env, who.user, factId));
+    }
     const rag = await handleMemoryRagRoute(request, env, who.user, path);
     if (rag) return withCors(rag);
     if (path === '/memory/facts') {
-      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user));
+      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user, request));
       if (request.method === 'POST') {
         const dual = await enforceDualRateLimit(env, {
           action: 'memory_create',
@@ -2052,6 +2049,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return withCors(json({ error: 'Method not allowed' }, 405));
   }
 
+  // Orbit Home feed (Track TM). Null when ORBIT_ACTIVITY is off, so the route answers like an unknown one.
+  const activity = await handleActivityRoute(request, env, path);
+  if (activity) return withCors(activity);
+
   // MCP action-request approve/deny (suite-10x M3 / P5). Account owner only.
   if (path === '/mcp-action-requests' || path.startsWith('/mcp-action-requests/')) {
     const who = await identify(request, env);
@@ -2094,6 +2095,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             args: shownArgs(row.args_json),
             argsTruncated: cannotReview(row.args_json),
             consequence: approvalConsequence(row.tool_name),
+            // A label for the client (which kind of action this is); it changes no decision.
+            actionType: actionTypeForRequest(
+              row.tool_name,
+              row.args_json,
+              declaredKeysOf(row.tool_name),
+            ),
             status: row.status,
             expiresAt: row.expires_at,
           },
