@@ -160,9 +160,21 @@ describe('where a bot button opens the Mini App', () => {
     expect(orbitLaunchFromSearch('')).toBeNull();
   });
 
-  it('only opens a place inside Telegram', () => {
-    const hook = read('services/orbit/useOrbitShell.ts');
-    expect(hook).toContain('inTelegram ? orbitLaunchFromSearch(window.location.search) : null');
+  it('only opens a place inside Telegram', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { useOrbitShell } = await import('../services/orbit/useOrbitShell');
+    vi.stubGlobal('window', { location: { search: '?orbit_open=inbox' }, localStorage: { getItem: () => null, setItem: () => {} } });
+    try {
+      const launchOf = (inTelegram: boolean) => {
+        const Probe = () => createElement('i', { 'data-launch': String(useOrbitShell({ loading: false, authenticated: false, source: null }, inTelegram).launch) });
+        return renderToStaticMarkup(createElement(Probe));
+      };
+      expect(launchOf(true)).toContain('data-launch="inbox"');
+      expect(launchOf(false)).toContain('data-launch="null"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -178,6 +190,12 @@ describe('never mix designs: no classic Telegram chrome inside Orbit', () => {
     expect(app.indexOf('if (orbit.active) {')).toBeLessThan(app.indexOf('<TelegramBottomNav'));
     // The bottom nav is drawn only by the classic shell, after Orbit has had its turn.
     expect(app.indexOf('<TelegramBottomNav')).toBeGreaterThan(app.indexOf('// Main App Shell'));
+  });
+
+  it('the shell itself draws no classic Telegram navigation inside Telegram', async () => {
+    const html = await renderShell({ inTelegram: true, stage: true });
+    expect(html).toContain('ob-app--tg');
+    expect(html).not.toContain('Telegram navigation');
   });
 
   it('nothing under components/orbit imports the classic Telegram nav or header', () => {
