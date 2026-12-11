@@ -31,6 +31,7 @@ export const PREPROD_GATED_FLAGS = [
   'ORBIT_ACTIVITY',
   'ORBIT_TELEGRAM',
   'ORBIT_ANDROID',
+  'ORBIT_RULES',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

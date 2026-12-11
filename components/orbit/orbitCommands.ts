@@ -9,11 +9,11 @@ import type { TeammateId } from './orbitActivity';
 
 export type ChipId = 'audit' | 'fix' | 'plan' | 'watch';
 
-export const CHIPS: ReadonlyArray<{ id: ChipId; label: string; teammate: TeammateId }> = [
-  { id: 'audit', label: '/audit a competitor', teammate: 'auditor' },
-  { id: 'fix', label: '/fix the top issue', teammate: 'fixer' },
-  { id: 'plan', label: '/plan my week', teammate: 'coach' },
-  { id: 'watch', label: '/watch live', teammate: 'auditor' },
+export const CHIPS: ReadonlyArray<{ id: ChipId; label: string }> = [
+  { id: 'audit', label: '/audit a competitor' },
+  { id: 'fix', label: '/fix the top issue' },
+  { id: 'plan', label: '/plan my week' },
+  { id: 'watch', label: '/watch live' },
 ];
 
 export type Command =
@@ -24,8 +24,8 @@ export type Command =
   | { kind: 'watch' }
   | { kind: 'problem'; message: string };
 
-export const UNKNOWN_MOVE_MESSAGE = 'I do not know that move. Try /audit, /fix, /plan or /watch, or paste a website.';
-export const AUDIT_NEEDS_SITE_MESSAGE = 'Paste the website to audit after /audit.';
+const UNKNOWN_MOVE_MESSAGE = 'I do not know that move. Try /audit, /fix, /plan or /watch, or paste a website.';
+const AUDIT_NEEDS_SITE_MESSAGE = 'Paste the website to audit after /audit.';
 
 /** A typed line or a pasted link, as a move. A bare address is an audit; nothing else is guessed. */
 export function parseCommand(input: string): Command {

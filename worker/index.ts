@@ -124,7 +124,8 @@ import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
-import { handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { declaredKeysOf, handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { actionTypeForRequest } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -212,6 +213,7 @@ import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
 import { handleProjectHistoryRoute } from './projectHistoryRoute';
 import { handleProjectMonitorRoute, runProjectMonitorTick } from './projectMonitor';
+import { handleProjectActionRulesRoute } from './projectActionRulesRoute';
 import { runOutcomeFollowUpTick } from './outcomeFollowups';
 import { getProjectContext, updateProjectContext, seedContextFromDna } from './projectContextService';
 import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlForAccount } from './agentReportService';
@@ -383,6 +385,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     });
     if (!edgeHigh.ok) return withCors(edgeHigh.response);
   }
+
+  // Per-project approval rules (Track TM3, ORBIT_RULES). Runs before the guard because it has its own auth:
+  // agent tokens may read the rules, never write them.
+  const actionRules = await handleProjectActionRulesRoute(request, env, path);
+  if (actionRules) return withCors(actionRules);
 
   // Universal Edge Route Guard: intercepts unauthenticated requests to protected endpoints
   const guard = await guardApiRoute(request, env, path);
@@ -2085,6 +2092,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             args: shownArgs(row.args_json),
             argsTruncated: cannotReview(row.args_json),
             consequence: approvalConsequence(row.tool_name),
+            // A label for the client (which kind of action this is); it changes no decision.
+            actionType: actionTypeForRequest(
+              row.tool_name,
+              row.args_json,
+              declaredKeysOf(row.tool_name),
+            ),
             status: row.status,
             expiresAt: row.expires_at,
           },

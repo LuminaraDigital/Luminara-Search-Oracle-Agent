@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { orbitShellHealth } from '../worker/orbitShell';
 import { parseJsonc } from '../scripts/lib/jsonc.mjs';
 import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
@@ -12,7 +12,7 @@ import {
 } from '../components/orbit/orbitStage';
 import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand } from '../components/orbit/orbitCommands';
 import {
-  CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, sendDecision, shipLabel,
+  CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, parseDetail, sendDecision, shipLabel,
   type DecisionEvent, type DecisionState, type RequestDetail,
 } from '../components/orbit/orbitDecisions';
 import { emptyTileWords } from '../components/orbit/WeekTiles';
@@ -23,6 +23,23 @@ import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types'
 const ev = (role: AgentRole, message: string, id = `${role}-${message}`): AgentActivityEvent => ({
   id, timestamp: 1, agentRole: role, agentName: role, phase: 'p', message, status: 'running',
 });
+
+// The shell's Inbox read, controllable per test. Everything else in the shell is real.
+let openRows: Array<Record<string, unknown>> = [];
+vi.mock('../components/orbit/useActionRequests', () => ({
+  useActionRequests: () => ({ open: openRows, state: 'ready', refresh: async () => {} }),
+  isOpen: () => true,
+}));
+afterEach(() => { openRows = []; vi.unstubAllGlobals(); });
+
+const waiting = (id: string, tool: string) => ({ id, project_id: null, tool_name: tool, status: 'pending', kind: 'tool', expires_at: Date.now() + 60_000, created_at: 1 });
+
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean } = {}) {
+  const { OrbitShell } = await import('../components/orbit/OrbitShell');
+  return renderToStaticMarkup(createElement(OrbitShell, {
+    dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
+  }));
+}
 
 const resting: Record<TeammateId, CrewState> = { auditor: 'resting', fixer: 'resting', coach: 'resting' };
 
@@ -55,14 +72,33 @@ describe('ORBIT_STAGE flag', () => {
     expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('ORBIT_STAGE');
   });
 
-  it('the shell shows none of the stage with the flag off', () => {
-    const shell = readFileSync('components/orbit/OrbitShell.tsx', 'utf8');
-    // Every stage piece sits behind the prop; Home gets its stage object only when on.
-    expect(shell).toContain('stage = false');
-    expect(shell).toMatch(/\{stage && \(\s*<CommandBar/);
-    expect(shell).toContain('stage={stage ? {');
-    expect(shell).toContain('{stage ? (\n        <>\n          <Stage');
-    expect(shell).toMatch(/\{!stage && openCount > 0/);
+  it('the shell shows none of the stage with the flag off', async () => {
+    openRows = [waiting('a', 'prepare_cms_mcp_call')];
+    const off = await renderShell();
+    // Off: the classic crew row and the one "needs you" banner; no stage, command bar, decision card, week tiles or Calm switch.
+    expect(off).toContain('ob-crew-row');
+    expect(off).toContain('One action is');
+    for (const piece of ['ob-app--stage', 'ob-stage', 'ob-command', 'ob-decision', 'ob-week-home', 'Calm mode']) expect(off, piece).not.toContain(piece);
+    const on = await renderShell({ stage: true });
+    for (const piece of ['ob-app--stage', 'ob-stage"', 'ob-command', 'ob-decision', 'ob-week-home', 'Calm mode: off']) expect(on, piece).toContain(piece);
+    expect(on).not.toContain('ob-crew-row');
+    expect(on).not.toContain('One action is');
+  });
+
+  it('with the flag on, three decision cards show and the rest wait in the Inbox', async () => {
+    openRows = ['a', 'b', 'c', 'd', 'e'].map((id) => waiting(id, 'browse_goal'));
+    const on = await renderShell({ stage: true });
+    expect(on.match(/class="ob-card ob-decision/g)).toHaveLength(3);
+    expect(on).toContain('2 more waiting in your Inbox');
+  });
+
+  it('the shell passes the flag to the motion hook: a stored Calm choice applies only with the stage on', async () => {
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => (k === CALM_KEY ? 'on' : null) } });
+    expect(await renderShell({ stage: true })).toContain('ob-app--calm');
+    expect(await renderShell({ stage: false })).not.toContain('ob-app--calm');
+  });
+
+  it('the App passes the flag down and the hook decides it from health', () => {
     const app = readFileSync('App.tsx', 'utf8');
     expect(app).toContain('stage={orbit.stage}');
     const hook = readFileSync('services/orbit/useOrbitShell.ts', 'utf8');
@@ -111,19 +147,17 @@ describe('stage speech and state come only from real state', () => {
   });
 
   it('the live region names every teammate, its state in words, and what it said', () => {
-    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
     const none = { pendingCount: 0, handoff: null, phase: 'running' as const };
-    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, phase: 'report' })).toContain('The report is ready.');
+    expect(stageLiveLine({ ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
+    expect(stageLiveLine({ ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
+    expect(stageLiveLine(resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
+    expect(stageLiveLine(resting, { ...none, phase: 'report' })).toContain('The report is ready.');
   });
 
   it('announces state changes only: a new step text leaves the line as it was', () => {
-    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
     const lineFor = (events: AgentActivityEvent[]) => {
       const states = crewStatesOf(events, 'running');
-      return stageLiveLine(names, CREW_STATE_WORDS, states, { pendingCount: 0, handoff: null, phase: 'running' });
+      return stageLiveLine(states, { pendingCount: 0, handoff: null, phase: 'running' });
     };
     const a = lineFor([ev('scout', 'Reading your site')]);
     const b = lineFor([ev('scout', 'Reading your site'), ev('scout', 'Read 12 pages of acme.com')]);
@@ -257,15 +291,36 @@ describe('command bar: every move routes to something real', () => {
   });
 });
 
+const validDetail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', args: '{}', argsTruncated: false, status: 'pending', expiresAt: 1 };
+
 describe('decision cards: what needs a confirm step, and how a decision fails', () => {
-  it('publish, spend, send, delete and anything that acts on a site or is unknown need a confirm', () => {
-    for (const tool of ['prepare_cms_mcp_call', 'browse_goal', 'browse_close', 'decide_booking_signoff', 'publish_post', 'send_email', 'delete_page', 'spend_budget', 'brand_new_tool', 'get_and_send_report']) {
-      expect(needsConfirm(tool), tool).toBe(true);
+  it('publish, spend, send and delete need a confirm', () => {
+    for (const actionType of ['publish', 'spend', 'send', 'delete']) {
+      expect(needsConfirm(actionType), actionType).toBe(true);
     }
   });
-  it('read and draft tools take one tap', () => {
-    for (const tool of ['draft_fix', 'get_project_context', 'ask_auditor', 'list_enquiries', 'classify_cms_remediation']) {
-      expect(needsConfirm(tool), tool).toBe(false);
+  it('a missing action type needs a confirm, and so does one the app does not know (it reads as missing)', () => {
+    expect(needsConfirm(undefined)).toBe(true);
+    for (const actionType of [null, '', 'READ', 'read ', 'brand_new_type', 42, {}]) {
+      const parsed = parseDetail({ ...validDetail, actionType });
+      expect(parsed?.actionType, String(actionType)).toBeUndefined();
+      expect(needsConfirm(parsed?.actionType), String(actionType)).toBe(true);
+    }
+    expect(parseDetail({ ...validDetail, actionType: 'draft' })?.actionType).toBe('draft');
+  });
+
+  it('a detail that is not usable gives the error state', async () => {
+    expect(parseDetail(null)).toBeNull();
+    expect(parseDetail('x')).toBeNull();
+    expect(parseDetail({ ...validDetail, toolName: undefined })).toBeNull();
+    expect(parseDetail({ ...validDetail, status: 'weird' })).toBeNull();
+    expect(parseDetail({ ...validDetail, expiresAt: 'soon' })).toBeNull();
+    const reply = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
+    expect(await loadDetail('r1', reply({ request: { id: 'r1' } }))).toEqual({ kind: 'error' });
+  });
+  it('read and draft take one tap', () => {
+    for (const actionType of ['read', 'draft']) {
+      expect(needsConfirm(actionType), actionType).toBe(false);
     }
   });
   it('names the site, or the action in plain words when no site is tied; never a bare tool name', () => {
@@ -344,7 +399,7 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
   });
 
   it('loads the detail, and says so when it cannot', async () => {
-    const detail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', argsTruncated: false, status: 'pending', expiresAt: 1 };
+    const detail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', args: '{}', argsTruncated: false, status: 'pending', expiresAt: 1 };
     expect(await loadDetail('r1', reply(200, { request: detail }))).toEqual({ kind: 'ready', detail });
     expect(await loadDetail('r1', reply(200, {}))).toEqual({ kind: 'error' });
     expect(await loadDetail('r1', reply(404))).toEqual({ kind: 'notFound' });
@@ -385,6 +440,15 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
     expect(noSite).not.toMatch(/prepare[ _]cms/i);
   });
 
+  it('the button follows the server action type: read and draft ship in one tap, everything else names the target', async () => {
+    for (const actionType of ['read', 'draft']) {
+      expect(await view({ kind: 'ready', detail: { ...detail, actionType } }), actionType).toMatch(/<button(?![^>]*disabled)[^>]*>Ship it<\/button>/);
+    }
+    for (const actionType of [undefined, 'publish', 'spend', 'send', 'delete', 'something_new']) {
+      expect(await view({ kind: 'ready', detail: { ...detail, actionType } }), String(actionType)).toMatch(/>Ship it to example.com<\/button>/);
+    }
+  });
+
   it('details too long to show in full: Ship it stays disabled; Show me first and Not this one stay', async () => {
     const html = await view({ kind: 'ready', detail: { ...detail, argsTruncated: true } });
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ship it to example.com<\/button>/);
@@ -414,6 +478,13 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
     expect(html).not.toContain('Show me first');
   });
 
+  it('every outcome shows its own message', async () => {
+    for (const result of Object.keys(DECISION_MESSAGES) as Array<keyof typeof DECISION_MESSAGES>) {
+      const html = await view({ kind: 'ready', detail }, { step: result === 'error' ? 'ask' : 'done', result, openedAt: 0 });
+      expect(html.replace(/&#x27;/g, "'").replace(/&amp;/g, '&'), result).toContain(DECISION_MESSAGES[result]);
+    }
+  });
+
   it('done shows the outcome and Got it; load failures say so, and only a plain error offers Try again', async () => {
     const done = await view({ kind: 'ready', detail }, { step: 'done', result: 'approved', openedAt: 0 });
     expect(done).toContain('Approved. Your agent can carry on.');
@@ -426,12 +497,9 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
   });
 
   it('a failed send returns to the buttons with the error shown; nothing swipes to approve', () => {
-    const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
-    expect(card).toContain('DECISION_MESSAGES[result]');
     // Only buttons approve: no touch or pointer gesture handlers.
+    const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
     expect(card).not.toMatch(/onTouch|onPointer|onDrag|onSwipe|onWheel/);
-    // A sensitive tool asks twice: the named button, then the confirm step, then the decision.
-    expect(card).toContain("<div key=\"confirm\"");
     const decisions = readFileSync('components/orbit/orbitDecisions.ts', 'utf8');
     expect(decisions).not.toContain('AbortSignal.timeout');
   });
@@ -535,18 +603,21 @@ describe('typing, flight and flag-off cost', () => {
     expect(readFileSync('components/orbit/orbitStage.css', 'utf8')).toContain('calc(var(--dir) * -22px)');
   });
 
-  it('the motion hook does nothing with the stage off, and the shell passes the flag', () => {
+  it('the motion hook does nothing with the stage off (the shell passing the flag is checked above)', () => {
     const motion = readFileSync('components/orbit/orbitMotion.ts', 'utf8');
     expect(motion).toContain('useOrbitMotion(enabled: boolean)');
     expect(motion).toContain('if (!enabled) return undefined;');
     expect(motion).toContain('enabled && readCalm(storage())');
-    expect(readFileSync('components/orbit/OrbitShell.tsx', 'utf8')).toContain('useOrbitMotion(stage)');
   });
 
-  it('the command bar only renders its alert when there is a problem', () => {
-    const bar = readFileSync('components/orbit/CommandBar.tsx', 'utf8');
-    expect(bar).toContain('{problem && <p id="ob-command-problem"');
-    expect(bar).not.toContain('hidden={!problem}');
+  it('the command bar only renders its alert when there is a problem', async () => {
+    const { CommandBar } = await import('../components/orbit/CommandBar');
+    const html = renderToStaticMarkup(createElement(CommandBar, { busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    expect(html).toContain('ob-command');
+    expect(html).not.toContain('ob-command-problem');
+    expect(html).not.toContain('role="alert"');
+    // Not drawn and hidden: absent.
+    expect(html).not.toMatch(/\shidden(=|\s|>)/);
   });
 
   it('layout: the horizon is placed from the stage height, the bar is opaque, and the moves scroll in one row on phones', () => {

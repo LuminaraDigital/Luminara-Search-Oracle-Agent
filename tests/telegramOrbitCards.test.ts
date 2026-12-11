@@ -129,6 +129,8 @@ describe('a value that was not measured reads "not measured", never 0', () => {
   });
 
   it('cost: null amount is not measured, zero is free, no cost concept draws no line', () => {
+    // The shared rule caps the amount: a figure no real cost reaches is not shown as a cost.
+    expect(cardToTelegramMessage({ ...approval, cost: { amount: 5_000_000, unit: 'usd' } }).text).toContain('Cost: not measured');
     expect(cardToTelegramMessage({ ...approval, cost: { amount: null, unit: 'usd' } }).text).toContain('Cost: not measured');
     expect(cardToTelegramMessage({ ...approval, cost: { amount: 0, unit: 'usd' } }).text).toContain('Cost: free');
     expect(cardToTelegramMessage({ ...approval, cost: null }).text).not.toContain('Cost:');

@@ -14,7 +14,7 @@ export function typingPlan(animate: boolean, previousStillTyping: boolean): 'typ
 }
 
 /** The characters of `text` shown so far. */
-export function useTypedText(text: string, animate: boolean): string {
+function useTypedText(text: string, animate: boolean): string {
   const [count, setCount] = useState(animate ? 0 : text.length);
   const typing = useRef(false);
   useBeforePaint(() => {

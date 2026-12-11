@@ -15,7 +15,10 @@ const MAX_INDIVIDUAL_NOTIFICATIONS = 3;
 
 const EMPTY_STATE = Object.freeze({ count: 0, items: [], ids: [] });
 
-/** Plain text only: control and markup characters out, whitespace collapsed, capped by code points. */
+/**
+ * Plain text only: control and markup characters out, whitespace collapsed, capped by code points.
+ * Protects the desktop tray and notification text from what the web page sends. Separate from the card cleaners on purpose.
+ */
 function cleanText(value, max) {
   if (typeof value !== 'string') return null;
   const text = value.replace(/[\u0000-\u001f\u007f-\u009f<>]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -25,7 +28,7 @@ function cleanText(value, max) {
 
 /**
  * @param {unknown} payload
- * @returns {{ count: number, items: { id: string, teammate: string, actionType: string }[], ids: string[] } | null}
+ * @returns {{ count: number, items: { id: string, teammate: string, question: string }[], ids: string[] } | null}
  *   null when the payload is not acceptable; unknown fields are dropped. `items` carries the labels
  *   of the newest requests; `ids` lists every open request so older ones sliding into view are
  *   never announced as new.
@@ -42,9 +45,9 @@ function validateNeedsYou(payload) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
     const id = cleanText(item.id, MAX_ID_LENGTH);
     const teammate = cleanText(item.teammate, MAX_LABEL_LENGTH);
-    const actionType = cleanText(item.actionType, MAX_LABEL_LENGTH);
-    if (!id || !teammate || !actionType) return null;
-    clean.push({ id, teammate, actionType });
+    const question = cleanText(item.question, MAX_LABEL_LENGTH);
+    if (!id || !teammate || !question) return null;
+    clean.push({ id, teammate, question });
   }
   const ids = [];
   for (const raw of rawIds) {
@@ -102,7 +105,7 @@ function createNotificationTracker() {
 
 /** Teammate and action type only; never the arguments or content of the request. */
 function notificationContent(item) {
-  return { title: `${item.teammate} needs you`, body: item.actionType };
+  return { title: `${item.teammate} needs you`, body: item.question };
 }
 
 function summaryContent(more) {
@@ -150,6 +153,14 @@ function createNeedsYouController(deps) {
   let pageReady = false;
   let pendingApproval = null;
 
+  /** The page has nothing to report (signed out, reloading, offline): empty tray and badge, start over. */
+  function clear() {
+    tracker.reset();
+    state = EMPTY_STATE;
+    pageReady = false;
+    deps.onDisplay(EMPTY_STATE);
+  }
+
   function deliver() {
     if (pageReady && pendingApproval) {
       const id = pendingApproval;
@@ -181,17 +192,11 @@ function createNeedsYouController(deps) {
       }
       deliver();
     },
-    /** The page has nothing to report (signed out, reloading, offline): empty tray and badge, start over. */
-    clear() {
-      tracker.reset();
-      state = EMPTY_STATE;
-      pageReady = false;
-      deps.onDisplay(EMPTY_STATE);
-    },
+    clear,
     /** @returns whether the navigation started over */
     navigated(details) {
       if (!shouldResetOnNavigation(details)) return false;
-      this.clear();
+      clear();
       return true;
     },
     openApproval,

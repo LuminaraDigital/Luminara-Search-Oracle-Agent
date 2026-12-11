@@ -8,18 +8,20 @@ import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
+import { ClassicHome } from './ClassicHome';
 import { CommandBar } from './CommandBar';
-import { DecisionCard } from './DecisionCard';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
-import { Stage } from './Stage';
+import { OrbitStageHome } from './OrbitStageHome';
 import { WorkPanel } from './WorkPanel';
-import { WeekTiles, useWeekTiles, type WeekSync } from './WeekTiles';
-import { liveHandoff, stageCrewStates, stageSpeech, stepsDone, type WeekTile } from './orbitStage';
+import { useWeekTiles, type WeekSync } from './WeekTiles';
+import { stageCrewStates, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
 import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
-import { actionQuestion, useActionRequests, type ActionRequestRow } from './useActionRequests';
+import { actionWording } from '../../services/orbit/actionWording';
+import { useActionRequests } from './useActionRequests';
 import { focusAskInput, useDesktopFocusAsk, useDesktopNeedsYou } from '../../services/orbit/desktopBridge';
+import { RulesPanel } from './RulesPanel';
 
 /**
  * The Orbit app shell (Track TM1, web only, behind ORBIT_SHELL): Home, Teammates and Inbox,
@@ -85,9 +87,10 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
     setAudit((prev) => (prev ? { ...prev, outcome, phase: outcome.kind === 'report' ? 'report' : 'no_report' } : prev));
   }, []);
 
+  const events = audit?.events ?? NO_EVENTS;
   const phase: AuditPhase = audit?.phase ?? 'idle';
   const openCount = inbox.open.length;
-  const auditStates = crewStates(audit?.events ?? NO_EVENTS, phase);
+  const auditStates = crewStates(events, phase);
   const states = stage ? stageCrewStates(auditStates, openCount) : auditStates;
 
   const watchLive = useCallback(() => {
@@ -106,6 +109,13 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   }, [launch, watchLive]);
 
   const focus = inTelegram ? telegramMotionFocus(states) : null;
+  // The same buttons sit in the side rail and in the phone's tab bar.
+  const placeButtons = PLACES.map((p) => (
+    <button key={p.id} type="button" onClick={() => setPlace(p.id)} aria-current={place === p.id ? 'page' : undefined}>
+      {p.label}
+      {p.id === 'inbox' && openCount > 0 && <span className="ob-count">{openCount}<span className="ob-sr"> waiting</span></span>}
+    </button>
+  ));
 
   return (
     <div
@@ -119,12 +129,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
           <b>Luminara</b>
         </div>
         <nav className="ob-nav" aria-label="Places">
-          {PLACES.map((p) => (
-            <button key={p.id} type="button" onClick={() => setPlace(p.id)} aria-current={place === p.id ? 'page' : undefined}>
-              {p.label}
-              {p.id === 'inbox' && openCount > 0 && <span className="ob-count">{openCount}<span className="ob-sr"> waiting</span></span>}
-            </button>
-          ))}
+          {placeButtons}
         </nav>
         <div className="ob-rail-foot">
           {accountLabel && <p className="ob-muted ob-account">{accountLabel}</p>}
@@ -143,13 +148,16 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         {place === 'home' && (
           <Home
             audit={audit}
+            events={events}
+            phase={phase}
             states={states}
-            openCount={openCount}
+            inbox={inbox}
             dnaName={dna?.name}
             initialUrl={initialAuditUrl}
             inTelegram={inTelegram}
             reportShown={reportShown}
-            stage={stage ? { animate: motion.animate, open: inbox.open, inboxState: inbox.state, tiles: week.tiles, sync: week.sync, onShowMe: setReviewing, onDecided: () => void inbox.refresh() } : undefined}
+            stage={stage ? { animate: motion.animate, tiles: week.tiles, sync: week.sync } : undefined}
+            onShowMe={setReviewing}
             onStart={startAudit}
             onShowReport={() => setReportShown((v) => !v)}
             onReset={() => { setAudit(null); setReportShown(false); }}
@@ -160,7 +168,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
           <Teammates stage={stage} states={states} onAudit={() => setPlace('home')} onChat={() => onOpenClassic('chat')} />
         )}
         {place === 'inbox' && (
-          <Inbox open={inbox.open} state={inbox.state} onReview={setReviewing} />
+          <Inbox inbox={inbox} onReview={setReviewing} />
         )}
 
         {/* The classic audit engine runs here for the whole run, shown only when asked for. */}
@@ -191,19 +199,14 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       </main>
 
       <WorkPanel
-        events={audit?.events ?? NO_EVENTS}
+        events={events}
         phase={phase}
         url={audit?.url ?? null}
         stage={stage ? { animate: motion.animate, forced: workOpen, tiles: week.tiles, sync: week.sync } : undefined}
       />
 
       <nav className="ob-tabbar" aria-label="Places">
-        {PLACES.map((p) => (
-          <button key={p.id} type="button" onClick={() => setPlace(p.id)} aria-current={place === p.id ? 'page' : undefined}>
-            {p.label}
-            {p.id === 'inbox' && openCount > 0 && <span className="ob-count">{openCount}<span className="ob-sr"> waiting</span></span>}
-          </button>
-        ))}
+        {placeButtons}
       </nav>
 
       {reviewing && (
@@ -216,53 +219,36 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   );
 };
 
-const CrewRow: React.FC<{ states: Record<TeammateId, ReturnType<typeof crewStates>[TeammateId]>; say?: Partial<Record<TeammateId, string>> }> = ({ states, say }) => (
-  <ul className="ob-crew-row" aria-label="Your crew">
-    {TEAMMATES.map((t) => (
-      <li key={t.id} className="ob-crew-cell">
-        <CrewMark id={t.id} name={t.name} state={states[t.id]} />
-        <span className="ob-crew-name">{t.name}</span>
-        <span className="ob-crew-state">{CREW_STATE_WORDS[states[t.id]]}</span>
-        {say?.[t.id] && <span className="ob-bubble">{say[t.id]}</span>}
-      </li>
-    ))}
-  </ul>
-);
-
-/** What Home needs for the TM1.5 stage and decision cards. Absent: Home is exactly TM1. */
+/** What Home needs for the stage. Absent: Home is exactly the classic Orbit Home. */
 interface HomeStage {
   animate: boolean;
-  open: ReturnType<typeof useActionRequests>['open'];
-  inboxState: ReturnType<typeof useActionRequests>['state'];
   tiles: readonly WeekTile[];
   sync: WeekSync;
-  onShowMe: (id: string) => void;
-  onDecided: () => void;
 }
-
-const MAX_DECISIONS = 3;
 
 const Home: React.FC<{
   audit: Audit | null;
+  events: readonly AgentActivityEvent[];
+  phase: AuditPhase;
   states: ReturnType<typeof crewStates>;
-  openCount: number;
+  inbox: ReturnType<typeof useActionRequests>;
   dnaName?: string;
   initialUrl?: string;
   inTelegram: boolean;
   reportShown: boolean;
   stage?: HomeStage;
+  onShowMe: (id: string) => void;
   onStart: (url: string) => void;
   onShowReport: () => void;
   onReset: () => void;
   onInbox: () => void;
-}> = ({ audit, states, openCount, dnaName, initialUrl, inTelegram, reportShown, stage, onStart, onShowReport, onReset, onInbox }) => {
+}> = ({ audit, events, phase, states, inbox, dnaName, initialUrl, inTelegram, reportShown, stage, onShowMe, onStart, onShowReport, onReset, onInbox }) => {
   const [site, setSite] = useState(initialUrl ?? '');
   const [problem, setProblem] = useState<string | null>(null);
-  // A decided card stays until "Got it", even after the next Inbox read no longer lists it.
-  const [pinned, setPinned] = useState<Record<string, ActionRequestRow>>({});
-  const lines = useMemo(() => workLines(audit?.events ?? NO_EVENTS), [audit?.events]);
+  const openCount = inbox.open.length;
+  const lines = useMemo(() => workLines(events), [events]);
   const last = lines[lines.length - 1];
-  const say: Partial<Record<TeammateId, string>> = audit?.phase === 'running' && last ? { [last.teammate]: last.text } : {};
+  const say: Partial<Record<TeammateId, string>> = phase === 'running' && last ? { [last.teammate]: last.text } : {};
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -272,54 +258,11 @@ const Home: React.FC<{
     onStart(site.trim());
   };
 
-  const cards = stage ? [...stage.open, ...Object.values(pinned).filter((p) => !stage.open.some((o) => o.id === p.id))] : [];
-
   const receipt: ReceiptData | null = audit?.outcome?.kind === 'report' ? audit.outcome : null;
 
-  return (
-    <div className="ob-home">
-      <h1 className="ob-sr">Home</h1>
-      {stage ? (
-        <>
-          <Stage
-            states={states}
-            speech={stageSpeech(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle', openCount)}
-            phase={audit?.phase ?? 'idle'}
-            stepsDone={stepsDone(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle')}
-            pendingCount={openCount}
-            handoff={liveHandoff(audit?.events ?? NO_EVENTS, audit?.phase ?? 'idle')}
-            businessName={dnaName || (audit ? hostOf(audit.url) : 'Your business')}
-            animate={stage.animate}
-          />
-          {stage.inboxState === 'error' && <p className="ob-warn" role="alert">I could not check your Inbox just now. I will try again in a minute.</p>}
-          {cards.slice(0, MAX_DECISIONS).map((row) => (
-            <DecisionCard
-              key={row.id}
-              row={row}
-              first={row.id === stage.open[0]?.id}
-              onShowMe={stage.onShowMe}
-              onSettled={(r) => setPinned((p) => ({ ...p, [r.id]: r }))}
-              onDecided={() => {
-                setPinned((p) => Object.fromEntries(Object.entries(p).filter(([id]) => id !== row.id)));
-                stage.onDecided();
-              }}
-            />
-          ))}
-          {cards.length > MAX_DECISIONS && (
-            <button type="button" className="ob-link" onClick={onInbox}>{cards.length - MAX_DECISIONS} more waiting in your Inbox</button>
-          )}
-        </>
-      ) : (
-        <CrewRow states={states} say={say} />
-      )}
-
-      {!stage && openCount > 0 && (
-        <section className="ob-card ob-card--needs" aria-label="Needs you">
-          <p><b>{openCount === 1 ? 'One action is' : `${openCount} actions are`} waiting for your OK.</b> Nothing happens until you decide.</p>
-          <button type="button" className="ob-btn ob-btn--gold" onClick={onInbox}>Open Inbox</button>
-        </section>
-      )}
-
+  // The audit form and its result: the same on both Homes.
+  const body = (
+    <>
       {!audit && (
         <form className="ob-card ob-start" onSubmit={submit} aria-labelledby="ob-start-title" noValidate>
           <h2 id="ob-start-title" className="ob-serif">Give Auditor your website</h2>
@@ -344,7 +287,7 @@ const Home: React.FC<{
       )}
 
       <div role="status" className="ob-result">
-      {audit?.phase === 'running' && (
+      {phase === 'running' && audit && (
         <section className="ob-card">
           <h2 className="ob-serif">Auditor is on {hostOf(audit.url)}</h2>
           <p className="ob-muted">Your crew has it from here. Every step shows in Watch it work as it happens.</p>
@@ -358,7 +301,7 @@ const Home: React.FC<{
         </>
       )}
 
-      {audit?.phase === 'no_report' && (
+      {phase === 'no_report' && audit && (
         <section className="ob-card">
           <h2 className="ob-serif">Auditor could not finish a report this time</h2>
           {audit.outcome?.kind === 'no_report' && audit.outcome.reason
@@ -373,8 +316,30 @@ const Home: React.FC<{
         </section>
       )}
       </div>
+    </>
+  );
 
-      {stage && <div className="ob-week-home"><WeekTiles tiles={stage.tiles} sync={stage.sync} /></div>}
+  return (
+    <div className="ob-home">
+      <h1 className="ob-sr">Home</h1>
+      {stage ? (
+        <OrbitStageHome
+          states={states}
+          events={events}
+          phase={phase}
+          businessName={dnaName || (audit ? hostOf(audit.url) : 'Your business')}
+          inbox={inbox}
+          animate={stage.animate}
+          tiles={stage.tiles}
+          sync={stage.sync}
+          onShowMe={onShowMe}
+          onInbox={onInbox}
+        >
+          {body}
+        </OrbitStageHome>
+      ) : (
+        <ClassicHome states={states} say={say} openCount={openCount} onInbox={onInbox}>{body}</ClassicHome>
+      )}
     </div>
   );
 };
@@ -399,13 +364,10 @@ const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates
   </div>
 );
 
-const Inbox: React.FC<{
-  open: ReturnType<typeof useActionRequests>['open'];
-  state: ReturnType<typeof useActionRequests>['state'];
-  onReview: (id: string) => void;
-}> = ({ open, state, onReview }) => (
+const Inbox: React.FC<{ inbox: ReturnType<typeof useActionRequests>; onReview: (id: string) => void }> = ({ inbox: { open, state }, onReview }) => (
   <div className="ob-list-page">
     <h1 className="ob-serif">Inbox</h1>
+    <RulesPanel />
     {state === 'error' && <p className="ob-warn" role="alert">The Inbox could not load. It tries again every minute.</p>}
     {open.length === 0 && state !== 'error' && (
       <p className="ob-muted">
@@ -419,7 +381,7 @@ const Inbox: React.FC<{
         {open.map((row) => (
           <li key={row.id} className="ob-card ob-card--needs ob-request">
             <div>
-              <h2>{actionQuestion(row)}</h2>
+              <h2>{actionWording(row.tool_name).question}</h2>
               <p className="ob-muted">
                 Asked {new Date(row.created_at).toLocaleString()} · expires {new Date(row.expires_at).toLocaleString()}
               </p>

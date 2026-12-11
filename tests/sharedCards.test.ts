@@ -325,6 +325,11 @@ describe('cardToSentence', () => {
   it('only links to luminarasuite.com over https', () => {
     expect(cardToSentence(VALID_CARDS.result, 'https://luminarasuite.com/report/abc')).toMatch(/ https:\/\/luminarasuite\.com\/report\/abc$/);
     expect(cardToSentence(VALID_CARDS.result, 'https://app.luminarasuite.com/x')).toMatch(/ https:\/\/app\.luminarasuite\.com\/x$/);
+    // trustedLink: a link the caller built is used as given; without a link, or without the option, the check still applies.
+    const own = 'https://staging.example.workers.dev/?mcp_approval=abc';
+    expect(cardToSentence(VALID_CARDS.result, own, { trustedLink: true })).toMatch(new RegExp(` ${own.replace(/[.?]/g, '\\$&')}$`));
+    expect(cardToSentence(VALID_CARDS.result, own)).toMatch(new RegExp(` ${CARD_DEFAULT_LINK}$`));
+    expect(cardToSentence(VALID_CARDS.result, undefined, { trustedLink: true })).toMatch(new RegExp(` ${CARD_DEFAULT_LINK}$`));
     for (const bad of ['http://luminarasuite.com/x', 'https://luminarasuite.com.evil.test/x', 'https://evil.test/luminarasuite.com', 'https://a:b@luminarasuite.com/', 'javascript:alert(1)', 'not a url']) {
       expect(cardToSentence(VALID_CARDS.result, bad)).toMatch(new RegExp(` ${CARD_DEFAULT_LINK}$`));
     }

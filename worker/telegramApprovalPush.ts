@@ -17,20 +17,16 @@
  * short event with no message content.
  */
 import type { Env } from './index';
-import { cardText, teammateForTool } from './orbitActivityFeed';
-import { flagEnabled } from './preprodFlags';
+import { cardText } from './orbitActivityFeed';
+import { actionWording } from '../services/orbit/actionWording';
+import { orbitTelegramOn } from './orbitShell';
 import { approvalPushMessage, miniAppUrl } from './telegramCards';
 import { telegramApi } from './telegramApi';
-import { enforceKvSlidingWindow } from './securityHardening';
+import { enforceKvSlidingWindow, oncePerWindow } from './securityHardening';
 import { resolveAccountId } from './userStore';
 import { scheduleWaitUntil } from './welcomeEmail';
 
 export type PushEnv = Pick<Env, 'BOT_TOKEN' | 'LUMINARA_KV' | 'DB' | 'WEBAPP_URL' | 'ORBIT_SHELL' | 'ORBIT_TELEGRAM'>;
-
-/** Orbit in Telegram is on only while the shell is on too (the same rule /api/health reports). */
-export function orbitTelegramOn(env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_TELEGRAM'>): boolean {
-  return flagEnabled(env.ORBIT_SHELL) && flagEnabled(env.ORBIT_TELEGRAM);
-}
 
 const KEY_PREFIX = 'orbit:tgpush:';
 const pushKey = (accountId: string) => `${KEY_PREFIX}${accountId}`;
@@ -38,7 +34,8 @@ const pushKey = (accountId: string) => `${KEY_PREFIX}${accountId}`;
 /** The opt-in lives 90 days unless renewed. */
 export const OPT_IN_TTL_SECONDS = 90 * 24 * 60 * 60;
 /** Pushes per account per hour, then one note per hour. */
-export const PUSH_CAP_PER_HOUR = 5;
+const PUSH_CAP_PER_HOUR = 5;
+const PUSH_WINDOW_SECONDS = 3600;
 
 export type PushTarget = { chatId: number; userId: number };
 
@@ -84,11 +81,9 @@ export async function sendApprovalPush(env: PushEnv, input: PushInput): Promise<
     if ((await resolveAccountId(env, String(target.userId))) !== input.accountId) return 'unlinked';
     // The cap is checked before anything is sent. Over it, one note per hour, then nothing.
     const kvEnv = env as unknown as Env;
-    const window = { windowSeconds: 3600 };
-    const withinCap = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push:${input.accountId}`, maxRequests: PUSH_CAP_PER_HOUR, ...window });
+    const withinCap = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push:${input.accountId}`, maxRequests: PUSH_CAP_PER_HOUR, windowSeconds: PUSH_WINDOW_SECONDS });
     if (!withinCap.ok) {
-      const note = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push_note:${input.accountId}`, maxRequests: 1, ...window });
-      if (!note.ok) return 'capped';
+      if (!(await oncePerWindow(kvEnv, `rl:tg_push_note:${input.accountId}`, PUSH_WINDOW_SECONDS))) return 'capped';
       const res = await telegramApi(env, 'sendMessage', {
         chat_id: target.chatId,
         text: 'More requests are waiting. Open the app to see them.',
@@ -96,9 +91,10 @@ export async function sendApprovalPush(env: PushEnv, input: PushInput): Promise<
       });
       return res.ok ? 'noted' : 'failed';
     }
+    const wording = actionWording(input.toolName);
     const message = approvalPushMessage({
-      teammate: teammateForTool(input.toolName),
-      action: cardText(`run ${input.toolName.replace(/_/g, ' ')}`, 400, 'run a tool'),
+      teammate: wording.teammate,
+      action: cardText(wording.label, 400, 'run a tool'),
       requestId: input.requestId,
       appUrl: env.WEBAPP_URL,
     });

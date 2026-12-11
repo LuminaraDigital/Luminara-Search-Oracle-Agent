@@ -10,7 +10,7 @@
 import { resolveAccountId, type UserStoreEnv } from './userStore';
 import { redactSensitive } from './logRedaction';
 import { sha256Hex } from './workerUtils';
-import { notifyApprovalCreated } from './telegramApprovalPush';
+import type { RuleMode } from '../services/orbit/actionRules';
 
 export type ToolRisk = 'read' | 'write' | 'destructive';
 export type ToolStatus = 'active' | 'quarantined';
@@ -116,6 +116,9 @@ const APPROVAL_CONSEQUENCES: Record<string, string> = {
   review_dream_proposal: 'The pending Luminara Dreaming memory proposal named below will be approved or rejected.',
   decide_booking_signoff: 'The proposed appointment named below will be approved or declined.',
   prepare_cms_mcp_call: "A change to your website's CMS will be prepared from the details below.",
+  mint_habitat_token: 'A short-lived access token will be created that lets an outside agent work on one of your projects until it expires.',
+  set_project_monitor: "Your project's scheduled checks will be switched on or off, and its email digest turned on or off, with the cadence the agent chose.",
+  memory_forget: 'One saved memory will be removed from what Luminara remembers about your business.',
   crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
 };
 
@@ -146,12 +149,29 @@ export type PolicyContext = {
  * 3. write risk on a credit-spending tool without active subscription -> block
  *    (free-credit writes such as create_project and save_report are open to every plan)
  * 4. otherwise allow
+ *
+ * `ruleMode` (Track TM3, ORBIT_RULES) is the project's rule for this tool's action type. Left out
+ * or null it changes nothing, so the flag off gives exactly the decisions above. When given, the
+ * result is the stricter of the decision above and the rule: Block refuses the call, Ask needs an
+ * approved request (the same one-call approval a destructive tool uses), Allow changes nothing.
+ * A rule never turns a block or an approval requirement into an allow.
  */
 export function decideToolCall(
   toolName: string,
   ctx: PolicyContext,
   approved = false,
+  ruleMode: RuleMode | null = null,
 ): PolicyDecision {
+  const base = baseDecision(toolName, ctx, approved);
+  if (ruleMode === null || base.action === 'block') return base;
+  if (ruleMode === 'block') return { action: 'block', reason: 'rule_blocked' };
+  if (ruleMode === 'ask' && base.action === 'allow' && !approved) {
+    return { action: 'require_approval', reason: 'rule_requires_approval' };
+  }
+  return base;
+}
+
+function baseDecision(toolName: string, ctx: PolicyContext, approved: boolean): PolicyDecision {
   const gov = governanceFor(toolName);
   if (gov.status === 'quarantined') {
     return { action: 'block', reason: 'tool_quarantined' };
@@ -273,7 +293,6 @@ export async function createActionRequest(
   )
     .bind(id, params.userId, projectId, params.toolName, argsJson, argsHash, now + APPROVAL_TTL_MS, now)
     .run();
-  notifyApprovalCreated(env, { requestId: id, accountId: params.userId, toolName: params.toolName });
   return { id, existing: false, expiresAt: now + APPROVAL_TTL_MS };
 }
 
@@ -379,4 +398,31 @@ export async function consumeApprovedRequest(
     .bind(userId, toolName, Date.now(), pid, pid, argsHash)
     .run();
   return (result.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * True when an approved, unexpired request exists for exactly this call, without spending it.
+ * The caller checks its other gates first and spends the approval last (consumeApprovedRequest),
+ * so a call refused by a later gate leaves the approval for the retry.
+ */
+export async function hasApprovedRequest(
+  env: UserStoreEnv,
+  userId: string,
+  toolName: string,
+  projectId?: string | null,
+  args?: Record<string, unknown>,
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const pid = projectId ?? null;
+  const argsHash = await hashToolArgs(args);
+  if (!argsHash) return false;
+  const row = await env.DB.prepare(
+    `SELECT id FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = ? AND status = 'approved' AND kind = 'tool' AND expires_at > ?
+       AND (project_id IS ? OR project_id = ?) AND args_hash = ?
+     LIMIT 1`,
+  )
+    .bind(userId, toolName, Date.now(), pid, pid, argsHash)
+    .first<{ id: string }>();
+  return !!row?.id;
 }

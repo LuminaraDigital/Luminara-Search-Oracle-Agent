@@ -13,11 +13,12 @@
  */
 import type { Env } from './index';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
-import { compileDenialRule } from './denialRule';
 import { denyActionRequest, getOwnedToolRequest } from './mcpGovernance';
 import { readActivityCards } from './orbitActivity';
-import { cardText, teammateForTool } from './orbitActivityFeed';
-import { orbitTelegramOn, readApprovalPush, writeApprovalPush } from './telegramApprovalPush';
+import { cardText } from './orbitActivityFeed';
+import { actionWording } from '../services/orbit/actionWording';
+import { orbitTelegramOn } from './orbitShell';
+import { readApprovalPush, writeApprovalPush } from './telegramApprovalPush';
 import { telegramApi } from './telegramApi';
 import { cardToTelegramMessage, declineOutcomeMessage, miniAppUrl, parseCallbackData, type DeclineOutcome, type TelegramMessage } from './telegramCards';
 import { enforceDualRateLimit, enforceKvSlidingWindow } from './securityHardening';
@@ -25,6 +26,11 @@ import { resolveAccountId } from './userStore';
 
 /** Telegram messages one /home reply may send, the note about more included. */
 export const HOME_MAX_MESSAGES = 5;
+/** /home requests per Telegram user in 10 minutes, and per account in a minute (the same bucket GET /api/activity spends from). */
+const HOME_PER_USER_LIMIT = 6;
+const HOME_PER_USER_WINDOW_SECONDS = 10 * 60;
+const HOME_PER_ACCOUNT_LIMIT = 60;
+const HOME_PER_ACCOUNT_WINDOW_SECONDS = 60;
 
 export const HOME_COMMAND_RE = /^\/home(?:@\w+)?(?:\s|$)/i;
 export const APPROVALS_COMMAND_RE = /^\/approvals(?:@\w+)?(?:\s+(\S+))?\s*$/i;
@@ -61,8 +67,8 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
   try {
     const limited = await enforceKvSlidingWindow(env, {
       key: `rl:tg_home:tg:${loginId}`,
-      maxRequests: 6,
-      windowSeconds: 10 * 60,
+      maxRequests: HOME_PER_USER_LIMIT,
+      windowSeconds: HOME_PER_USER_WINDOW_SECONDS,
     });
     if (!limited.ok) {
       await send('sendMessage', { chat_id: chatId, text: 'Too many /home requests. Try again in a few minutes.' });
@@ -75,7 +81,7 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
     const accountId = await resolveAccountId(env, loginId);
     // The same per-account bucket GET /api/activity spends from. readActivityCards counts nothing itself, so this is the one count.
     // A bot update has no client address, so the address half of the key is the Telegram user.
-    const shared = await enforceDualRateLimit(env, { action: 'orbit_activity', accountId, ip: `tg:${loginId}`, limitPerKey: 60, windowSec: 60 });
+    const shared = await enforceDualRateLimit(env, { action: 'orbit_activity', accountId, ip: `tg:${loginId}`, limitPerKey: HOME_PER_ACCOUNT_LIMIT, windowSec: HOME_PER_ACCOUNT_WINDOW_SECONDS });
     if (!shared.ok) {
       await send('sendMessage', { chat_id: chatId, text: 'Too many /home requests. Try again in a few minutes.' });
       return true;
@@ -205,8 +211,9 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
       await answer('That request is not on your account, or it no longer exists. Nothing changed.');
       return true;
     }
-    const teammate = teammateForTool(row.tool_name);
-    const action = cardText(`run ${row.tool_name.replace(/_/g, ' ')}`, 400, 'run a tool');
+    const wording = actionWording(row.tool_name);
+    const teammate = wording.teammate;
+    const action = cardText(wording.label, 400, 'run a tool');
     const settle = async (outcome: DeclineOutcome, alert: string) => {
       await answer(alert);
       if (canEdit) {
@@ -231,21 +238,12 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
       else await answer('I could not update that just now. Nothing changed.');
       return true;
     }
-    // The same step the web's deny route takes. A tap carries no reason, so it teaches no rule; if one is ever offered here it lands in the same place.
-    const compiledRule = await compileDenialRule(env, {
-      accountId,
-      userId: String(tgUserId),
-      requestId: row.id,
-      toolName: row.tool_name,
-      projectId: row.project_id,
-      argsJson: row.args_json,
-    }).catch(() => null);
     await recordAuditLogBestEffort(env, {
       org_id: auditOrgIdFor(accountId),
       actor_id: String(tgUserId),
       action: 'mcp_action_deny',
       target_id: row.id,
-      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram', ...(compiledRule ? { compiled_rule_fact_id: compiledRule.factId } : {}) },
+      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram' },
     });
     await settle('declined', 'Declined.');
   } catch {

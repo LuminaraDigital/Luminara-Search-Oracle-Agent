@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { prettyArgs } from '../settings/McpApprovalDialog';
-import { actionQuestion, type ActionRequestRow } from './useActionRequests';
+import { actionWording } from '../../services/orbit/actionWording';
+import type { ActionRequestRow } from './useActionRequests';
 import {
   DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, sendDecision, shipLabel,
   type DecisionEvent, type DecisionState, type DetailLoad,
@@ -33,7 +34,7 @@ export const DecisionCardView: React.FC<{
   const { step, result } = state;
   const detail = load?.kind === 'ready' ? load.detail : null;
   const target = describeTarget(detail?.domain, row.tool_name);
-  const confirm = needsConfirm(row.tool_name);
+  const confirm = needsConfirm(detail?.actionType);
   // Approving needs the details on screen, in full, and a request that is still open.
   const canShip = Boolean(detail && !detail.argsTruncated && detail.status === 'pending' && detail.expiresAt > Date.now());
   const problem = loadProblem(load);
@@ -53,7 +54,7 @@ export const DecisionCardView: React.FC<{
   return (
     <section className={`ob-card ob-decision${first ? ' ob-card--needs' : ''}`} aria-labelledby={titleId}>
       <div className="ob-decision-body">
-        <h2 id={titleId} className="ob-serif">{actionQuestion(row)}</h2>
+        <h2 id={titleId} className="ob-serif">{actionWording(row.tool_name).question}</h2>
         {!load && <p className="ob-muted">Loading what this does.</p>}
         {detail && (
           <>

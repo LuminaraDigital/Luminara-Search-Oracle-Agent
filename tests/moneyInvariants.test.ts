@@ -297,7 +297,7 @@ describe('public health carries the Stars catalogue and nothing private', () => 
     expect(body.hostedGemini).toBe(false);
     expect(body.lumens).toBe(false);
     // Orbit (Track TM1): a switch and a start day, off unless the env turns it on.
-    expect((body as { orbit?: unknown }).orbit).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
+    expect((body as { orbit?: unknown }).orbit).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
     expect(body.trust).toEqual({ receiptsEnabled: false, domainVerifyEnabled: false });
   });
 

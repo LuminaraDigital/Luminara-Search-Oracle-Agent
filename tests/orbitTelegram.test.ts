@@ -3,7 +3,7 @@
  * "never mix designs", motion and safe areas, and the Stars-only rule.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
 import { orbitShellHealth } from '../worker/orbitShell';
@@ -13,6 +13,21 @@ import { orbitEligible, orbitPending } from '../services/orbit/orbitFlag';
 import { orbitLaunchFromSearch, telegramMotionFocus } from '../services/orbit/orbitTelegram';
 import { isStripeCheckoutAvailable } from '../components/paywall/paymentOptions';
 
+// The shell's Inbox read, empty: the shell renders for real around it.
+vi.mock('../components/orbit/useActionRequests', () => ({
+  useActionRequests: () => ({ open: [], state: 'ready', refresh: async () => {} }),
+  isOpen: () => true,
+}));
+
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean }) {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OrbitShell } = await import('../components/orbit/OrbitShell');
+  return renderToStaticMarkup(createElement(OrbitShell, {
+    dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
+  }));
+}
+
 const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
 describe('ORBIT_TELEGRAM and /api/health', () => {
@@ -20,7 +35,7 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
     expect(orbitShellHealth({}).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_SHELL: 'true' }).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'false' }).telegram).toBe(false);
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: null, stage: false, telegram: true, android: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: null, stage: false, telegram: true, android: false, rules: false });
     // The shell is the kill switch: with it off, Telegram is off too.
     expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' }).telegram).toBe(false);
     expect(orbitShellHealth({ ORBIT_TELEGRAM: 'true' }).telegram).toBe(false);
@@ -40,7 +55,7 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
     expect(orbitShellHealth({ ORBIT_ANDROID: 'maybe', ORBIT_ACTIVITY: on }).android).toBe(false);
     expect(orbitShellHealth({}).android).toBe(false);
     // The other fields do not move with it.
-    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true });
+    expect(orbitShellHealth({ ORBIT_ANDROID: on, ORBIT_ACTIVITY: on })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true, rules: false });
   });
 
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -51,11 +66,11 @@ describe('ORBIT_TELEGRAM and /api/health', () => {
   };
 
   it('the public health route carries the shape', async () => {
-    expect(await health({})).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
-    expect(await health({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: true, android: false });
-    expect(await health({ ORBIT_ANDROID: 'true', ORBIT_ACTIVITY: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true });
-    expect(await health({ ORBIT_ANDROID: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
-    expect(await health({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false });
+    expect(await health({})).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(await health({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: true, android: false, rules: false });
+    expect(await health({ ORBIT_ANDROID: 'true', ORBIT_ACTIVITY: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: true, rules: false });
+    expect(await health({ ORBIT_ANDROID: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(await health({ ORBIT_SHELL: 'false', ORBIT_TELEGRAM: 'true' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
   });
 
   const wrangler = parseJsonc(read('wrangler.jsonc')) as {
@@ -145,9 +160,21 @@ describe('where a bot button opens the Mini App', () => {
     expect(orbitLaunchFromSearch('')).toBeNull();
   });
 
-  it('only opens a place inside Telegram', () => {
-    const hook = read('services/orbit/useOrbitShell.ts');
-    expect(hook).toContain('inTelegram ? orbitLaunchFromSearch(window.location.search) : null');
+  it('only opens a place inside Telegram', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { useOrbitShell } = await import('../services/orbit/useOrbitShell');
+    vi.stubGlobal('window', { location: { search: '?orbit_open=inbox' }, localStorage: { getItem: () => null, setItem: () => {} } });
+    try {
+      const launchOf = (inTelegram: boolean) => {
+        const Probe = () => createElement('i', { 'data-launch': String(useOrbitShell({ loading: false, authenticated: false, source: null }, inTelegram).launch) });
+        return renderToStaticMarkup(createElement(Probe));
+      };
+      expect(launchOf(true)).toContain('data-launch="inbox"');
+      expect(launchOf(false)).toContain('data-launch="null"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -163,6 +190,12 @@ describe('never mix designs: no classic Telegram chrome inside Orbit', () => {
     expect(app.indexOf('if (orbit.active) {')).toBeLessThan(app.indexOf('<TelegramBottomNav'));
     // The bottom nav is drawn only by the classic shell, after Orbit has had its turn.
     expect(app.indexOf('<TelegramBottomNav')).toBeGreaterThan(app.indexOf('// Main App Shell'));
+  });
+
+  it('the shell itself draws no classic Telegram navigation inside Telegram', async () => {
+    const html = await renderShell({ inTelegram: true, stage: true });
+    expect(html).toContain('ob-app--tg');
+    expect(html).not.toContain('Telegram navigation');
   });
 
   it('nothing under components/orbit imports the classic Telegram nav or header', () => {
@@ -184,7 +217,6 @@ describe('never mix designs: no classic Telegram chrome inside Orbit', () => {
 
 describe('safe areas, theme and motion in the Mini App', () => {
   const css = read('components/orbit/orbitTelegram.css');
-  const shell = read('components/orbit/OrbitShell.tsx');
 
   it('clears the top, sides and the home indicator with Telegram\'s insets, falling back to env()', () => {
     for (const name of ['safe-area-inset-top', 'safe-area-inset-bottom', 'safe-area-inset-left', 'safe-area-inset-right']) {
@@ -212,23 +244,24 @@ describe('safe areas, theme and motion in the Mini App', () => {
     expect(tma).not.toMatch(/setBottomBarColor\('#/);
   });
 
-  it('only one character moves: the working one, else the one that needs you; everyone else is still', () => {
+  it('only one character moves: the working one, else the one that needs you; everyone else is still', async () => {
     const rest = { auditor: 'resting', fixer: 'resting', coach: 'resting' } as const;
     expect(telegramMotionFocus(rest)).toBeNull();
     expect(telegramMotionFocus({ ...rest, fixer: 'working' })).toBe('fixer');
     expect(telegramMotionFocus({ ...rest, coach: 'needs' })).toBe('coach');
     expect(telegramMotionFocus({ auditor: 'needs', fixer: 'working', coach: 'working' })).toBe('fixer');
     expect(telegramMotionFocus({ ...rest, auditor: 'done' })).toBeNull();
-    // The shell reports it, and the CSS stills the others.
-    expect(shell).toContain("'data-tg-focus': focus ?? 'none'");
+    // The shell reports it (inside Telegram only), and the CSS stills the others.
+    expect(await renderShell({ inTelegram: true })).toContain('data-tg-focus="none"');
+    expect(await renderShell({ inTelegram: false })).not.toContain('data-tg-focus');
     expect(css).toContain(":not([data-tg-focus='auditor']) .ob-crew--auditor");
     expect(css).toContain(":not([data-tg-focus='fixer']) .ob-crew--fixer");
     expect(css).toContain(":not([data-tg-focus='coach']) .ob-crew--coach");
     expect(css).toContain('.ob-crew--resting svg');
   });
 
-  it('Calm mode stays one tap away in the top bar on a phone', () => {
-    expect(shell).toContain('Calm mode: ');
+  it('Calm mode stays one tap away in the top bar on a phone', async () => {
+    expect(await renderShell({ stage: true, inTelegram: true })).toContain('Calm mode: off');
     // The rail foot (where the switch is) is the phone's top bar and is not hidden in Telegram.
     expect(css).not.toMatch(/ob-rail-foot[^}]*display:\s*none/);
     expect(read('components/orbit/orbit.css')).toMatch(/\.ob-rail-foot \{ margin: 0 0 0 auto; flex-direction: row/);
