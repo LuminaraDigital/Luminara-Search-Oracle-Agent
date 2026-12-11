@@ -3,9 +3,10 @@
  * One entry per tool in the catalogue; tests/mcpActionMap.test.ts fails when a tool has no entry,
  * so there is no silent default. A tool that fits two types takes the stricter one.
  *
- * Pure: no imports from the Worker, so the rules check stays easy to test.
+ * Pure apart from declaredKeysOf, which reads the tool catalogue.
  */
 import type { ActionType, RuleMode } from '../services/orbit/actionRules';
+import { listMcpToolCatalogue } from './mcpServer';
 
 export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   // read: looks at stored or public data, changes nothing
@@ -99,6 +100,20 @@ export function actionTypeFor(toolName: string): ActionType | null {
   return Object.prototype.hasOwnProperty.call(TOOL_ACTION_TYPES, toolName) ? TOOL_ACTION_TYPES[toolName] : null;
 }
 
+/** The property names a tool's input schema declares; empty for a name that is not in the catalogue. */
+export function declaredKeysOf(toolName: string): string[] {
+  const tool = listMcpToolCatalogue({ includeCrmBridge: true }).find((t) => t.name === toolName);
+  return Object.keys((tool?.inputSchema.properties ?? {}) as Record<string, unknown>);
+}
+
+/** Tools whose type depends on their arguments, with the strictest type a call can have. */
+const ARGUMENT_DEPENDENT: Readonly<Record<string, ActionType>> = { browser_extract_recipe: 'publish' };
+
+/** The strictest type a tool can have: what its arguments could make it, else its own type, else publish. */
+function strictestType(toolName: string): ActionType {
+  return Object.prototype.hasOwnProperty.call(ARGUMENT_DEPENDENT, toolName) ? ARGUMENT_DEPENDENT[toolName] : (actionTypeFor(toolName) ?? 'publish');
+}
+
 /**
  * The action type of one call. Usually the tool's own type. browser_extract_recipe reads a page
  * (draft), but when its arguments ask to save or repair a recipe it stores something that later
@@ -112,9 +127,9 @@ export function actionTypeForCall(
 ): ActionType | null {
   const base = actionTypeFor(toolName);
   if (toolName === 'browser_extract_recipe') {
-    if (Boolean(args.save_recipe) || Boolean(args.repair)) return 'publish';
+    if (Boolean(args.save_recipe) || Boolean(args.repair)) return strictestType(toolName);
     // An argument the tool does not declare might be honoured as an alias for save or repair, so it is never classed lighter.
-    if (declaredKeys && Object.keys(args).some((key) => !declaredKeys.includes(key))) return 'publish';
+    if (declaredKeys && Object.keys(args).some((key) => !declaredKeys.includes(key))) return strictestType(toolName);
   }
   return base;
 }
@@ -137,7 +152,7 @@ export function actionTypeForRequest(
     args = null;
   }
   if (args) return actionTypeForCall(toolName, args, declaredKeys) ?? 'publish';
-  return toolName === 'browser_extract_recipe' ? 'publish' : (actionTypeFor(toolName) ?? 'publish');
+  return strictestType(toolName);
 }
 
 /**

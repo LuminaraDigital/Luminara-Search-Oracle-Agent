@@ -125,7 +125,7 @@ import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
 import { handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
-import { actionTypeForRequest } from './mcpActionMap';
+import { actionTypeForRequest, declaredKeysOf } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -2096,10 +2096,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             actionType: actionTypeForRequest(
               row.tool_name,
               row.args_json,
-              Object.keys(
-                (listMcpToolCatalogue({ includeCrmBridge: true }).find((t) => t.name === row.tool_name)?.inputSchema
-                  .properties ?? {}) as Record<string, unknown>,
-              ),
+              declaredKeysOf(row.tool_name),
             ),
             status: row.status,
             expiresAt: row.expires_at,
