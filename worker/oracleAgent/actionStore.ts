@@ -206,5 +206,5 @@ export function continueGate(actions: AgentActions, body: { actionId?: string; r
   if (!CONTINUABLE.has(gate.status)) return { status: 409, body: { ok: false, status: 'not_decided' }, changed: false };
   if (gate.continuedAt) return { status: 409, body: { ok: false, status: 'already_continued' }, changed: false };
   gate.continuedAt = now;
-  return { status: 200, body: { ok: true }, changed: true };
+  return { status: 200, body: { ok: true, decided: gate.status }, changed: true };
 }

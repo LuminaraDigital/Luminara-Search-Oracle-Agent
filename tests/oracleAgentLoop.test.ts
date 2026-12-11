@@ -64,6 +64,7 @@ async function runWith(opts: {
   gone?: () => boolean;
   deadlineAt?: number;
   cardAlreadyWaiting?: boolean;
+  afterRejection?: boolean;
 }) {
   const { model, requests } = scripted(opts.responses);
   const events: LoopEvent[] = [];
@@ -80,6 +81,7 @@ async function runWith(opts: {
     isClientGone: opts.gone ?? (() => false),
     deadlineAt: opts.deadlineAt ?? Date.now() + 60_000,
     cardAlreadyWaiting: opts.cardAlreadyWaiting,
+    afterRejection: opts.afterRejection,
     callModel: model,
     tools: opts.tools,
   });
@@ -543,6 +545,23 @@ describe('approval card claims', () => {
     expect(result.receipts[0]).toMatchObject({ status: 'blocked', summary: 'do_outside: no card (already exists)' });
     const toolMsg = requests[1].messages.find((m) => m.role === 'tool') as Extract<ChatMessage, { role: 'tool' }>;
     expect(toolMsg.content).toMatch(/already exists and no new card was created/);
+  });
+
+  it('offers no new card in the turn that answers a rejection', async () => {
+    const park = vi.fn();
+    const prepare = vi.fn(async () => ({ ok: true as const, args: { a: 1 }, preview: 'p', costNote: '' }));
+    const { result, events, requests } = await runWith({
+      responses: [tools(call('do_outside', {}, 'c1')), text('Understood, the watch was not created.')],
+      tools: [external(prepare)],
+      park,
+      afterRejection: true,
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(park).not.toHaveBeenCalled();
+    expect(events.some((e) => e.type === 'needs_approval')).toBe(false);
+    expect(result.receipts[0]).toMatchObject({ status: 'blocked', summary: 'do_outside: no new card after a rejection' });
+    const toolMsg = requests[1].messages.find((m) => m.role === 'tool') as Extract<ChatMessage, { role: 'tool' }>;
+    expect(toolMsg.content).toMatch(/just rejected this/);
   });
 
   it('points to the card already waiting instead of adding a second one', async () => {

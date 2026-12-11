@@ -94,6 +94,8 @@ export type LoopInput = {
   deadlineAt: number;
   /** A card from an earlier turn is still pending in this session, so saying so is true. */
   cardAlreadyWaiting?: boolean;
+  /** The user just rejected a card and this turn answers that, so no new card is offered. */
+  afterRejection?: boolean;
   callModel?: CallModel;
   /** Tests only: replace the frozen table. */
   tools?: readonly AgentTool[];
@@ -353,6 +355,13 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       }
       seen.add(signature);
 
+      if (tool.effect === 'external' && input.afterRejection) {
+        // Seen live: after a reject, the follow-up turn offered the same card again at once.
+        result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: no new card after a rejection` });
+        await emit({ type: 'tool_blocked', callId: call.id, tool: name, reason: 'You rejected the card, so no new one is offered.' });
+        await reply('The user just rejected this. Do not offer it again in this reply. Say it was not done and ask what they would like instead.');
+        continue;
+      }
       const refusal = await tool.gate(ctx);
       if (refusal) {
         result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: not available` });
