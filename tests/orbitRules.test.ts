@@ -582,7 +582,7 @@ describe('MCP tool calls with rules on', () => {
     expect(out.data.approvalUrl).toBe(`https://luminarasuite.com/?mcp_approval=${out.data.actionRequestId}`);
     expect(typeof out.data.expiresAt).toBe('number');
     // The text is the one sentence and the one link.
-    expect(out.text).toContain('Your connected agent asks to run set project monitor on acme.io');
+    expect(out.text).toContain('Luminara asks to change your project checks and email digest on acme.io');
     expect(out.text.match(/https?:\/\//g)).toHaveLength(1);
     expect(out.text).toContain(out.data.approvalUrl as string);
     expect(await requestCount(env)).toBe(1);

@@ -386,7 +386,7 @@ describe('approval push: one call where a request is created', () => {
     await vi.waitFor(() => expect(sent()).toHaveLength(1));
     const push = sent()[0].body;
     expect(push.chat_id).toBe(OWNER);
-    expect(push.text).toBe('<b>Fixer asks for your OK</b>\nWants to run prepare cms mcp call.\nTap Show me for the details.');
+    expect(push.text).toBe('<b>Fixer asks for your OK</b>\nWants to prepare a change to your website.\nTap Show me for the details.');
     expect(push.text).not.toMatch(/secret-client|private words/);
     expect(push.reply_markup.inline_keyboard[0][0].web_app.url).toBe(`https://luminarasuite.com/?mcp_approval=${id}`);
     expect(push.reply_markup.inline_keyboard[0][1].callback_data).toBe(`od:${id}`);

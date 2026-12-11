@@ -17,7 +17,8 @@
  * short event with no message content.
  */
 import type { Env } from './index';
-import { cardText, teammateForTool } from './orbitActivityFeed';
+import { cardText } from './orbitActivityFeed';
+import { actionWording } from '../services/orbit/actionWording';
 import { flagEnabled } from './preprodFlags';
 import { approvalPushMessage, miniAppUrl } from './telegramCards';
 import { telegramApi } from './telegramApi';
@@ -96,9 +97,10 @@ export async function sendApprovalPush(env: PushEnv, input: PushInput): Promise<
       });
       return res.ok ? 'noted' : 'failed';
     }
+    const wording = actionWording(input.toolName);
     const message = approvalPushMessage({
-      teammate: teammateForTool(input.toolName),
-      action: cardText(`run ${input.toolName.replace(/_/g, ' ')}`, 400, 'run a tool'),
+      teammate: wording.teammate,
+      action: cardText(wording.label, 400, 'run a tool'),
       requestId: input.requestId,
       appUrl: env.WEBAPP_URL,
     });

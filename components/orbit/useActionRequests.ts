@@ -20,18 +20,6 @@ export interface ActionRequestRow {
 
 const POLL_MS = 60_000;
 
-const ACTION_QUESTIONS: Record<string, string> = {
-  prepare_cms_mcp_call: 'Prepare a change to your website?',
-  browse_goal: 'Let the hosted browser carry out a goal on your site?',
-  browse_close: 'Close a hosted browser session?',
-  decide_booking_signoff: 'Decide on a proposed appointment?',
-};
-
-/** The action as a question to the owner. Unknown tools fall back to their name. */
-export function actionQuestion(row: Pick<ActionRequestRow, 'tool_name'>): string {
-  return ACTION_QUESTIONS[row.tool_name] ?? `Run “${row.tool_name.replace(/_/g, ' ').trim()}” once?`;
-}
-
 export function isOpen(row: Pick<ActionRequestRow, 'status' | 'expires_at'>, now = Date.now()): boolean {
   return row.status === 'pending' && row.expires_at > now;
 }

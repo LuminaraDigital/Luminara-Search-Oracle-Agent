@@ -39,10 +39,10 @@ import {
   focusAskInput,
   needsYouState,
   sendNeedsYou,
-  teammateFor,
   useDesktopFocusAsk,
   useDesktopNeedsYou,
 } from '../services/orbit/desktopBridge';
+import { teammateForTool } from '../services/orbit/actionWording';
 import type { ActionRequestRow } from '../components/orbit/useActionRequests';
 
 // Called by the runner above, not by React: an alias keeps the hooks lint rule out of the harness.
@@ -452,7 +452,7 @@ describe('web desktop bridge', () => {
       count: 2,
       items: [
         { id: 'a', teammate: 'Fixer', actionType: 'Prepare a change to your website?' },
-        { id: 'b', teammate: 'Luminara', actionType: 'Let the hosted browser carry out a goal on your site?' },
+        { id: 'b', teammate: 'Auditor', actionType: 'Let the hosted browser carry out a goal on your site?' },
       ],
       ids: ['a', 'b'],
     });
@@ -472,7 +472,7 @@ describe('web desktop bridge', () => {
     expect(state.ids).toHaveLength(30);
     expect(state.count).toBe(30);
     expect(needs.validateNeedsYou(state)).not.toBeNull();
-    expect(teammateFor({ tool_name: 'other' })).toBe('Luminara');
+    expect(teammateForTool('other')).toBe('Luminara');
   });
 });
 

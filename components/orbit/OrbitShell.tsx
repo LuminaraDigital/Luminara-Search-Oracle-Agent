@@ -18,7 +18,8 @@ import { liveHandoff, stageCrewStates, stageSpeech, stepsDone, type WeekTile } f
 import { useOrbitMotion } from './orbitMotion';
 import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
-import { actionQuestion, useActionRequests, type ActionRequestRow } from './useActionRequests';
+import { actionWording } from '../../services/orbit/actionWording';
+import { useActionRequests, type ActionRequestRow } from './useActionRequests';
 import { focusAskInput, useDesktopFocusAsk, useDesktopNeedsYou } from '../../services/orbit/desktopBridge';
 import { RulesPanel } from './RulesPanel';
 
@@ -421,7 +422,7 @@ const Inbox: React.FC<{
         {open.map((row) => (
           <li key={row.id} className="ob-card ob-card--needs ob-request">
             <div>
-              <h2>{actionQuestion(row)}</h2>
+              <h2>{actionWording(row.tool_name).question}</h2>
               <p className="ob-muted">
                 Asked {new Date(row.created_at).toLocaleString()} · expires {new Date(row.expires_at).toLocaleString()}
               </p>

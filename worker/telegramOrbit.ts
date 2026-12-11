@@ -16,7 +16,8 @@ import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { compileDenialRule } from './denialRule';
 import { denyActionRequest, getOwnedToolRequest } from './mcpGovernance';
 import { readActivityCards } from './orbitActivity';
-import { cardText, teammateForTool } from './orbitActivityFeed';
+import { cardText } from './orbitActivityFeed';
+import { actionWording } from '../services/orbit/actionWording';
 import { orbitTelegramOn, readApprovalPush, writeApprovalPush } from './telegramApprovalPush';
 import { telegramApi } from './telegramApi';
 import { cardToTelegramMessage, declineOutcomeMessage, miniAppUrl, parseCallbackData, type DeclineOutcome, type TelegramMessage } from './telegramCards';
@@ -205,8 +206,9 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
       await answer('That request is not on your account, or it no longer exists. Nothing changed.');
       return true;
     }
-    const teammate = teammateForTool(row.tool_name);
-    const action = cardText(`run ${row.tool_name.replace(/_/g, ' ')}`, 400, 'run a tool');
+    const wording = actionWording(row.tool_name);
+    const teammate = wording.teammate;
+    const action = cardText(wording.label, 400, 'run a tool');
     const settle = async (outcome: DeclineOutcome, alert: string) => {
       await answer(alert);
       if (canEdit) {

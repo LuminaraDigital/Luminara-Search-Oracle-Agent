@@ -9,6 +9,7 @@
  */
 import { CARD_SCHEMA_VERSION, validateCard, type OrbitCard } from '../shared/cards';
 import { isoWeekKey } from '../services/referrals/rules';
+import { actionWording } from '../services/orbit/actionWording';
 
 export const ACTIVITY_DEFAULT_LIMIT = 20;
 export const ACTIVITY_MAX_LIMIT = 50;
@@ -121,25 +122,6 @@ function day(ms: unknown): string | null {
 
 const isBrowserTool = (toolName: string) => toolName.startsWith('browse_') || toolName.startsWith('browser_');
 
-/** Fixer for CMS changes, Auditor for site checks and the hosted browser, Coach for memory and decisions, otherwise Luminara. */
-export function teammateForTool(toolName: string): string {
-  if (toolName === 'prepare_cms_mcp_call') return 'Fixer';
-  if (isBrowserTool(toolName)) return 'Auditor';
-  if (toolName === 'review_dream_proposal') return 'Coach';
-  return 'Luminara';
-}
-
-/** Plain-words labels with the meaning of the web's (components/orbit/useActionRequests.ts); other tools fall back to their name. */
-const ACTION_LABELS: Record<string, string> = {
-  prepare_cms_mcp_call: 'prepare a change to your website',
-  browse_goal: 'let the hosted browser carry out a goal',
-  browse_act: 'let the hosted browser act on a page',
-  browse_close: 'close a hosted browser session',
-  decide_booking_signoff: 'decide on a proposed appointment',
-  review_dream_proposal: 'decide on a memory proposal',
-  crm_bridge_push_record: 'push a record to your connected CRM',
-};
-
 const KIND_OF_ACTION: Record<ToolRisk, string> = {
   read: 'A read-only action.',
   write: 'An action that can change something.',
@@ -152,6 +134,7 @@ function approvalCard(row: ApprovalRow, now: number, toolInfo: ActivityInput['to
   const createdAt = iso(row.created_at);
   if (!createdAt || row.status !== 'pending' || !(row.expires_at > now)) return null;
   const risk = toolInfo(row.tool_name).risk;
+  const wording = actionWording(row.tool_name);
   const host = cardHost(row.domain, '');
   // The project is where the request was filed. A hosted browser may visit another site, so it is never named as the target.
   const target = isBrowserTool(row.tool_name) ? (host ? `for your project ${host}` : 'for no project') : host || 'no project';
@@ -161,8 +144,8 @@ function approvalCard(row: ApprovalRow, now: number, toolInfo: ActivityInput['to
     id: `appr_${row.id}`,
     createdAt,
     requestId: row.id,
-    teammate: teammateForTool(row.tool_name),
-    action: ACTION_LABELS[row.tool_name] ?? cardText(`run ${row.tool_name.replace(/_/g, ' ')}`, 400, 'run a tool'),
+    teammate: wording.teammate,
+    action: cardText(wording.label, 400, 'run a tool'),
     target,
     why: `${KIND_OF_ACTION[risk] ?? KIND_OF_ACTION.write} Open it to see the details before you decide.`,
     // mcp_action_requests stores no cost.

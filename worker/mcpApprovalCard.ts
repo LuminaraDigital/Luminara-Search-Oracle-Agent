@@ -6,6 +6,7 @@
  */
 import { CARD_SCHEMA_VERSION, CARD_DEFAULT_LINK, cardToSentence, validateCard, type ApprovalCard } from '../shared/cards';
 import type { ActionType } from '../services/orbit/actionRules';
+import { actionWording } from '../services/orbit/actionWording';
 
 const WHY: Record<ActionType, string> = {
   read: 'it reads your project data',
@@ -43,14 +44,16 @@ function riskFor(input: ApprovalCardInput): ApprovalCard['risk'] {
 /** The card, or null when it does not pass validateCard (the answer is then sent without one). */
 export function buildApprovalCard(input: ApprovalCardInput): ApprovalCard | null {
   const target = (input.domain ?? '').replace(/^www\./i, '').trim() || 'your account';
+  const wording = actionWording(input.toolName);
   const card: ApprovalCard = {
     version: CARD_SCHEMA_VERSION as 1,
     kind: 'approval',
     id: `card_appr_${input.requestId}`,
     createdAt: new Date(input.now).toISOString(),
     requestId: input.requestId,
-    teammate: 'Your connected agent',
-    action: `run ${input.toolName.replace(/_/g, ' ')} on`,
+    teammate: wording.teammate,
+    // The sentence reads "<teammate> asks to <action> <target>", so the action ends in "on".
+    action: `${wording.label} on`,
     target,
     why: WHY[input.actionType],
     cost: input.paid ? { amount: null, unit: 'usd' } : null,

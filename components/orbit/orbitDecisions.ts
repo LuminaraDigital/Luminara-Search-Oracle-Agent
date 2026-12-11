@@ -4,7 +4,7 @@
  * (GET /api/mcp-action-requests/:id, POST .../approve and .../deny); nothing new on the Worker.
  */
 import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
-import { actionQuestion } from './useActionRequests';
+import { actionWording } from '../../services/orbit/actionWording';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -25,7 +25,7 @@ export function needsConfirm(toolName: string): boolean {
  */
 export function describeTarget(domain: string | null | undefined, toolName: string): { text: string; isSite: boolean } {
   if (domain) return { text: domain, isSite: true };
-  const wording = actionQuestion({ tool_name: toolName }).replace(/\?$/, '');
+  const wording = actionWording(toolName).question.replace(/\?$/, '');
   return { text: wording.charAt(0).toLowerCase() + wording.slice(1), isSite: false };
 }
 

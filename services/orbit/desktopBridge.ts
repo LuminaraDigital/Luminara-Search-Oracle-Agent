@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { actionQuestion, type ActionRequestRow } from '../../components/orbit/useActionRequests';
+import type { ActionRequestRow } from '../../components/orbit/useActionRequests';
+import { actionWording } from './actionWording';
 
 /**
  * Orbit's link to the desktop app's tray, badge and notifications. In a normal browser
@@ -36,20 +37,14 @@ function desktopApi(): DesktopNeedsYouApi | null {
   return (window as unknown as { luminaraDesktop?: DesktopNeedsYouApi }).luminaraDesktop ?? null;
 }
 
-/** Only Fixer is known by name today (it prepares changes to the site); every other request shows under "Luminara". */
-export function teammateFor(row: Pick<ActionRequestRow, 'tool_name'>): string {
-  return row.tool_name === 'prepare_cms_mcp_call' ? 'Fixer' : 'Luminara';
-}
-
 export function needsYouState(open: ActionRequestRow[]): NeedsYouState {
   return {
     count: Math.min(open.length, MAX_COUNT),
-    items: open.slice(0, MAX_ITEMS).map((row) => ({
-      id: row.id,
-      teammate: teammateFor(row),
+    items: open.slice(0, MAX_ITEMS).map((row) => {
+      const wording = actionWording(row.tool_name);
       // The Orbit wording of the action ("Prepare a change to your website?"), never its arguments.
-      actionType: actionQuestion(row),
-    })),
+      return { id: row.id, teammate: wording.teammate, actionType: wording.question };
+    }),
     ids: open.slice(0, MAX_COUNT).map((row) => row.id),
   };
 }
