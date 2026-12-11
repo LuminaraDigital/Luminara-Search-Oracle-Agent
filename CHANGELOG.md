@@ -40,6 +40,14 @@ the owner's release.
   `TRAINING_TRACES_R2` (preserving D1 refs if R2 deletion is unavailable); and hardens `/api/mcp` tiered RPM
   (`api_key` bypass of fixed 60 RPM ceiling, `mcp:free` requirement, cross-credential `checkPlanMonthlyCap`) and
   sub-cent `microcents_billed` budget reservation checks.
+- **Full Archy CLI runner & staging remote verification (`scripts/run-cli.mjs`, `scripts/resolve-worker-ts.mjs`, `services/harness/standaloneCli.ts`, `package.json`, `docs/verify/unified-api-flywheel.md`):**
+  Added `npm run cli -- <group|login|status>` via `scripts/run-cli.mjs` (Node `--experimental-strip-types` fast-path
+  for `login`/`status`, on-the-fly `esbuild` bundling for full Archy `commandRouterService` TS enums and barrel
+  exports), updated `resolve-worker-ts.mjs` to probe `.ts`/`.tsx`/`/index.ts`/`/index.tsx` cleanly, added
+  headless `localStorage` shim and fail-closed flag validation in `standaloneCli.ts`, merged remote
+  `origin/feat/unified-api-flywheel` cleanly (`5e59aeca` -> `tests/checkReleaseMerge.test.ts`), and confirmed
+  D1 migrations (`0062`-`0064`), `/api/oauth/device/code`, `/device`, and `npm run smoke:staging` are live on
+  `https://staging.luminarasuite.com`.
 
 ### Orbit app shell, first slice (Track TM1)
 

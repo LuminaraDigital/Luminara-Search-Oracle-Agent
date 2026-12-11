@@ -495,13 +495,13 @@ describe('RFC 8628 Device OAuth flow', () => {
     }
   });
 
-  it('spawns standaloneCli.ts status --json cleanly without crashing on TS imports', () => {
+  it('spawns scripts/run-cli.mjs status --json cleanly and rejects missing flag values', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'luminara-cli-bin-'));
     const credPath = path.join(tmpDir, 'creds.json');
     try {
       const stdout = execFileSync(
         process.execPath,
-        ['--experimental-strip-types', 'services/harness/standaloneCli.ts', 'status', '--json'],
+        ['scripts/run-cli.mjs', 'status', '--json'],
         {
           cwd: process.cwd(),
           env: { ...process.env, LUMINARA_CREDENTIALS_PATH: credPath },
@@ -514,8 +514,29 @@ describe('RFC 8628 Device OAuth flow', () => {
       };
       expect(parsed.authenticated).toBe(false);
       expect(parsed.credentialsPath).toBe(credPath);
+
+      expect(() =>
+        execFileSync(
+          process.execPath,
+          ['scripts/run-cli.mjs', 'status', '--url'],
+          {
+            cwd: process.cwd(),
+            env: { ...process.env, LUMINARA_CREDENTIALS_PATH: credPath },
+            encoding: 'utf8',
+            stdio: 'pipe',
+          },
+        ),
+      ).toThrow();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('runs full Archy CLI help cleanly via scripts/run-cli.mjs without barrel/enum errors', () => {
+    const stdout = execFileSync(process.execPath, ['scripts/run-cli.mjs', 'help'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+    expect(stdout).toContain('Luminara Archy');
   });
 });
