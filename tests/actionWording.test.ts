@@ -16,8 +16,8 @@ const REQ = '3f1c9a52-8d4e-4b7a-9c1e-0a1b2c3d4e5f';
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 const catalogue = listMcpToolCatalogue({ includeCrmBridge: true });
 
-/** A tool asks when it is destructive, or when its default rule is Ask (publish, send, delete; spend is asked by the budget). */
-const canAsk = (name: string) => governanceFor(name).risk === 'destructive' || ['publish', 'send', 'delete'].includes(actionTypeFor(name) ?? 'publish');
+/** A tool asks when it is destructive, or when its type is publish, spend, send or delete (they ask by default). Read and draft tools may use the fallback. */
+const canAsk = (name: string) => governanceFor(name).risk === 'destructive' || ['publish', 'spend', 'send', 'delete'].includes(actionTypeFor(name) ?? 'publish');
 
 describe('action wording', () => {
   it('has its own words for every catalogue tool that can ask for approval', () => {
