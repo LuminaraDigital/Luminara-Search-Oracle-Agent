@@ -96,6 +96,8 @@ export type LoopInput = {
   cardAlreadyWaiting?: boolean;
   /** The user just rejected a card and this turn answers that, so no new card is offered. */
   afterRejection?: boolean;
+  /** The user just approved a card and it ran, so "it has been created" is true in this turn. */
+  afterApproval?: boolean;
   callModel?: CallModel;
   /** Tests only: replace the frozen table. */
   tools?: readonly AgentTool[];
@@ -213,8 +215,11 @@ export function withoutClaimsAfterRejection(text: string): string {
   return body ? `${body}\n\n${REJECTED_NOTE}` : REJECTED_NOTE;
 }
 
-function truthfulAboutCards(text: string, cardWaiting: boolean, afterRejection: boolean | undefined): string {
-  return afterRejection ? withoutClaimsAfterRejection(text) : withoutUnbackedCardClaims(text, cardWaiting);
+function truthfulAboutCards(text: string, cardWaiting: boolean, input: Pick<LoopInput, 'afterRejection' | 'afterApproval'>): string {
+  if (input.afterRejection) return withoutClaimsAfterRejection(text);
+  // Another card may still wait while the approved one really ran: neither kind of claim is false.
+  if (input.afterApproval && cardWaiting) return text;
+  return withoutUnbackedCardClaims(text, cardWaiting);
 }
 
 function toSpec(tool: AgentTool): ModelToolSpec {
@@ -302,7 +307,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = truthfulAboutCards(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input.afterRejection);
+        result.text = truthfulAboutCards(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;
@@ -505,7 +510,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (!grace.ok) result.errorCode = grace.code;
     }
   }
-  result.text = truthfulAboutCards(plainStatusWords(result.text), cardWaiting, input.afterRejection);
+  result.text = truthfulAboutCards(plainStatusWords(result.text), cardWaiting, input);
   return result;
 }
 
