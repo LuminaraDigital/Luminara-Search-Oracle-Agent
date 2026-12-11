@@ -71,6 +71,8 @@ const MAX_CONTROL_BODY_CHARS = 64 * 1024;
 const MAX_HARNESS_TOOL_OUTPUT_CHARS = 2048;
 /** The model-visible text of a continue turn. The client sends only the action id. */
 const CONTINUE_MESSAGE = 'Continue from the approval card I just decided. The result is in the chat history.';
+/** Added to the continue message when the card was rejected: the model once said the rejected watch was set up. */
+const REJECTED_CONTINUE_NOTE = '\n\nI rejected that card, so nothing was done and nothing was set up. Say so in one or two sentences and do not offer it again.';
 /** Stored assistant turns are capped; the receipt line is added after the cap so it stays whole. */
 const MAX_STORED_ASSISTANT_CHARS = 11_000;
 
@@ -776,7 +778,7 @@ export async function handleOracleChatSse(
       const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
         ...historySource,
-        { role: 'user', content: message + toolNote },
+        { role: 'user', content: message + (afterRejection ? REJECTED_CONTINUE_NOTE : '') + toolNote },
       ];
 
       const groqKey = env.GROQ_API_KEY || env.GROQ_API_KEY_FALLBACK;

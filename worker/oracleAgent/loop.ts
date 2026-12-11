@@ -152,7 +152,13 @@ const DONE_CLAIM_RES: RegExp[] = [
   /\b(?:has|have)\s+been\s+(?:created|set up|started|scheduled|activated|enabled|added|launched)\b/i,
   /\bis\s+now\s+(?:active|live|running|set up|scheduled)\b/i,
   /\bI(?:['\u2019]ve| have)\s+(?:created|set up|started|scheduled|activated|added|launched)\b/i,
-  /\bno further (?:action|steps?) (?:is|are) needed\b/i,
+  /\bno further (?:action|steps?)(?: (?:is|are))? needed\b/i,
+];
+
+/** After a rejection, also any promise that the rejected action will run or report. */
+const AFTER_REJECTION_RES: RegExp[] = [
+  /\bwill run (?:each|every|once a) (?:day|week|month)\b/i,
+  /\b(?:you['\u2019]ll|you will) (?:receive|get) (?:a |an )?(?:notification|alert|email)s?\b/i,
 ];
 
 export const CARD_WAITING_NOTE = 'Nothing has run yet. It starts only after you approve the card above.';
@@ -184,7 +190,7 @@ function dropSentences(text: string, isClaim: (sentence: string) => boolean): st
  * - with a card waiting, sentences saying the action already happened are removed and a note says
  *   nothing runs before approval.
  */
-export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean, noCardNote: string = NO_CARD_NOTE): string {
+export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): string {
   if (cardWaiting) {
     const body = dropSentences(text, (s) => !/\bcard\b/i.test(s) && DONE_CLAIM_RES.some((re) => re.test(s)));
     if (body === null) return text;
@@ -192,7 +198,23 @@ export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean, no
   }
   const body = dropSentences(text, (s) => CARD_CLAIM_RES.some((re) => re.test(s)));
   if (body === null) return text;
-  return body ? `${body}\n\n${noCardNote}` : noCardNote;
+  return body ? `${body}\n\n${NO_CARD_NOTE}` : NO_CARD_NOTE;
+}
+
+/**
+ * The turn that answers a rejected card. Both seen live: the model told the owner to approve the
+ * card they had just rejected, and said the rejected watch "is now set up". Sentences claiming a
+ * waiting card or a finished action are removed and a code-built note says it was rejected.
+ */
+export function withoutClaimsAfterRejection(text: string): string {
+  const claims = [...CARD_CLAIM_RES, ...DONE_CLAIM_RES, ...AFTER_REJECTION_RES];
+  const body = dropSentences(text, (s) => claims.some((re) => re.test(s)));
+  if (body === null) return text;
+  return body ? `${body}\n\n${REJECTED_NOTE}` : REJECTED_NOTE;
+}
+
+function truthfulAboutCards(text: string, cardWaiting: boolean, afterRejection: boolean | undefined): string {
+  return afterRejection ? withoutClaimsAfterRejection(text) : withoutUnbackedCardClaims(text, cardWaiting);
 }
 
 function toSpec(tool: AgentTool): ModelToolSpec {
@@ -280,7 +302,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input.afterRejection ? REJECTED_NOTE : NO_CARD_NOTE);
+        result.text = truthfulAboutCards(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input.afterRejection);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;
@@ -483,7 +505,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (!grace.ok) result.errorCode = grace.code;
     }
   }
-  result.text = withoutUnbackedCardClaims(plainStatusWords(result.text), cardWaiting, input.afterRejection ? REJECTED_NOTE : NO_CARD_NOTE);
+  result.text = truthfulAboutCards(plainStatusWords(result.text), cardWaiting, input.afterRejection);
   return result;
 }
 

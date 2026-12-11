@@ -185,8 +185,10 @@ describe('Oracle chat with the tool loop on (Free plan)', () => {
     await post('action/park', { actionId: cardId, toolName: 'create_watch', requesterId: 'acct_free1', args: {} });
     await post('action/claim', { actionId: cardId, requesterId: 'acct_free1', approved: false });
     // Seen live: the model called create_watch again right after the reject.
-    fakeGroq([{ tool: 'create_watch', args: { engine: 'chatgpt', prompts: ['best plumber'] } }, { text: 'Understood, it was not created.' }, { text: 'Understood, it was not created.' }]);
+    const bodies = fakeGroq([{ tool: 'create_watch', args: { engine: 'chatgpt', prompts: ['best plumber'] } }, { text: 'Understood, it was not created.' }, { text: 'Understood, it was not created.' }]);
     const { frames } = await chat(env, { kind: 'continue', actionId: cardId, projectId: 'proj_1' });
+    // The model is told plainly that the card was rejected, not only through the history.
+    expect(String(bodies[0]!.messages.filter((m) => m.role === 'user').at(-1)?.content)).toContain('I rejected that card, so nothing was done');
     expect(frames.find((f) => f.event === 'tool' && f.data.stage === 'blocked')?.data.reason).toBe('You rejected the card, so no new one is offered.');
     expect(frames.some((f) => f.event === 'tool' && f.data.stage === 'needs_approval')).toBe(false);
   });

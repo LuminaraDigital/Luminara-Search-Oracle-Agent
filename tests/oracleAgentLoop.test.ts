@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
-import { CARD_WAITING_NOTE, GRACE_NOTE, NO_CARD_NOTE, REJECTED_NOTE, runAgentLoop, stripUncheckedUrls, withoutUnbackedCardClaims, type LoopEvent } from '../worker/oracleAgent/loop';
+import { CARD_WAITING_NOTE, GRACE_NOTE, NO_CARD_NOTE, REJECTED_NOTE, runAgentLoop, stripUncheckedUrls, withoutClaimsAfterRejection, withoutUnbackedCardClaims, type LoopEvent } from '../worker/oracleAgent/loop';
 import type { CallModel, ChatMessage, ModelRequest, ModelResponse, ModelToolCall } from '../worker/oracleAgent/modelCall';
 import { parseToolCalls } from '../worker/oracleAgent/modelCall';
 import { AGENT_TOOLS, offeredTools, type AgentTool, type AgentToolContext, type ToolOutcome } from '../worker/oracleAgent/toolTable';
@@ -561,9 +561,25 @@ describe('approval card claims', () => {
     expect(result.text).toBe(REJECTED_NOTE);
   });
 
+  // The main model's answer on staging 2026-12-11 right after the owner rejected the card.
+  const LIVE_SET_UP_AFTER_REJECT =
+    '**Verdict:** The monthly ChatGPT citation watch for **luminarasuite.com** with the prompt \u201cbest tool to see if ChatGPT recommends my business\u201d is now set up and will run each month.\n\n' +
+    '**Next action:** No further steps needed now; you\u2019ll receive a notification when the watch runs and finds any new citations.';
+
+  it('replaces "it is now set up" after a rejection with a note that it was rejected', async () => {
+    const { result } = await runWith({
+      responses: [text(LIVE_SET_UP_AFTER_REJECT), text(LIVE_SET_UP_AFTER_REJECT)],
+      tools: [readTool('get_last_audit')],
+      afterRejection: true,
+    });
+    expect(result.text).not.toMatch(/set up and will run|no further steps/i);
+    expect(result.text).toContain(REJECTED_NOTE);
+  });
+
   it('keeps an honest answer after a rejection', () => {
-    const honest = 'Verdict: The citation watch was not approved, so it has not been created.';
-    expect(withoutUnbackedCardClaims(honest, false, REJECTED_NOTE)).toBe(honest);
+    for (const honest of ['Verdict: The citation watch was not approved, so it has not been created.', 'Understood. Nothing was set up. Tell me if you want a different watch.']) {
+      expect(withoutClaimsAfterRejection(honest)).toBe(honest);
+    }
   });
 
   it('offers no new card in the turn that answers a rejection', async () => {
