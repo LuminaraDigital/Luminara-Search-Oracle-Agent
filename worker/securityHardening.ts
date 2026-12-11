@@ -585,6 +585,14 @@ export async function enforceKvSlidingWindow(
 }
 
 /**
+ * True the first time `key` is seen in a window of `seconds`, false for the rest of it. For a note or a log entry that should appear once.
+ * With no store, or a store error, it says false: the note or log entry is skipped rather than left uncapped.
+ */
+export async function oncePerWindow(env: Env, key: string, seconds: number): Promise<boolean> {
+  return (await enforceKvSlidingWindow(env, { key, maxRequests: 1, windowSeconds: seconds, failClosedWithoutKv: true })).ok;
+}
+
+/**
  * Reusable sliding-window limiter factory for public or authenticated keys.
  * Usage: `const limitReset = rateLimiter({ maxRequests: 3, windowSeconds: 900, keyPrefix: 'rl:pwd_reset' })`
  * then `await limitReset(env, \`ip:${ip}\`)`.

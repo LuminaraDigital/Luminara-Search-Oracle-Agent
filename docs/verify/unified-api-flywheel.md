@@ -30,6 +30,8 @@ Integration contract: `luminara-code-distill/docs/LUMINARA_SUITE_INTEGRATION.md`
 3. Staging deployment verified live on `luminara-users-staging` (`2026-12-11`):
    - Applied D1 migrations `0062`-`0064` (`api_keys`, `cost_events`, `training_consent`, `training_trace_refs`, `device_oauth_redemptions` present on remote staging D1).
    - `npm run smoke:staging` -> `[SUCCESS] All smoke checks passed for Staging.` (`stripeCheckout: true`, `/api/oauth/device/code` -> `200`, `/device` -> `200`, authenticated routes fail-closed at `401`).
+   - Deployed live Edge Gateway at `https://luminara-code-gateway.sparkling-fog-be2d.workers.dev` (with `API_BEARER_TOKEN`, `ADMIN_BEARER_TOKEN`, `CONFIRMATION_SECRET`, and matched `LUMINARA_EDGE_SERVICE_TOKEN` provisioned on Mobile staging/production; `GET /api/health` -> `200`, `POST /v1/chat/completions` unauth -> `401`, quarantined `8b` -> `403`, valid auth without `UPSTREAM_LLM_URL` -> `503`, `GET /metrics` admin -> `200`, CORS `https://luminaradigital.io` + `Vary: Origin`).
+   - Deployed `luminara-code-distill/site/` preview at `https://luminaradigital-site.sparkling-fog-be2d.workers.dev/` (verified live in Chromium with 0 console errors; links pricing/checkouts to `https://luminarasuite.com/pricing` without touching `lsi-landing`).
    - Interactive smoke steps on `https://staging.luminarasuite.com`: open `/pricing`, open `/device?user_code=ABCD-EFGH`, run `npm run cli -- login --url https://staging.luminarasuite.com` -> approve `/device` -> verify `npm run cli -- status`, and test `POST /api/providers/luminara/v1/chat/completions`.
 
 ## Rollback

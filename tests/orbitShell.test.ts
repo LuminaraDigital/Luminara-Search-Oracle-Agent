@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { orbitShellHealth } from '../worker/orbitShell';
+import { parseJsonc } from '../scripts/lib/jsonc.mjs';
+import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
 import { choiceFromSearch, orbitEligible, orbitPending, readOrbitChoice } from '../services/orbit/orbitFlag';
 import { crewStates, hostOf, stepReached, teammateForRole, workLines } from '../components/orbit/orbitActivity';
 import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types';
@@ -18,11 +20,11 @@ const ev = (role: AgentRole, message: string, extra: Partial<AgentActivityEvent>
 
 describe('orbitShellHealth (worker)', () => {
   it('is off unless the flag is on, and gives a day only when it is a real date', () => {
-    expect(orbitShellHealth({})).toEqual({ enabled: false, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: false, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: true, since: '2026-12-10' });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '' })).toEqual({ enabled: true, since: null });
-    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '10/12/2026' })).toEqual({ enabled: true, since: null });
+    expect(orbitShellHealth({})).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'false', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '2026-12-10' })).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: false, android: false, rules: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '' })).toEqual({ enabled: true, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(orbitShellHealth({ ORBIT_SHELL: 'true', ORBIT_SHELL_SINCE: '10/12/2026' })).toEqual({ enabled: true, since: null, stage: false, telegram: false, android: false, rules: false });
   });
 });
 
@@ -184,5 +186,22 @@ describe('Orbit hides the classic first-run tour', () => {
     const view = readFileSync('components/audit/InstantAuditView.tsx', 'utf8');
     expect(view).toContain('{showTour && <FirstRunTour');
     expect(view).not.toMatch(/^s*<FirstRunTour /m);
+  });
+});
+
+describe('Orbit in production (owner turned it on 2026-12-10)', () => {
+  // ORBIT_SHELL left the preprod gate list in its own change. This pins what production runs
+  // instead: on, for accounts from a fixed start day, with the local default still off.
+  const wrangler = parseJsonc(readFileSync('wrangler.jsonc', 'utf8')) as {
+    vars: Record<string, string>;
+    env: { production: { vars: Record<string, string> }; staging: { vars: Record<string, string> } };
+  };
+  it('production health reports Orbit on from 2026-12-10, so older accounts keep the classic app', () => {
+    expect(orbitShellHealth(wrangler.env.production.vars)).toEqual({ enabled: true, since: '2026-12-10', stage: false, telegram: false, android: false, rules: false });
+  });
+  it('keeps the local default off and staging on, and Orbit off the gated list', () => {
+    expect(orbitShellHealth(wrangler.vars)).toEqual({ enabled: false, since: null, stage: false, telegram: false, android: false, rules: false });
+    expect(orbitShellHealth(wrangler.env.staging.vars).enabled).toBe(true);
+    expect(PREPROD_GATED_FLAGS as readonly string[]).not.toContain('ORBIT_SHELL');
   });
 });

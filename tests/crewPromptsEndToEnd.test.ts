@@ -15,6 +15,7 @@ import type { HostedIdentity } from '../worker/userTypes';
 import { CREW_CONSTITUTION, SURFACE_PROMPTS, TEAMMATE_PROMPTS, findForeignBrands } from '../services/prompts/crew';
 import { HEALTH_CLAIM_RULE } from '../services/audit/healthClaimGuard';
 import { createSqliteD1 } from './helpers/sqliteD1';
+import { OWNER_STAMPS } from '../worker/memoryTrust';
 
 const user: HostedIdentity = { id: 'user_crew', accountId: 'acct_crew' } as HostedIdentity;
 
@@ -122,6 +123,7 @@ describe('hosted Oracle chat sends the crew prompt (web, desktop, Mini App)', ()
       .bind(Date.now())
       .run();
     const saved = await rememberConstraint(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acct_crew',
       projectId: null,
       domain: null,

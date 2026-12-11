@@ -23,12 +23,7 @@ import {
   executePaidTool,
 } from '../services/tools/registry';
 import { startRun, completeRun } from './runProvenance';
-import {
-  decideToolCall,
-  createActionRequest,
-  consumeApprovedRequest,
-  governanceFor,
-} from './mcpGovernance';
+import { governanceFor } from './mcpGovernance';
 import { MAX_BODY_BYTES, readBody } from './security';
 import { putCounterBestEffort } from './securityHardening';
 import {
@@ -42,6 +37,8 @@ import {
 import { clipText, MCP_RESULT_TEXT_CAP, MCP_STRUCTURED_CHAR_CAP, mcpToolAnnotations } from './mcpToolMeta';
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { gateMcpTenant } from './tenantGate';
+import { evaluateGate, mcpToolAuditDetails, normalizeCallArgs } from './mcpApprovalGate';
+import { schemaKeys } from './mcpActionMap';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -78,7 +75,6 @@ import { AGENT_MCP_TOOLS, agentPromptGet, agentPromptsList } from './mcpAgents';
 import { SITE_CHECK_MCP_TOOLS } from './mcpSiteCheck';
 import { CRM_BRIDGE_MCP_TOOLS, CRM_BRIDGE_TOOL_NAMES } from './mcpCrmTools';
 import { isCrmBridgeEnabled } from './crmBridgeClient';
-import { webappOrigin } from './agentReportService';
 import {
   MCP_INSTRUCTIONS,
   MCP_PROTOCOL_VERSIONS,
@@ -539,6 +535,11 @@ export function listMcpToolCatalogue(opts: { includeCrmBridge?: boolean } = {}):
   });
 }
 
+/** The argument names a catalogue tool declares; empty for a name that is not in the catalogue. */
+export function declaredKeysOf(toolName: string): string[] {
+  return schemaKeys(TOOLS.find((tool) => tool.name === toolName)?.inputSchema);
+}
+
 /** Tools whose handlers refuse an OAuth connection, so a connector never sees them. */
 const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token']);
 const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.name));
@@ -565,13 +566,6 @@ function toolsListPayload(ctx: McpToolContext) {
   };
 }
 
-/** Security log rows keep the tool name and outcome. Call inputs stay out of the chain. */
-function mcpToolAuditDetails(tool: string, decision: string, reason?: string): Record<string, unknown> {
-  const details: Record<string, unknown> = { tool, decision };
-  if (reason) details.reason = reason;
-  return redactSensitive(details) as Record<string, unknown>;
-}
-
 async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: number): Promise<McpToolResult> {
   await recordAuditLogBestEffort(ctx.env, {
     org_id: auditOrgIdFor(ctx.accountId),
@@ -595,6 +589,65 @@ async function budgetExhaustedBlock(ctx: McpToolContext, name: string, now: numb
   );
 }
 
+/** Settles the budget reservation of a paid call and logs a soft alert when one fires. */
+async function finalizePaid(
+  ctx: McpToolContext,
+  name: string,
+  reservationId: string | null,
+  result: McpToolResult,
+  cost: Parameters<typeof finalizePaidToolBudget>[1]['cost'],
+): Promise<void> {
+  const alert = await finalizePaidToolBudget(ctx.env, { reservationId, isError: Boolean(result.isError), cost });
+  if (!alert) return;
+  await recordAuditLogBestEffort(ctx.env, {
+    org_id: auditOrgIdFor(ctx.accountId),
+    actor_id: ctx.user.id,
+    action: 'budget_soft_alert',
+    target_id: name,
+    details: redactSensitive(alert) as Record<string, unknown>,
+  });
+}
+
+/**
+ * Plan, scope and paid-path gates. They run before the approval gate, so a refusal spends no
+ * approval and no daily counter. Null when the call may go on.
+ */
+function paidAccessRefusal(
+  ctx: McpToolContext,
+  name: string,
+  creditClass: McpCreditClass,
+  mcpDailyCallLimit: number,
+): McpToolResult | null {
+  // Opening a hosted browser session spends crawler time, so it stays on Growth+ (or the paid path).
+  // browse_act and browse_goal already need the paid path; browse_close only ends a session.
+  if (name === 'browse_observe' && mcpDailyCallLimit > 0 && !canUsePaid(ctx)) {
+    return textResult(
+      'Browser tools need Growth or Agency. Upgrade, or pass DataForSEO BYOK as x-provider-key.',
+      { code: 'PAID_TOOL_FORBIDDEN', requiredPlan: 'growth' },
+      true,
+    );
+  }
+
+  // Scope, plan, and project gates run before approval. A refusal spends no approval and no daily counter.
+  // Scope gate: hosted paid research needs mcp:research on the credential. BYOK
+  // calls spend the caller's own DataForSEO account, so mcp:free is enough.
+  if (creditClass === 'paid' && !ctx.dataForSeoCredential && !credentialAllowsResearch(ctx.credential)) {
+    return textResult(
+      'Paid tool blocked: this connection was authorized with mcp:free only. Reconnect with scope "mcp:free mcp:research" (Agency plan) or pass DataForSEO BYOK as x-provider-key.',
+      { code: 'SCOPE_INSUFFICIENT', requiredScope: 'mcp:research', grantedScopes: ctx.credential.scopes },
+      true,
+    );
+  }
+  if (creditClass === 'paid' && !canUsePaid(ctx)) {
+    return textResult(
+      'Paid tool blocked. Upgrade to Agency or pass DataForSEO BYOK as x-provider-key (login:password).',
+      { code: 'PAID_TOOL_FORBIDDEN' },
+      true,
+    );
+  }
+  return null;
+}
+
 async function callTool(
   name: string,
   args: Record<string, unknown>,
@@ -603,6 +656,8 @@ async function callTool(
   // One clock read per call: the budget gate, cost event, and soft-alert
   // evaluation must agree on the current UTC window (spec 0014 clock rule).
   const now = Date.now();
+  // One trimmed copy of the id arguments is used from here to the handler.
+  args = normalizeCallArgs(args);
   // Dark-launch zero-blast-radius gate: hidden CRM bridge tools must fail closed BEFORE
   // habitat checks, D1 approval-request creation, or daily MCP quota deduction.
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) {
@@ -647,33 +702,8 @@ async function callTool(
   // Free and Starter get MCP with a daily call cap; Growth+ is unmetered.
   // The key is the account id, so a new token does not reset the count.
   const mcpDailyCallLimit = entitlementsFor(ctx.planId).mcpDailyCallLimit;
-  // Opening a hosted browser session spends crawler time, so it stays on Growth+ (or the paid path).
-  // browse_act and browse_goal already need the paid path; browse_close only ends a session.
-  if (name === 'browse_observe' && mcpDailyCallLimit > 0 && !canUsePaid(ctx)) {
-    return textResult(
-      'Browser tools need Growth or Agency. Upgrade, or pass DataForSEO BYOK as x-provider-key.',
-      { code: 'PAID_TOOL_FORBIDDEN', requiredPlan: 'growth' },
-      true,
-    );
-  }
-
-  // Scope, plan, and project gates run before approval. A refusal spends no approval and no daily counter.
-  // Scope gate: hosted paid research needs mcp:research on the credential. BYOK
-  // calls spend the caller's own DataForSEO account, so mcp:free is enough.
-  if (creditClass === 'paid' && !ctx.dataForSeoCredential && !credentialAllowsResearch(ctx.credential)) {
-    return textResult(
-      'Paid tool blocked: this connection was authorized with mcp:free only. Reconnect with scope "mcp:free mcp:research" (Agency plan) or pass DataForSEO BYOK as x-provider-key.',
-      { code: 'SCOPE_INSUFFICIENT', requiredScope: 'mcp:research', grantedScopes: ctx.credential.scopes },
-      true,
-    );
-  }
-  if (creditClass === 'paid' && !canUsePaid(ctx)) {
-    return textResult(
-      'Paid tool blocked. Upgrade to Agency or pass DataForSEO BYOK as x-provider-key (login:password).',
-      { code: 'PAID_TOOL_FORBIDDEN' },
-      true,
-    );
-  }
+  const planRefusal = paidAccessRefusal(ctx, name, creditClass, mcpDailyCallLimit);
+  if (planRefusal) return planRefusal;
   const tenant = await gateMcpTenant(ctx.env, ctx.user, ctx.accountId, name, args, governanceFor(name).risk !== 'read');
   if (!tenant.ok) return textResult(tenant.error, { code: tenant.code }, true);
   if (creditClass === 'paid') {
@@ -681,50 +711,17 @@ async function callTool(
     if (contextGate) return contextGate;
   }
 
-  // Only a destructive call spends an approval: each one authorizes a single call with its args.
-  const approved =
-    governanceFor(name).risk === 'destructive' &&
-    (await consumeApprovedRequest(ctx.env, tenant.dataAccountId, name, projectId, args));
-  const decision = decideToolCall(
+  const gate = await evaluateGate({
+    ctx,
     name,
-    { subscriptionActive, creditClass, identityPlan: ctx.planId },
-    approved,
-  );
-
-  await recordAuditLogBestEffort(ctx.env, {
-    org_id: auditOrgIdFor(ctx.accountId),
-    actor_id: ctx.user.id,
-    action: `mcp_tool_${decision.action}`,
-    target_id: name,
-    details: mcpToolAuditDetails(name, decision.action, decision.action === 'allow' ? undefined : decision.reason),
+    tool,
+    args,
+    projectId,
+    dataAccountId: tenant.dataAccountId,
+    subscriptionActive,
+    creditClass,
   });
-
-  if (decision.action === 'block') {
-    return textResult(
-      `Tool blocked by governance policy: ${decision.reason}`,
-      { code: 'GOVERNANCE_BLOCKED', reason: decision.reason },
-      true,
-    );
-  }
-  if (decision.action === 'require_approval') {
-    const req = await createActionRequest(ctx.env, {
-      userId: tenant.dataAccountId,
-      toolName: name,
-      projectId,
-      args,
-    });
-    const approvalUrl = `${webappOrigin(ctx.env)}/?mcp_approval=${req.id}`;
-    // A repeated call reuses the pending request, so the time left can be well under the full window.
-    const minutesLeft = Math.max(1, Math.ceil((req.expiresAt - Date.now()) / 60000));
-    return textResult(
-      [
-        `Luminara needs the account owner's approval before running ${name}.`,
-        `Approve or deny: ${approvalUrl}`,
-        `The link works for ${minutesLeft} more ${minutesLeft === 1 ? 'minute' : 'minutes'}, for the signed-in account owner only. After approving, ask for the same action again with the same details.`,
-      ].join('\n'),
-      { requiresApproval: true, actionRequestId: req.id, approvalUrl, expiresAt: req.expiresAt },
-    );
-  }
+  if (gate.kind === 'respond') return gate.result;
 
   if (!tool) return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
   const inputError = missingRequiredInput(tool.inputSchema, args);
@@ -761,6 +758,9 @@ async function callTool(
       ? await reserveBudgetForCall(ctx.env, { ...cost, estimatedCents: billedCents })
       : { ok: true as const, reservationId: null };
   if (!reservation.ok) return budgetExhaustedBlock(ctx, name, now);
+  // Every other gate has passed: only now is the single-use approval spent.
+  const lost = await gate.spendApproval(reservation.reservationId);
+  if (lost) return lost;
 
   const billingAccountId = ctx.accountId;
   ctx.accountId = tenant.dataAccountId;
@@ -774,22 +774,7 @@ async function callTool(
   }
   ctx.accountId = billingAccountId;
 
-  if (tool.creditClass === 'paid') {
-    const alert = await finalizePaidToolBudget(ctx.env, {
-      reservationId: reservation.reservationId,
-      isError: Boolean(result.isError),
-      cost,
-    });
-    if (alert) {
-      await recordAuditLogBestEffort(ctx.env, {
-        org_id: auditOrgIdFor(ctx.accountId),
-        actor_id: ctx.user.id,
-        action: 'budget_soft_alert',
-        target_id: name,
-        details: redactSensitive(alert) as Record<string, unknown>,
-      });
-    }
-  }
+  if (tool.creditClass === 'paid') await finalizePaid(ctx, name, reservation.reservationId, result, cost);
   return result;
 }
 
