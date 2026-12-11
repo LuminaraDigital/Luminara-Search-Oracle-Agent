@@ -8,6 +8,7 @@ import {
   type streamOracleChat,
 } from '../services/apiClient';
 import { listSeoProjects } from '../services/projects/projectClient';
+import { onWorkspaceRestored } from '../services/sync/workspaceSyncService';
 import type { Message, OracleApprovalCardData, OracleStep } from '../types';
 
 type OracleEvent = ReturnType<typeof streamOracleChat> extends AsyncGenerator<infer E> ? E : never;
@@ -100,6 +101,35 @@ export function withServerCards(messages: Message[], actions: OracleActionCard[]
 }
 
 /**
+ * Keeps shown cards in step with the server: once now (unless already done), and again whenever the
+ * workspace pull replaces the chat with a stored copy. Returns the stop function.
+ */
+export function startCardSync(deps: {
+  runNow: boolean;
+  isAgentOn: () => Promise<boolean>;
+  loadActions: () => Promise<OracleActionCard[]>;
+  setMessages: Dispatch<SetStateAction<Message[]>>;
+  onRestored: (listener: () => void) => () => void;
+  onSynced?: () => void;
+  now?: () => number;
+}): () => void {
+  let stopped = false;
+  const sync = async () => {
+    if (!(await deps.isAgentOn()) || stopped) return;
+    const actions = await deps.loadActions();
+    if (stopped || actions.length === 0) return;
+    deps.onSynced?.();
+    deps.setMessages((prev) => withServerCards(prev, actions, (deps.now ?? Date.now)()));
+  };
+  if (deps.runNow) void sync();
+  const unsubscribe = deps.onRestored(() => void sync());
+  return () => {
+    stopped = true;
+    unsubscribe();
+  };
+}
+
+/**
  * Oracle chat's step-by-step mode on the client: whether it is open, which project it reads,
  * pending cards after a reload, and deciding a card. Agency keeps the server chat regardless.
  */
@@ -123,22 +153,21 @@ export function useOracleAgent(opts: { authenticated: boolean; setMessages: Disp
     }
   }, [authenticated]);
 
-  // Cards survive a reload: once after sign-in, bring shown cards up to date and add pending ones.
+  // Cards survive a reload: after sign-in, bring shown cards up to date and add pending ones. The
+  // workspace pull can replace the chat later with an older stored copy, so it syncs again then.
   const hydratedRef = useRef(false);
   useEffect(() => {
-    if (!authenticated || hydratedRef.current) return;
-    let cancelled = false;
-    void (async () => {
-      const health = await loadServerHealth();
-      if (cancelled || health.oracleAgent !== true) return;
-      const actions = await loadOracleActions();
-      if (cancelled || actions.length === 0) return;
-      hydratedRef.current = true;
-      setMessages((prev) => withServerCards(prev, actions, Date.now()));
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (!authenticated) return;
+    return startCardSync({
+      runNow: !hydratedRef.current,
+      isAgentOn: async () => (await loadServerHealth()).oracleAgent === true,
+      loadActions: () => loadOracleActions(),
+      setMessages,
+      onRestored: onWorkspaceRestored,
+      onSynced: () => {
+        hydratedRef.current = true;
+      },
+    });
   }, [authenticated, setMessages]);
 
   /** Decide a card, show the outcome on it, and continue the chat when it was decided. */

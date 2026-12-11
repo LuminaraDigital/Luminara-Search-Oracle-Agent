@@ -65,6 +65,7 @@ async function runWith(opts: {
   deadlineAt?: number;
   cardAlreadyWaiting?: boolean;
   afterRejection?: boolean;
+  afterApproval?: boolean;
 }) {
   const { model, requests } = scripted(opts.responses);
   const events: LoopEvent[] = [];
@@ -82,6 +83,7 @@ async function runWith(opts: {
     deadlineAt: opts.deadlineAt ?? Date.now() + 60_000,
     cardAlreadyWaiting: opts.cardAlreadyWaiting,
     afterRejection: opts.afterRejection,
+    afterApproval: opts.afterApproval,
     callModel: model,
     tools: opts.tools,
   });
@@ -464,6 +466,12 @@ describe('approval card claims', () => {
     const out = withoutUnbackedCardClaims(LIVE_DONE_BEFORE_APPROVAL, true);
     expect(out).not.toMatch(/has been created|no further action/i);
     expect(out).toBe(CARD_WAITING_NOTE);
+  });
+
+  it('keeps "it has been created" after an approval even while another card waits', async () => {
+    const said = 'The monthly watch for acme.com has been created.';
+    const { result } = await runWith({ responses: [text(said), text(said)], tools: [readTool('get_last_audit')], cardAlreadyWaiting: true, afterApproval: true });
+    expect(result.text).toBe(said);
   });
 
   it('keeps honest words about a waiting card', () => {
