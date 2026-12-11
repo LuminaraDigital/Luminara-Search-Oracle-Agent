@@ -5,6 +5,50 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Scoped API keys, `luminara` Edge relay, Stripe verification, Device OAuth & opt-in flywheel
+
+- **Scoped `lm_live_*` API keys & free/paid tier quotas (`migrations/0062_api_keys_scopes_and_usage.sql`):**
+  Added granular key scopes (`mcp:free`, `inference:free`, `inference:invoke`, `tools:managed`, `seo:audit`),
+  optional key expiration (`expires_at`), per-key RPM overrides (`20` Free / `60` Starter / `180` Growth /
+  `600` Agency), and optional monthly USD spend caps (`monthly_budget_cents`). Validated paid `lm_live_*` keys
+  use `WeakMap` per-request caching (`resolveRequestApiKey`) and bypass generic IP caps while invalid/anonymous
+  traffic stays locked behind Worker IP limits. Updated `/api/mcp` (`resolveMcpUser`, `mcpServer.ts`) to enforce
+  `lm_live_*` scopes, per-key RPM, and monthly budget ceilings.
+- **`luminara` Edge Gateway relay & token/SSE metering (`worker/providerRelay.ts`, `worker/budgets.ts`):**
+  Added the first-class `luminara` provider target forwarding `Authorization: Bearer <LUMINARA_EDGE_SERVICE_TOKEN>`
+  + `X-Luminara-Service-Caller: luminara-suite` to `LUMINARA_EDGE_URL`, injecting `stream_options.include_usage`
+  on upstream streaming chat completions, metering JSON and SSE token usage + non-chat paid relays (`tavily`,
+  `firecrawl`, `exa`, `dataforseo`, `gemini`, `typesafe`) into `cost_events`, summing sub-cent microcents accurately,
+  and returning HTTP `402` (`PLAN_BUDGET_CAP_REACHED` / `API_KEY_BUDGET_CAP_REACHED`) when monthly hosted caps exhaust
+  (Starter USD 15, Growth USD 50, Agency USD 150). BYOK (`x-provider-key`) records zero hosted spend.
+- **Stripe API hardening & return verification (`worker/stripePayment.ts`, `PaymentReturnNotice.tsx`, `ApiKeysTab.tsx`):**
+  Pinned `STRIPE_API_VERSION = '2024-06-20'`, added `Idempotency-Key`, `client_reference_id`,
+  `allow_promotion_codes`, `invoice_creation[enabled]`, `GET /api/stripe/session-status`, and
+  `GET /api/billing/summary` (protected in `PROTECTED_API_ROUTES`), plus Plan & Monthly Runway visualization,
+  scope/expiry/cap controls, and reveal-once `curl` snippets in `ApiKeysTab.tsx`.
+- **RFC 8628 Device Flow & CLI login (`migrations/0064_device_oauth_redemptions.sql`, `worker/deviceOAuth.ts`, `DeviceApprovePage.tsx`, `deviceAuthCli.ts`):**
+  Added `/api/oauth/device/{code,lookup,approve,token}` (`XXXX-XXXX` user code, SHA-256 hashed KV records with
+  `>=60s` TTL and atomic D1 single-use claim in `device_oauth_redemptions` + full grant-lifetime KV lock, App Check
+  exemptions on headless `code`/`token` endpoints), `/device` React approval UI (`AppView.DEVICE_APPROVE` with
+  disallowed-scope submit blocking), and `node services/harness/standaloneCli.ts login|status`.
+- **Opt-in clean-room trajectory flywheel (`migrations/0063_training_consent_and_trace_refs.sql`, `worker/trainingFlywheel.ts`, `TrainingConsentCard.tsx`):**
+  Strictly OFF by default (`GET`/`PUT /api/privacy/training-consent`). Blocks BYOK calls, provider fallbacks, and
+  closed third-party models; canonicalizes open-teacher casing (`microsoft/Phi-4-reasoning*`), forwards redacted
+  tool definitions, strips Qwen control tokens recursively across messages/tools, applies 2-pass PII + Bearer JWT +
+  nested JSON (`<tool_call>`, `function.arguments`) redaction across JSON and SSE completions; emits
+  `data_policy_v5.py`-compatible `provenance` rows; cascades GDPR export & deletion across D1 and
+  `TRAINING_TRACES_R2` (preserving D1 refs if R2 deletion is unavailable); and hardens `/api/mcp` tiered RPM
+  (`api_key` bypass of fixed 60 RPM ceiling, `mcp:free` requirement, cross-credential `checkPlanMonthlyCap`) and
+  sub-cent `microcents_billed` budget reservation checks.
+- **Full Archy CLI runner & staging remote verification (`scripts/run-cli.mjs`, `scripts/resolve-worker-ts.mjs`, `services/harness/standaloneCli.ts`, `package.json`, `docs/verify/unified-api-flywheel.md`):**
+  Added `npm run cli -- <group|login|status>` via `scripts/run-cli.mjs` (Node `--experimental-strip-types` fast-path
+  for `login`/`status`, on-the-fly `esbuild` bundling for full Archy `commandRouterService` TS enums and barrel
+  exports), updated `resolve-worker-ts.mjs` to probe `.ts`/`.tsx`/`/index.ts`/`/index.tsx` cleanly, added
+  headless `localStorage` shim and fail-closed flag validation in `standaloneCli.ts`, merged remote
+  `origin/feat/unified-api-flywheel` cleanly (`5e59aeca` -> `tests/checkReleaseMerge.test.ts`), and confirmed
+  D1 migrations (`0062`-`0064`), `/api/oauth/device/code`, `/device`, and `npm run smoke:staging` are live on
+  https://staging.luminarasuite.com.
+
 ### Page fetch moved to the current Firecrawl API
 
 - Audits could not fetch pages and ended with "could not finish a report", because the page-fetch provider (Firecrawl) retired the old version of its API and now answers those calls with an error. Page fetch, site mapping and crawling now use the current version (v2). Page fetches and crawls ask Firecrawl for the page as it is now, never a copy cached in the last two days, so a re-run right after a fix sees the fix. One small difference: a crawl limits how deep it goes by URL path length instead of link hops, plus a link-hop cap on hosted keys. Hosted crawls forward only the crawl options the app uses. If Firecrawl ever refuses a call again, the audit still says the page fetch did not run, and does not report an empty page as read.

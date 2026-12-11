@@ -140,6 +140,20 @@ const capabilityMatrixRows = [
     agency: 'No daily cap',
   },
   {
+    feature: 'API keys & OpenAI-compatible inference',
+    free: '20 RPM Free tier (luminara-code & Groq within daily quota)',
+    starter: '60 RPM (Starter Pro + luminara-code inference)',
+    growth: '180 RPM (Pro inference + Managed Tools Gateway)',
+    agency: '600 RPM (Full scopes: flagship inference, tools & audits)',
+  },
+  {
+    feature: 'Monthly hosted API cost protection',
+    free: 'Daily Free quota (3 audits + 10 Ask checks/day) or your own keys (BYOK)',
+    starter: 'A$79 / 30-day pass · USD 15 hosted cap + 402 hard stop',
+    growth: 'A$229 / 30-day pass · USD 50 hosted cap + 402 hard stop',
+    agency: 'A$549 / 30-day pass · USD 150 hosted cap + 402 hard stop',
+  },
+  {
     feature: 'Re-audit reminders in Telegram',
     free: 'On-demand only',
     starter: 'Monthly reminders',

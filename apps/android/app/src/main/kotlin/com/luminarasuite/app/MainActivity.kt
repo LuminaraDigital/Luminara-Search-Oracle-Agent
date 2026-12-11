@@ -77,7 +77,9 @@ import com.luminarasuite.app.core.designsystem.ObsidianBackdrop
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ShareLink
+import com.luminarasuite.app.core.network.BrowserMeshGateway
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
 import com.luminarasuite.app.core.network.OrbitOffRepository
 import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.network.WorkspaceGateway
@@ -86,6 +88,8 @@ import com.luminarasuite.app.feature.ask.AskScreen
 import com.luminarasuite.app.feature.ask.AskViewModel
 import com.luminarasuite.app.feature.audit.AuditScreen
 import com.luminarasuite.app.feature.audit.AuditViewModel
+import com.luminarasuite.app.feature.browser.BrowserVmScreen
+import com.luminarasuite.app.feature.browser.BrowserVmViewModel
 import com.luminarasuite.app.feature.business.BusinessProfileScreen
 import com.luminarasuite.app.feature.business.BusinessProfileViewModel
 import com.luminarasuite.app.feature.dashboard.DashboardScreen
@@ -124,7 +128,7 @@ enum class LuminaraTab(
     STUDIO("Studio", Icons.Outlined.Headphones, "nav_tab_studio"),
 }
 
-private enum class Overlay { MEMORY, SETTINGS, SHARED, PROFILE, ENQUIRIES }
+private enum class Overlay { MEMORY, SETTINGS, SHARED, PROFILE, ENQUIRIES, BROWSER_VM }
 
 private const val PREFS = "luminara_app"
 private const val KEY_WELCOMED = "welcomed"
@@ -165,6 +169,7 @@ class MainActivity : ComponentActivity() {
                 LuminaraWorkbenchApp(
                     repository = app.repository,
                     workspace = app.workspace,
+                    browserMesh = app.browserMesh,
                     sharedLinks = sharedLink,
                     orbit = app.orbit,
                     openInbox = openInbox,
@@ -181,6 +186,7 @@ class MainActivity : ComponentActivity() {
 fun LuminaraWorkbenchApp(
     repository: LuminaraRepository,
     workspace: WorkspaceGateway,
+    browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
     sharedLinks: StateFlow<ShareLink?> = MutableStateFlow(null),
     orbit: OrbitRepository = OrbitOffRepository,
     openInbox: StateFlow<Boolean> = MutableStateFlow(false),
@@ -192,20 +198,30 @@ fun LuminaraWorkbenchApp(
     var selectedTab by rememberSaveable { mutableStateOf(LuminaraTab.HOME) }
     var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
     var askSeed by rememberSaveable { mutableStateOf<String?>(null) }
+    var browserVmSeedUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val auditViewModel = viewModel { AuditViewModel(repository) }
-    val askViewModel = viewModel { AskViewModel(repository) }
+    val auditViewModel = viewModel { AuditViewModel(repository, browserMesh) }
+    val askViewModel = viewModel { AskViewModel(repository, browserMesh) }
     val dashboardViewModel = viewModel { DashboardViewModel(repository) }
     val settingsViewModel = viewModel { SettingsViewModel(repository) }
-    val scoutViewModel = viewModel { ScoutViewModel(repository) }
+    val scoutViewModel = viewModel { ScoutViewModel(repository, browserMesh) }
     val studioViewModel = viewModel { StudioViewModel(repository) }
     val sharedViewModel = viewModel { SharedViewModel(workspace, repository) }
     val profileViewModel = viewModel { BusinessProfileViewModel(workspace) }
     val enquiryViewModel = viewModel { EnquiryDeskViewModel(workspace, repository) }
+    val browserVmViewModel = viewModel { BrowserVmViewModel(browserMesh) }
 
     val quota by repository.quotaFlow.collectAsState()
     val vault by repository.vaultFlow.collectAsState(initial = VaultSnapshot())
-    LaunchedEffect(vault.isSignedIn) { repository.refreshQuota() }
+    val browserStatus by browserMesh.statusFlow.collectAsState()
+    LaunchedEffect(vault.isSignedIn) {
+        repository.refreshQuota()
+        if (vault.isSignedIn) {
+            browserMesh.refreshStatus()
+        } else {
+            browserMesh.clearLocalState()
+        }
+    }
 
     // People upgrading with saved audits already know the app, so they skip first-run.
     val hasHistory by remember { repository.auditHistoryFlow.map { it.isNotEmpty() } }
@@ -238,6 +254,11 @@ fun LuminaraWorkbenchApp(
         selectedTab = LuminaraTab.AUDIT
     }
 
+    fun openBrowserVm(url: String? = null) {
+        if (!url.isNullOrBlank()) browserVmSeedUrl = url
+        overlay = Overlay.BROWSER_VM
+    }
+
     if (welcome) {
         WelcomeScreen(
             onCheckSite = { host ->
@@ -264,22 +285,24 @@ fun LuminaraWorkbenchApp(
                 accountKey = vault.accountId.ifBlank { vault.email },
                 screens =
                 OrbitScreens(
-                    audit = { onAsk ->
+                    audit = { onAsk, onOpenBrowserVm ->
                         AuditScreen(
                             viewModel = auditViewModel,
                             quota = quota,
                             signedIn = true,
                             onAskAbout = onAsk,
+                            onOpenBrowserVm = onOpenBrowserVm,
                             onShareLink = workspace::createShareLink,
                         )
                     },
-                    ask = { seed, onSeedTaken ->
+                    ask = { seed, onSeedTaken, onOpenBrowserVm ->
                         AskScreen(
                             viewModel = askViewModel,
                             seedPrompt = seed,
                             quota = quota,
                             signedIn = true,
                             onSeedConsumed = onSeedTaken,
+                            onOpenBrowserVm = onOpenBrowserVm,
                         )
                     },
                     memory = { onRunAudit, onAsk ->
@@ -292,14 +315,27 @@ fun LuminaraWorkbenchApp(
                         )
                     },
                     shared = { SharedReportScreen(viewModel = sharedViewModel) },
+                    browserVm = { seed, onSeedTaken, onAuditUrl, onAskAbout ->
+                        BrowserVmScreen(
+                            viewModel = browserVmViewModel,
+                            signedIn = true,
+                            seedUrl = seed,
+                            onSeedConsumed = onSeedTaken,
+                            onSignIn = {},
+                            onAuditUrl = onAuditUrl,
+                            onAskAbout = onAskAbout,
+                        )
+                    },
                     startAudit = { auditViewModel.runAudit(it) },
                     account =
                     OrbitAccountScreens(
-                        settings = { onProfile, onEnquiries ->
+                        settings = { onProfile, onEnquiries, onBrowserVm ->
                             SettingsScreen(
                                 viewModel = settingsViewModel,
+                                browserStatus = browserStatus,
                                 onOpenProfile = onProfile,
                                 onOpenEnquiries = onEnquiries,
+                                onOpenBrowserVm = onBrowserVm,
                             )
                         },
                         profile = { BusinessProfileScreen(viewModel = profileViewModel) },
@@ -334,7 +370,10 @@ fun LuminaraWorkbenchApp(
                     },
                     onAccount = { overlay = Overlay.SETTINGS },
                     canTryNewLook = canTryNewLook,
-                    onTryNewLook = onTryNewLook,
+                    onTryNewLook = {
+                        overlay = null
+                        onTryNewLook()
+                    },
                 )
                 Box(
                     modifier =
@@ -360,12 +399,24 @@ fun LuminaraWorkbenchApp(
                             Overlay.SETTINGS.name ->
                                 SettingsScreen(
                                     viewModel = settingsViewModel,
+                                    browserStatus = browserStatus,
                                     onOpenProfile = { overlay = Overlay.PROFILE },
                                     onOpenEnquiries = { overlay = Overlay.ENQUIRIES },
+                                    onOpenBrowserVm = { openBrowserVm() },
                                 )
                             Overlay.SHARED.name -> SharedReportScreen(viewModel = sharedViewModel)
                             Overlay.PROFILE.name -> BusinessProfileScreen(viewModel = profileViewModel)
                             Overlay.ENQUIRIES.name -> EnquiryDeskScreen(viewModel = enquiryViewModel)
+                            Overlay.BROWSER_VM.name ->
+                                BrowserVmScreen(
+                                    viewModel = browserVmViewModel,
+                                    signedIn = vault.isSignedIn,
+                                    seedUrl = browserVmSeedUrl,
+                                    onSeedConsumed = { browserVmSeedUrl = null },
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                    onAuditUrl = ::auditHost,
+                                    onAskAbout = ::askAbout,
+                                )
                             LuminaraTab.ASK.name ->
                                 AskScreen(
                                     viewModel = askViewModel,
@@ -374,6 +425,7 @@ fun LuminaraWorkbenchApp(
                                     signedIn = vault.isSignedIn,
                                     onSeedConsumed = { askSeed = null },
                                     onSignIn = { overlay = Overlay.SETTINGS },
+                                    onOpenBrowserVm = ::openBrowserVm,
                                 )
                             LuminaraTab.SCOUT.name ->
                                 ScoutScreen(
@@ -381,6 +433,7 @@ fun LuminaraWorkbenchApp(
                                     isSignedIn = vault.isSignedIn,
                                     onSignIn = { overlay = Overlay.SETTINGS },
                                     onAuditDomain = ::auditHost,
+                                    onOpenBrowserVm = ::openBrowserVm,
                                     onShareLink = workspace::createShareLink,
                                 )
                             LuminaraTab.AUDIT.name ->
@@ -390,6 +443,7 @@ fun LuminaraWorkbenchApp(
                                     signedIn = vault.isSignedIn,
                                     onSignIn = { overlay = Overlay.SETTINGS },
                                     onAskAbout = ::askAbout,
+                                    onOpenBrowserVm = ::openBrowserVm,
                                     onShareLink = workspace::createShareLink,
                                 )
                             LuminaraTab.STUDIO.name ->
@@ -401,11 +455,13 @@ fun LuminaraWorkbenchApp(
                                 DashboardScreen(
                                     viewModel = dashboardViewModel,
                                     isSignedIn = vault.isSignedIn,
+                                    browserStatus = browserStatus,
                                     onRunAudit = ::auditHost,
                                     onAskAbout = ::askAbout,
                                     onOpenMemory = { overlay = Overlay.MEMORY },
                                     onOpenScout = { selectedTab = LuminaraTab.SCOUT },
                                     onOpenStudio = { selectedTab = LuminaraTab.STUDIO },
+                                    onOpenBrowserVm = { openBrowserVm() },
                                     onOpenSettings = { overlay = Overlay.SETTINGS },
                                 )
                         }

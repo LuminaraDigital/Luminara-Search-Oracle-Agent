@@ -15,8 +15,8 @@ export interface SanitizationResult {
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const PHONE_RE = /\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g;
-const API_KEY_RE = /\b(?:sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{20,}|nvapi-[a-zA-Z0-9_-]{20,}|gsk_[a-zA-Z0-9]{20,})\b/g;
-const BEARER_TOKEN_RE = /Bearer\s+([A-Za-z0-9\-_~+/=]{15,})/gi;
+const API_KEY_RE = /\b(?:sk-[a-zA-Z0-9_-]{20,}|ghp_[a-zA-Z0-9]{20,}|nvapi-[a-zA-Z0-9_-]{20,}|gsk_[a-zA-Z0-9]{20,})\b/g;
+const BEARER_TOKEN_RE = /Bearer\s+([A-Za-z0-9\-_.~+/=]{15,})/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g;
 
 export function sanitizePii(text: string): SanitizationResult {

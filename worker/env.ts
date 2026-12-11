@@ -18,6 +18,8 @@ export interface Env extends DataPlaneEnv {
    * When unset or empty, `/desktop/windows` redirects to GitHub Releases.
    */
   DESKTOP_RELEASES?: R2Bucket;
+  /** Optional R2 bucket for strictly opt-in, redacted Apache-2.0 model trajectories. */
+  TRAINING_TRACES_R2?: R2Bucket;
   /** Override GitHub repo slug for desktop download fallback (owner/name). */
   DESKTOP_GITHUB_REPO?: string;
   BOT_TOKEN?: string;
@@ -112,6 +114,10 @@ export interface Env extends DataPlaneEnv {
   OLLAMA_API_KEY?: string;
   /** Sovereign Ollama endpoint override (e.g. https://my-ollama.internal:11434). Defaults to https://ollama.com */
   OLLAMA_BASE_URL?: string;
+  /** Hardened Luminara Edge Gateway URL (luminara-code-distill Worker), e.g. https://edge.luminara.digital */
+  LUMINARA_EDGE_URL?: string;
+  /** Internal service Bearer token shared with LUMINARA_EDGE_URL (wrangler secret put). */
+  LUMINARA_EDGE_SERVICE_TOKEN?: string;
   TAVILY_API_KEY?: string;
   /**
    * Free-check live answer samples (Tavily include_answer) per UTC day, all callers.

@@ -47,7 +47,7 @@ fun toneForChecks(checks: List<ReadinessCheck>?): ProbeTone {
 
 fun toneForStatus(status: String): ProbeTone =
     when (status.lowercase()) {
-        "pass", "allowed", "measured", "done" -> ProbeTone.Pass
+        "pass", "allowed", "measured", "done", "online" -> ProbeTone.Pass
         "fail", "blocked", "high", "critical" -> ProbeTone.Fail
         "in_progress" -> ProbeTone.Running
         else -> ProbeTone.Unknown
