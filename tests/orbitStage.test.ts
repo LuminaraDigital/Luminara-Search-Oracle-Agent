@@ -464,6 +464,13 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
     expect(html).not.toContain('Show me first');
   });
 
+  it('every outcome shows its own message', async () => {
+    for (const result of Object.keys(DECISION_MESSAGES) as Array<keyof typeof DECISION_MESSAGES>) {
+      const html = await view({ kind: 'ready', detail }, { step: result === 'error' ? 'ask' : 'done', result, openedAt: 0 });
+      expect(html.replace(/&#x27;/g, "'").replace(/&amp;/g, '&'), result).toContain(DECISION_MESSAGES[result]);
+    }
+  });
+
   it('done shows the outcome and Got it; load failures say so, and only a plain error offers Try again', async () => {
     const done = await view({ kind: 'ready', detail }, { step: 'done', result: 'approved', openedAt: 0 });
     expect(done).toContain('Approved. Your agent can carry on.');
@@ -476,12 +483,9 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
   });
 
   it('a failed send returns to the buttons with the error shown; nothing swipes to approve', () => {
-    const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
-    expect(card).toContain('DECISION_MESSAGES[result]');
     // Only buttons approve: no touch or pointer gesture handlers.
+    const card = readFileSync('components/orbit/DecisionCard.tsx', 'utf8');
     expect(card).not.toMatch(/onTouch|onPointer|onDrag|onSwipe|onWheel/);
-    // A sensitive tool asks twice: the named button, then the confirm step, then the decision.
-    expect(card).toContain("<div key=\"confirm\"");
     const decisions = readFileSync('components/orbit/orbitDecisions.ts', 'utf8');
     expect(decisions).not.toContain('AbortSignal.timeout');
   });
@@ -585,18 +589,21 @@ describe('typing, flight and flag-off cost', () => {
     expect(readFileSync('components/orbit/orbitStage.css', 'utf8')).toContain('calc(var(--dir) * -22px)');
   });
 
-  it('the motion hook does nothing with the stage off, and the shell passes the flag', () => {
+  it('the motion hook does nothing with the stage off (the shell passing the flag is checked above)', () => {
     const motion = readFileSync('components/orbit/orbitMotion.ts', 'utf8');
     expect(motion).toContain('useOrbitMotion(enabled: boolean)');
     expect(motion).toContain('if (!enabled) return undefined;');
     expect(motion).toContain('enabled && readCalm(storage())');
-    expect(readFileSync('components/orbit/OrbitShell.tsx', 'utf8')).toContain('useOrbitMotion(stage)');
   });
 
-  it('the command bar only renders its alert when there is a problem', () => {
-    const bar = readFileSync('components/orbit/CommandBar.tsx', 'utf8');
-    expect(bar).toContain('{problem && <p id="ob-command-problem"');
-    expect(bar).not.toContain('hidden={!problem}');
+  it('the command bar only renders its alert when there is a problem', async () => {
+    const { CommandBar } = await import('../components/orbit/CommandBar');
+    const html = renderToStaticMarkup(createElement(CommandBar, { busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    expect(html).toContain('ob-command');
+    expect(html).not.toContain('ob-command-problem');
+    expect(html).not.toContain('role="alert"');
+    // Not drawn and hidden: absent.
+    expect(html).not.toMatch(/\shidden(=|\s|>)/);
   });
 
   it('layout: the horizon is placed from the stage height, the bar is opaque, and the moves scroll in one row on phones', () => {

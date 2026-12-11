@@ -3,7 +3,7 @@
  * "never mix designs", motion and safe areas, and the Stars-only rule.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
 import { orbitShellHealth } from '../worker/orbitShell';
@@ -12,6 +12,21 @@ import { parseJsonc } from '../scripts/lib/jsonc.mjs';
 import { orbitEligible, orbitPending } from '../services/orbit/orbitFlag';
 import { orbitLaunchFromSearch, telegramMotionFocus } from '../services/orbit/orbitTelegram';
 import { isStripeCheckoutAvailable } from '../components/paywall/paymentOptions';
+
+// The shell's Inbox read, empty: the shell renders for real around it.
+vi.mock('../components/orbit/useActionRequests', () => ({
+  useActionRequests: () => ({ open: [], state: 'ready', refresh: async () => {} }),
+  isOpen: () => true,
+}));
+
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean }) {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OrbitShell } = await import('../components/orbit/OrbitShell');
+  return renderToStaticMarkup(createElement(OrbitShell, {
+    dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
+  }));
+}
 
 const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
@@ -184,7 +199,6 @@ describe('never mix designs: no classic Telegram chrome inside Orbit', () => {
 
 describe('safe areas, theme and motion in the Mini App', () => {
   const css = read('components/orbit/orbitTelegram.css');
-  const shell = read('components/orbit/OrbitShell.tsx');
 
   it('clears the top, sides and the home indicator with Telegram\'s insets, falling back to env()', () => {
     for (const name of ['safe-area-inset-top', 'safe-area-inset-bottom', 'safe-area-inset-left', 'safe-area-inset-right']) {
@@ -212,23 +226,24 @@ describe('safe areas, theme and motion in the Mini App', () => {
     expect(tma).not.toMatch(/setBottomBarColor\('#/);
   });
 
-  it('only one character moves: the working one, else the one that needs you; everyone else is still', () => {
+  it('only one character moves: the working one, else the one that needs you; everyone else is still', async () => {
     const rest = { auditor: 'resting', fixer: 'resting', coach: 'resting' } as const;
     expect(telegramMotionFocus(rest)).toBeNull();
     expect(telegramMotionFocus({ ...rest, fixer: 'working' })).toBe('fixer');
     expect(telegramMotionFocus({ ...rest, coach: 'needs' })).toBe('coach');
     expect(telegramMotionFocus({ auditor: 'needs', fixer: 'working', coach: 'working' })).toBe('fixer');
     expect(telegramMotionFocus({ ...rest, auditor: 'done' })).toBeNull();
-    // The shell reports it, and the CSS stills the others.
-    expect(shell).toContain("'data-tg-focus': focus ?? 'none'");
+    // The shell reports it (inside Telegram only), and the CSS stills the others.
+    expect(await renderShell({ inTelegram: true })).toContain('data-tg-focus="none"');
+    expect(await renderShell({ inTelegram: false })).not.toContain('data-tg-focus');
     expect(css).toContain(":not([data-tg-focus='auditor']) .ob-crew--auditor");
     expect(css).toContain(":not([data-tg-focus='fixer']) .ob-crew--fixer");
     expect(css).toContain(":not([data-tg-focus='coach']) .ob-crew--coach");
     expect(css).toContain('.ob-crew--resting svg');
   });
 
-  it('Calm mode stays one tap away in the top bar on a phone', () => {
-    expect(shell).toContain('Calm mode: ');
+  it('Calm mode stays one tap away in the top bar on a phone', async () => {
+    expect(await renderShell({ stage: true, inTelegram: true })).toContain('Calm mode: off');
     // The rail foot (where the switch is) is the phone's top bar and is not hidden in Telegram.
     expect(css).not.toMatch(/ob-rail-foot[^}]*display:\s*none/);
     expect(read('components/orbit/orbit.css')).toMatch(/\.ob-rail-foot \{ margin: 0 0 0 auto; flex-direction: row/);
