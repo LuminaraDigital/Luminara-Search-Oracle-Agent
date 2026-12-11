@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
-import { GRACE_NOTE, NO_CARD_NOTE, runAgentLoop, stripUncheckedUrls, withoutUnbackedCardClaims, type LoopEvent } from '../worker/oracleAgent/loop';
+import { CARD_WAITING_NOTE, GRACE_NOTE, NO_CARD_NOTE, runAgentLoop, stripUncheckedUrls, withoutUnbackedCardClaims, type LoopEvent } from '../worker/oracleAgent/loop';
 import type { CallModel, ChatMessage, ModelRequest, ModelResponse, ModelToolCall } from '../worker/oracleAgent/modelCall';
 import { parseToolCalls } from '../worker/oracleAgent/modelCall';
 import { AGENT_TOOLS, offeredTools, type AgentTool, type AgentToolContext, type ToolOutcome } from '../worker/oracleAgent/toolTable';
@@ -451,6 +451,37 @@ describe('approval card claims', () => {
 
   it('leaves the text alone when a card really is waiting', () => {
     expect(withoutUnbackedCardClaims(LIVE_UNBACKED, true)).toBe(LIVE_UNBACKED);
+  });
+
+  // The answer staging sent on 2026-12-11 in the same reply as the card, before any approval.
+  const LIVE_DONE_BEFORE_APPROVAL =
+    '**Verdict:** The monthly ChatGPT citation watch for luminarasuite.com with the prompts “best AI visibility audit tool” and “how do I get my business cited by ChatGPT” has been created.\n\n' +
+    '**Next action:** No further action is needed—watch alerts will be sent each month automatically.';
+
+  it('removes "it has been created" while the card still waits, and says nothing has run', () => {
+    const out = withoutUnbackedCardClaims(LIVE_DONE_BEFORE_APPROVAL, true);
+    expect(out).not.toMatch(/has been created|no further action/i);
+    expect(out).toBe(CARD_WAITING_NOTE);
+  });
+
+  it('keeps honest words about a waiting card', () => {
+    for (const honest of [
+      'I have prepared a watch card above. Approve it to start the monthly checks.',
+      'Once you approve, the watch will be created and run monthly.',
+      'The card above has been created for you to review.',
+    ]) {
+      expect(withoutUnbackedCardClaims(honest, true)).toBe(honest);
+    }
+  });
+
+  it('applies the waiting-card check in the loop after a card is stored', async () => {
+    const { result } = await runWith({
+      responses: [tools(call('do_outside', {}, 'c1')), text(LIVE_DONE_BEFORE_APPROVAL), text(LIVE_DONE_BEFORE_APPROVAL)],
+      tools: [external(async () => ({ ok: true, args: { a: 1 }, preview: 'p', costNote: '' }))],
+      park: async () => ({ ok: true, actionId: 'a1', expiresAt: Date.now() + 60_000 }),
+    });
+    expect(result.text).not.toMatch(/has been created/);
+    expect(result.text).toContain(CARD_WAITING_NOTE);
   });
 
   it('leaves honest after-the-card answers alone', () => {
