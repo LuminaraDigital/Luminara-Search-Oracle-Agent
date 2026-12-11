@@ -8,6 +8,7 @@ import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
+import { ClassicHome } from './ClassicHome';
 import { CommandBar } from './CommandBar';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { OrbitStageHome } from './OrbitStageHome';
@@ -218,19 +219,6 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   );
 };
 
-const CrewRow: React.FC<{ states: Record<TeammateId, ReturnType<typeof crewStates>[TeammateId]>; say?: Partial<Record<TeammateId, string>> }> = ({ states, say }) => (
-  <ul className="ob-crew-row" aria-label="Your crew">
-    {TEAMMATES.map((t) => (
-      <li key={t.id} className="ob-crew-cell">
-        <CrewMark id={t.id} name={t.name} state={states[t.id]} />
-        <span className="ob-crew-name">{t.name}</span>
-        <span className="ob-crew-state">{CREW_STATE_WORDS[states[t.id]]}</span>
-        {say?.[t.id] && <span className="ob-bubble">{say[t.id]}</span>}
-      </li>
-    ))}
-  </ul>
-);
-
 /** What Home needs for the stage. Absent: Home is exactly the classic Orbit Home. */
 interface HomeStage {
   animate: boolean;
@@ -350,16 +338,7 @@ const Home: React.FC<{
           {body}
         </OrbitStageHome>
       ) : (
-        <>
-          <CrewRow states={states} say={say} />
-          {openCount > 0 && (
-            <section className="ob-card ob-card--needs" aria-label="Needs you">
-              <p><b>{openCount === 1 ? 'One action is' : `${openCount} actions are`} waiting for your OK.</b> Nothing happens until you decide.</p>
-              <button type="button" className="ob-btn ob-btn--gold" onClick={onInbox}>Open Inbox</button>
-            </section>
-          )}
-          {body}
-        </>
+        <ClassicHome states={states} say={say} openCount={openCount} onInbox={onInbox}>{body}</ClassicHome>
       )}
     </div>
   );
