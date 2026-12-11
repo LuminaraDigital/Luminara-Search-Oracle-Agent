@@ -24,6 +24,7 @@ import {
 import type { McpToolContext, McpToolResult } from './mcpServer';
 import { ruleModeForCall, rulesEnabled } from './projectActionRules';
 import { findProjectByDomain, getProject } from './projectService';
+import { notifyApprovalCreated } from './telegramApprovalPush';
 
 export type GateInput = {
   ctx: McpToolContext;
@@ -115,6 +116,8 @@ async function approvalAnswer(
 ): Promise<McpToolResult> {
   const { ctx, name, args, projectId, dataAccountId } = input;
   const req = await createActionRequest(ctx.env, { userId: dataAccountId, toolName: name, projectId, args });
+  // A repeated call reuses the pending request and pushes nothing new.
+  if (!req.existing) notifyApprovalCreated(ctx.env, { requestId: req.id, accountId: dataAccountId, toolName: name });
   const approvalUrl = `${webappOrigin(ctx.env)}/?mcp_approval=${req.id}`;
   // A repeated call reuses the pending request, so the time left can be well under the full window.
   const minutesLeft = Math.max(1, Math.ceil((req.expiresAt - Date.now()) / 60000));

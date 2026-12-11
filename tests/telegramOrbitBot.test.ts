@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import type { Env } from '../worker/env';
 import { approveActionRequest, createActionRequest, getOwnedToolRequest } from '../worker/mcpGovernance';
+import { evaluateGate } from '../worker/mcpApprovalGate';
+import type { McpToolContext } from '../worker/mcpServer';
 import { handleTelegramUpdate } from '../worker/telegramBot';
 import { cardToTelegramMessage } from '../worker/telegramCards';
 import { readActivityCards } from '../worker/orbitActivity';
@@ -105,6 +107,19 @@ const settle = () => new Promise((r) => setTimeout(r, 40));
 
 async function pending(env: Env, tool = 'prepare_cms_mcp_call', args: Record<string, unknown> = { n: Math.random() }) {
   return (await createActionRequest(env, { userId: ACCOUNT, toolName: tool, projectId: null, args })).id;
+}
+
+/**
+ * An agent call that needs approval, through the approval gate (the one place that creates the request
+ * and pushes it). Returns the request id. `account` is the account the call belongs to.
+ */
+async function ask(target: Env, tool: string, args: Record<string, unknown>, account = ACCOUNT): Promise<string> {
+  const ctx = { env: target, planId: 'free', accountId: account, user: { id: account } } as unknown as McpToolContext;
+  const outcome = await evaluateGate({
+    ctx, name: tool, tool: { inputSchema: {} }, args, projectId: null, dataAccountId: account, subscriptionActive: true, creditClass: 'free',
+  });
+  if (outcome.kind !== 'respond') throw new Error('the call was expected to ask for approval');
+  return String((outcome.result.structuredContent as { actionRequestId: string }).actionRequestId);
 }
 
 const message = (from: number, text: string) => ({ message: { chat: { id: from, type: 'private' }, from: { id: from }, text } });
@@ -369,20 +384,22 @@ describe('approval push: one call where a request is created', () => {
   const optIn = () => handleTelegramUpdate(message(OWNER, '/approvals on'), env).then(() => { calls.length = 0; });
 
   it('sends nothing for an owner who has not opted in', async () => {
-    await createActionRequest(env, { userId: ACCOUNT, toolName: 'prepare_cms_mcp_call', projectId: null, args: { a: 1 } });
+    await ask(env, 'prepare_cms_mcp_call', { a: 1 });
     await settle();
     expect(calls).toHaveLength(0);
     expect(await sendApprovalPush(env, { requestId: 'r', accountId: ACCOUNT, toolName: 'prepare_cms_mcp_call' })).toBe('not_opted_in');
   });
 
+  it('creating a request on its own pushes nothing: the push is the approval gate\'s call', async () => {
+    await optIn();
+    await createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { direct: true } });
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
   it('sends one message once opted in, naming the teammate and the action type only', async () => {
     await optIn();
-    const { id } = await createActionRequest(env, {
-      userId: ACCOUNT,
-      toolName: 'prepare_cms_mcp_call',
-      projectId: null,
-      args: { domain: 'secret-client.example', note: 'private words' },
-    });
+    const id = await ask(env, 'prepare_cms_mcp_call', { domain: 'secret-client.example', note: 'private words' });
     await vi.waitFor(() => expect(sent()).toHaveLength(1));
     const push = sent()[0].body;
     expect(push.chat_id).toBe(OWNER);
@@ -395,9 +412,9 @@ describe('approval push: one call where a request is created', () => {
   it('sends once for a repeated call: the second create reuses the pending request and does not push again', async () => {
     await optIn();
     const args = { same: true };
-    await createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args });
-    const again = await createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args });
-    expect(again.existing).toBe(true);
+    const first = await ask(env, 'browse_goal', args);
+    const again = await ask(env, 'browse_goal', args);
+    expect(again).toBe(first);
     await settle();
     expect(sent()).toHaveLength(1);
     expect(sent()[0].body.text).toContain('Auditor asks for your OK');
@@ -405,11 +422,11 @@ describe('approval push: one call where a request is created', () => {
 
   it('sends nothing for another account\'s request, or with the flag off', async () => {
     await optIn();
-    await createActionRequest(env, { userId: 'other_account', toolName: 'browse_goal', projectId: null, args: { x: 1 } });
+    await ask(env, 'browse_goal', { x: 1 }, 'other_account');
     await settle();
     expect(calls).toHaveLength(0);
     const off = makeEnv({ ORBIT_TELEGRAM: 'false', DB: env.DB, LUMINARA_KV: env.LUMINARA_KV });
-    await createActionRequest(off, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { x: 2 } });
+    await ask(off, 'browse_goal', { x: 2 });
     await settle();
     expect(calls).toHaveLength(0);
   });
@@ -427,9 +444,8 @@ describe('approval push: one call where a request is created', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const mode of ['throw', 'not_ok'] as const) {
       telegramFails = mode;
-      const created = await createActionRequest(env, { userId: ACCOUNT, toolName: 'prepare_cms_mcp_call', projectId: null, args: { mode, secret: 'do-not-log' } });
-      expect(created.existing).toBe(false);
-      expect(status(env, created.id).status).toBe('pending');
+      const id = await ask(env, 'prepare_cms_mcp_call', { mode, secret: 'do-not-log' });
+      expect(status(env, id).status).toBe('pending');
     }
     await settle();
     const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
@@ -441,7 +457,7 @@ describe('approval push: one call where a request is created', () => {
     await optIn();
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     const created = await Promise.race([
-      createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { hang: true } }),
+      ask(env, 'browse_goal', { hang: true }),
       new Promise<'waited'>((r) => setTimeout(() => r('waited'), 1500)),
     ]);
     expect(created).not.toBe('waited');
@@ -451,9 +467,9 @@ describe('approval push: one call where a request is created', () => {
     const noBot = makeEnv({ BOT_TOKEN: undefined, DB: env.DB, LUMINARA_KV: env.LUMINARA_KV });
     await handleTelegramUpdate(message(OWNER, '/approvals on'), env);
     calls.length = 0;
-    const created = await createActionRequest(noBot, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { z: 1 } });
+    const id = await ask(noBot, 'browse_goal', { z: 1 });
     await settle();
-    expect(created.existing).toBe(false);
+    expect(status(env, id).status).toBe('pending');
     expect(calls).toHaveLength(0);
   });
 });
@@ -590,12 +606,11 @@ describe('approval push: the hourly cap', () => {
     for (let n = 1; n <= 7; n++) await sendApprovalPush(env, input(n));
     calls.length = 0;
     const created = await Promise.race([
-      createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { over: 'cap' } }),
+      ask(env, 'browse_goal', { over: 'cap' }),
       new Promise<'waited'>((r) => setTimeout(() => r('waited'), 1500)),
     ]);
     expect(created).not.toBe('waited');
-    const row = created as Awaited<ReturnType<typeof createActionRequest>>;
-    expect(status(env, row.id).status).toBe('pending');
+    expect(status(env, created as string).status).toBe('pending');
     await settle();
     expect(calls).toHaveLength(0);
   });
@@ -603,7 +618,7 @@ describe('approval push: the hourly cap', () => {
   it('the six requests an hour from real creates send five pushes and one note', async () => {
     await optIn();
     for (let n = 0; n < 7; n++) {
-      await createActionRequest(env, { userId: ACCOUNT, toolName: 'browse_goal', projectId: null, args: { n } });
+      await ask(env, 'browse_goal', { n });
       await settle();
     }
     expect(sent()).toHaveLength(6);
