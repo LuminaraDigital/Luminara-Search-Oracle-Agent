@@ -96,6 +96,8 @@ export async function runAgentChatTurn(opts: {
   cardAlreadyWaiting?: boolean;
   /** This turn answers a card the user just rejected. */
   afterRejection?: boolean;
+  /** This turn answers a card the user just approved and that ran. */
+  afterApproval?: boolean;
 }): Promise<LoopResult> {
   const { ctx, sessionStub } = opts;
   return runAgentLoop({
@@ -110,6 +112,7 @@ export async function runAgentChatTurn(opts: {
     isClientGone: opts.isClientGone,
     cardAlreadyWaiting: opts.cardAlreadyWaiting,
     afterRejection: opts.afterRejection,
+    afterApproval: opts.afterApproval,
     deadlineAt: Date.now() + AGENT_TURN_BUDGET_MS,
   });
 }

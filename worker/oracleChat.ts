@@ -312,8 +312,9 @@ export async function handleOracleChatSse(
   let doHistory: SessionTurn[] = [];
   // Tool-loop mode: an approval card from an earlier turn is still waiting in this session.
   let cardAlreadyWaiting = false;
-  // Tool-loop mode: this turn answers a card the user just rejected.
+  // Tool-loop mode: this turn answers a card the user just rejected, or one they approved that ran.
   let afterRejection = false;
+  let afterApproval = false;
   let rememberedTools: string[] = [];
   let localOffset = 1;
   let activeTurnId = 'turn_1';
@@ -390,6 +391,7 @@ export async function handleOracleChatSse(
     // Only a real decided card of this account, once, earns a continue turn off the account meter.
     const cont = isContinue && sessionStub ? await spendCardContinue(sessionStub, String(body.actionId), accountId) : { spent: false };
     afterRejection = cont.spent && cont.decided === 'denied';
+    afterApproval = cont.spent && cont.decided === 'approved_done';
     admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue: cont.spent });
     if (!admission.ok) {
       console.log(JSON.stringify({ event: 'oracle_agent_cap', plan: agentCtx.plan, which: admission.which }));
@@ -803,6 +805,7 @@ export async function handleOracleChatSse(
           isClientGone: () => clientGone,
           cardAlreadyWaiting,
           afterRejection,
+          afterApproval,
         });
         if (!agentResult.ok && !agentResult.text.trim()) {
           // No answer at all: give the caps back and let the client answer in the simple mode.

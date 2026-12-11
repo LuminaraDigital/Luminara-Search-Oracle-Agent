@@ -3,7 +3,7 @@
  * with live buttons, once in its own message (stale cache) and once as "One action is waiting".
  */
 import { describe, expect, it } from 'vitest';
-import { withCardUpdate, withServerCards } from '../hooks/useOracleAgent';
+import { startCardSync, withCardUpdate, withServerCards } from '../hooks/useOracleAgent';
 import type { OracleActionCard } from '../services/apiClient';
 import type { Message } from '../types';
 
@@ -45,5 +45,39 @@ describe('approval cards after a reload', () => {
   it('updates every copy of a decided card', () => {
     const out = withCardUpdate([reply('m1', [card('a1')]), reply('m2', [card('a1'), card('b1')])], 'a1', { status: 'denied' });
     expect(out.flatMap((m) => m.approvalCards!).map((c) => `${c.actionId}:${c.status}`)).toEqual(['a1:denied', 'a1:denied', 'b1:pending']);
+  });
+
+  it('syncs again when the workspace pull puts back an older copy of the chat', async () => {
+    let chat: Message[] = [reply('m1', [card('a1')])];
+    const setMessages = (next: Message[] | ((prev: Message[]) => Message[])) => {
+      chat = typeof next === 'function' ? next(chat) : next;
+    };
+    let restored: () => void = () => {};
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    const stop = startCardSync({
+      runNow: true,
+      isAgentOn: async () => true,
+      loadActions: async () => [server('a1', 'denied')],
+      setMessages,
+      onRestored: (listener) => {
+        restored = listener;
+        return () => {
+          restored = () => {};
+        };
+      },
+      now: () => 5_000,
+    });
+    await flush();
+    expect(chat[0]!.approvalCards![0]!.status).toBe('denied');
+    // The pull replaces the chat with the copy stored before the reject.
+    chat = [reply('m1', [card('a1')])];
+    restored();
+    await flush();
+    expect(chat[0]!.approvalCards![0]!.status).toBe('denied');
+    stop();
+    chat = [reply('m1', [card('a1')])];
+    restored();
+    await flush();
+    expect(chat[0]!.approvalCards![0]!.status).toBe('pending');
   });
 });
