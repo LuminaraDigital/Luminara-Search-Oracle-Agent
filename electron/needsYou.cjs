@@ -15,7 +15,10 @@ const MAX_INDIVIDUAL_NOTIFICATIONS = 3;
 
 const EMPTY_STATE = Object.freeze({ count: 0, items: [], ids: [] });
 
-/** Plain text only: control and markup characters out, whitespace collapsed, capped by code points. */
+/**
+ * Plain text only: control and markup characters out, whitespace collapsed, capped by code points.
+ * Protects the desktop tray and notification text from what the web page sends. Separate from the card cleaners on purpose.
+ */
 function cleanText(value, max) {
   if (typeof value !== 'string') return null;
   const text = value.replace(/[\u0000-\u001f\u007f-\u009f<>]/g, ' ').replace(/\s+/g, ' ').trim();

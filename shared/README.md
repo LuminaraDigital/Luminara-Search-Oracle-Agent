@@ -22,6 +22,8 @@ npm run tokens:generate
 
 The five Orbit cards (Progress, Approval, Result, Suggestion, Question), as in `docs/plans/teammate-redesign.md` section 4.5.
 
+Today the Worker, the Telegram bot and Android use this card format; the web Home still builds its decision cards from the approval requests directly.
+
 **Direction rule.** The Worker builds cards. Clients only render them and answer by id (a card `id`, an approval's `requestId`, a question option `id`). A client never sends a card. The Worker-side check that an id belongs to a stored request, and that the person may answer it, is a later slice (TM1 and TM3); nothing here does it.
 
 **Approving never happens from a card.** An Approval card is a pointer. A client that shows one must open the signed-in approval view (`/?mcp_approval=<requestId>`), where the full details and the too-long-to-review rule live, before anyone can approve or decline. A host that cannot open that view shows the sentence and the link only. A card never carries the raw arguments of an action.

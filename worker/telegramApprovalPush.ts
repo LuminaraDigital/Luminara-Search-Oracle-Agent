@@ -22,7 +22,7 @@ import { actionWording } from '../services/orbit/actionWording';
 import { orbitTelegramOn } from './orbitShell';
 import { approvalPushMessage, miniAppUrl } from './telegramCards';
 import { telegramApi } from './telegramApi';
-import { enforceKvSlidingWindow } from './securityHardening';
+import { enforceKvSlidingWindow, oncePerWindow } from './securityHardening';
 import { resolveAccountId } from './userStore';
 import { scheduleWaitUntil } from './welcomeEmail';
 
@@ -34,7 +34,8 @@ const pushKey = (accountId: string) => `${KEY_PREFIX}${accountId}`;
 /** The opt-in lives 90 days unless renewed. */
 export const OPT_IN_TTL_SECONDS = 90 * 24 * 60 * 60;
 /** Pushes per account per hour, then one note per hour. */
-export const PUSH_CAP_PER_HOUR = 5;
+const PUSH_CAP_PER_HOUR = 5;
+const PUSH_WINDOW_SECONDS = 3600;
 
 export type PushTarget = { chatId: number; userId: number };
 
@@ -80,11 +81,9 @@ export async function sendApprovalPush(env: PushEnv, input: PushInput): Promise<
     if ((await resolveAccountId(env, String(target.userId))) !== input.accountId) return 'unlinked';
     // The cap is checked before anything is sent. Over it, one note per hour, then nothing.
     const kvEnv = env as unknown as Env;
-    const window = { windowSeconds: 3600 };
-    const withinCap = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push:${input.accountId}`, maxRequests: PUSH_CAP_PER_HOUR, ...window });
+    const withinCap = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push:${input.accountId}`, maxRequests: PUSH_CAP_PER_HOUR, windowSeconds: PUSH_WINDOW_SECONDS });
     if (!withinCap.ok) {
-      const note = await enforceKvSlidingWindow(kvEnv, { key: `rl:tg_push_note:${input.accountId}`, maxRequests: 1, ...window });
-      if (!note.ok) return 'capped';
+      if (!(await oncePerWindow(kvEnv, `rl:tg_push_note:${input.accountId}`, PUSH_WINDOW_SECONDS))) return 'capped';
       const res = await telegramApi(env, 'sendMessage', {
         chat_id: target.chatId,
         text: 'More requests are waiting. Open the app to see them.',

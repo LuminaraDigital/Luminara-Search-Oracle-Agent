@@ -147,19 +147,17 @@ describe('stage speech and state come only from real state', () => {
   });
 
   it('the live region names every teammate, its state in words, and what it said', () => {
-    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
     const none = { pendingCount: 0, handoff: null, phase: 'running' as const };
-    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, { ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
-    expect(stageLiveLine(names, CREW_STATE_WORDS, resting, { ...none, phase: 'report' })).toContain('The report is ready.');
+    expect(stageLiveLine({ ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
+    expect(stageLiveLine({ ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
+    expect(stageLiveLine(resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
+    expect(stageLiveLine(resting, { ...none, phase: 'report' })).toContain('The report is ready.');
   });
 
   it('announces state changes only: a new step text leaves the line as it was', () => {
-    const names = { auditor: 'Auditor', fixer: 'Fixer', coach: 'Coach' };
     const lineFor = (events: AgentActivityEvent[]) => {
       const states = crewStatesOf(events, 'running');
-      return stageLiveLine(names, CREW_STATE_WORDS, states, { pendingCount: 0, handoff: null, phase: 'running' });
+      return stageLiveLine(states, { pendingCount: 0, handoff: null, phase: 'running' });
     };
     const a = lineFor([ev('scout', 'Reading your site')]);
     const b = lineFor([ev('scout', 'Reading your site'), ev('scout', 'Read 12 pages of acme.com')]);

@@ -1,5 +1,5 @@
 /**
- * The Orbit app shell flag (Track TM1), as public health reports it. The client decides per
+ * The Orbit switches, as public health reports them. The client decides per
  * account from `since` and the account's creation time (services/orbit/orbitFlag.ts).
  */
 import type { Env } from './env';
@@ -19,10 +19,8 @@ export function orbitShellHealth(
   const enabled = flagEnabled(env.ORBIT_SHELL);
   const since = String(env.ORBIT_SHELL_SINCE ?? '').trim();
   const dated = enabled && DAY_RE.test(since) && !Number.isNaN(Date.parse(`${since}T00:00:00Z`));
-  // The stage (TM1.5) is a layer on Orbit: with the shell off it is off too.
-  // Orbit in the Telegram Mini App and bot cards (TM2) is a layer on Orbit too.
-  // The Android Orbit app (TM3) reads this one switch. It needs the activity feed it draws, and nothing else:
-  // not the web shell and not the web's account-age day.
+  // The stage and Telegram need the shell: with it off they are off too.
+  // The Android app needs the activity feed it draws and nothing else: not the web shell, not the account-age day.
   const android = flagEnabled(env.ORBIT_ANDROID) && flagEnabled(env.ORBIT_ACTIVITY);
   return { enabled, since: dated ? since : null, stage: enabled && flagEnabled(env.ORBIT_STAGE), telegram: orbitTelegramOn(env), android, rules: flagEnabled(env.ORBIT_RULES) };
 }

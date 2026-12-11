@@ -87,6 +87,7 @@ export function clampLimit(raw: string | null): number {
  * no "://" and no "www.". Also no Markdown link or code syntax and no mailto: or javascript: scheme, because
  * a client may render card text as Markdown. Bare hosts such as robots.txt stay. Whitespace collapsed, cut to
  * `max` characters. Empty in, fallback out. Clients still escape card text for their own surface.
+ * Protects the Home feed's cards from stored rows. Separate from the sentence and desktop cleaners on purpose.
  */
 export function cardText(raw: unknown, max: number, fallback: string): string {
   const flat = String(raw ?? '')

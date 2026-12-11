@@ -13,7 +13,10 @@ function safeLink(link: string | undefined): string {
   return link && isLuminaraUrl(link) ? new URL(link).toString() : CARD_DEFAULT_LINK;
 }
 
-/** Collapses whitespace, strips control, format and other invisible characters, and drops trailing sentence punctuation. */
+/**
+ * Collapses whitespace, strips control, format and other invisible characters, and drops trailing sentence punctuation.
+ * Protects the one-sentence text of a card that already passed validateCard. Separate from the feed and desktop cleaners on purpose.
+ */
 function t(s: string): string {
   return s
     .replace(/\s+/g, ' ')

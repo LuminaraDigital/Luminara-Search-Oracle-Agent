@@ -26,6 +26,11 @@ import { resolveAccountId } from './userStore';
 
 /** Telegram messages one /home reply may send, the note about more included. */
 export const HOME_MAX_MESSAGES = 5;
+/** /home requests per Telegram user in 10 minutes, and per account in a minute (the same bucket GET /api/activity spends from). */
+const HOME_PER_USER_LIMIT = 6;
+const HOME_PER_USER_WINDOW_SECONDS = 10 * 60;
+const HOME_PER_ACCOUNT_LIMIT = 60;
+const HOME_PER_ACCOUNT_WINDOW_SECONDS = 60;
 
 export const HOME_COMMAND_RE = /^\/home(?:@\w+)?(?:\s|$)/i;
 export const APPROVALS_COMMAND_RE = /^\/approvals(?:@\w+)?(?:\s+(\S+))?\s*$/i;
@@ -62,8 +67,8 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
   try {
     const limited = await enforceKvSlidingWindow(env, {
       key: `rl:tg_home:tg:${loginId}`,
-      maxRequests: 6,
-      windowSeconds: 10 * 60,
+      maxRequests: HOME_PER_USER_LIMIT,
+      windowSeconds: HOME_PER_USER_WINDOW_SECONDS,
     });
     if (!limited.ok) {
       await send('sendMessage', { chat_id: chatId, text: 'Too many /home requests. Try again in a few minutes.' });
@@ -76,7 +81,7 @@ export async function handleHomeCommand(env: Env, msg: { chat: { id: number }; f
     const accountId = await resolveAccountId(env, loginId);
     // The same per-account bucket GET /api/activity spends from. readActivityCards counts nothing itself, so this is the one count.
     // A bot update has no client address, so the address half of the key is the Telegram user.
-    const shared = await enforceDualRateLimit(env, { action: 'orbit_activity', accountId, ip: `tg:${loginId}`, limitPerKey: 60, windowSec: 60 });
+    const shared = await enforceDualRateLimit(env, { action: 'orbit_activity', accountId, ip: `tg:${loginId}`, limitPerKey: HOME_PER_ACCOUNT_LIMIT, windowSec: HOME_PER_ACCOUNT_WINDOW_SECONDS });
     if (!shared.ok) {
       await send('sendMessage', { chat_id: chatId, text: 'Too many /home requests. Try again in a few minutes.' });
       return true;

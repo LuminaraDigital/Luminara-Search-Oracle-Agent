@@ -584,6 +584,11 @@ export async function enforceKvSlidingWindow(
   }
 }
 
+/** True the first time `key` is seen in a window of `seconds`, false for the rest of it. For a note or a log entry that should appear once. */
+export async function oncePerWindow(env: Env, key: string, seconds: number): Promise<boolean> {
+  return (await enforceKvSlidingWindow(env, { key, maxRequests: 1, windowSeconds: seconds })).ok;
+}
+
 /**
  * Reusable sliding-window limiter factory for public or authenticated keys.
  * Usage: `const limitReset = rateLimiter({ maxRequests: 3, windowSeconds: 900, keyPrefix: 'rl:pwd_reset' })`

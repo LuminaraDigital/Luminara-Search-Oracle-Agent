@@ -13,7 +13,7 @@ import type { HostedIdentity } from './userTypes';
 import { billingId, identify, json } from './workerUtils';
 import { bearerFromAuthorization } from './firebaseAuth';
 import { resolveMcpUser } from './apiAccess';
-import { enforceDualRateLimit } from './securityHardening';
+import { oncePerWindow } from './securityHardening';
 import { openProject } from './tenantGate';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
@@ -43,14 +43,7 @@ const notFound = () => json({ ok: false, error: 'Project not found', code: 'NOT_
 /** Best-effort record of a refused write. Never says anything about the rules themselves. */
 async function logDenied(env: Env, user: HostedIdentity, accountId: string, projectId: string, details: Record<string, unknown>) {
   // At most one entry per actor, project and reason per minute; later attempts still get their refusal but write nothing.
-  const gate = await enforceDualRateLimit(env, {
-    action: 'rule_denied_log',
-    accountId: null,
-    ip: `${user.id}:${projectId}:${String(details.reason)}`,
-    limitPerKey: 1,
-    windowSec: 60,
-  });
-  if (!gate.ok) return;
+  if (!(await oncePerWindow(env, `rl:rule_denied_log:${user.id}:${projectId}:${String(details.reason)}`, 60))) return;
   await recordAuditLogBestEffort(env, {
     org_id: auditOrgIdFor(accountId),
     actor_id: user.id,

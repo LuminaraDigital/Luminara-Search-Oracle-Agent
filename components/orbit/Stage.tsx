@@ -9,7 +9,7 @@ const FLIGHT_MS = 1500;
  * The hand-off to draw now. A flight that has started stays for its whole duration even when the
  * next event arrives, then goes; with no hand-off there is none.
  */
-export function useFlight(handoff: Handoff | null): Handoff | null {
+function useFlight(handoff: Handoff | null): Handoff | null {
   const [flight, setFlight] = useState<Handoff | null>(handoff);
   useEffect(() => {
     if (handoff && handoff.id !== flight?.id) setFlight(handoff);
@@ -54,7 +54,6 @@ export const Stage: React.FC<{
   animate: boolean;
 }> = ({ states, speech, phase, stepsDone, pendingCount, handoff, businessName, animate }) => {
   const flight = useFlight(handoff);
-  const names = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;
   return (
     <section className="ob-stage" aria-label="Mission control">
       <svg className="ob-orbits" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -82,7 +81,7 @@ export const Stage: React.FC<{
           </p>
         )}
       </div>
-      <p className="ob-sr" role="status" aria-live="polite">{stageLiveLine(names, CREW_STATE_WORDS, states, { pendingCount, handoff, phase })}</p>
+      <p className="ob-sr" role="status" aria-live="polite">{stageLiveLine(states, { pendingCount, handoff, phase })}</p>
     </section>
   );
 };
