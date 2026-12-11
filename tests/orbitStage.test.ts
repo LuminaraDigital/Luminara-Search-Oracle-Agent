@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { orbitShellHealth } from '../worker/orbitShell';
 import { parseJsonc } from '../scripts/lib/jsonc.mjs';
 import { PREPROD_GATED_FLAGS } from '../worker/preprodFlags';
@@ -23,6 +23,23 @@ import type { AgentActivityEvent, AgentRole } from '../services/agentCore/types'
 const ev = (role: AgentRole, message: string, id = `${role}-${message}`): AgentActivityEvent => ({
   id, timestamp: 1, agentRole: role, agentName: role, phase: 'p', message, status: 'running',
 });
+
+// The shell's Inbox read, controllable per test. Everything else in the shell is real.
+let openRows: Array<Record<string, unknown>> = [];
+vi.mock('../components/orbit/useActionRequests', () => ({
+  useActionRequests: () => ({ open: openRows, state: 'ready', refresh: async () => {} }),
+  isOpen: () => true,
+}));
+afterEach(() => { openRows = []; vi.unstubAllGlobals(); });
+
+const waiting = (id: string, tool: string) => ({ id, project_id: null, tool_name: tool, status: 'pending', kind: 'tool', expires_at: Date.now() + 60_000, created_at: 1 });
+
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean } = {}) {
+  const { OrbitShell } = await import('../components/orbit/OrbitShell');
+  return renderToStaticMarkup(createElement(OrbitShell, {
+    dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
+  }));
+}
 
 const resting: Record<TeammateId, CrewState> = { auditor: 'resting', fixer: 'resting', coach: 'resting' };
 
@@ -55,14 +72,33 @@ describe('ORBIT_STAGE flag', () => {
     expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('ORBIT_STAGE');
   });
 
-  it('the shell shows none of the stage with the flag off', () => {
-    const shell = readFileSync('components/orbit/OrbitShell.tsx', 'utf8');
-    // Every stage piece sits behind the prop; Home gets its stage object only when on.
-    expect(shell).toContain('stage = false');
-    expect(shell).toMatch(/\{stage && \(\s*<CommandBar/);
-    expect(shell).toContain('stage={stage ? {');
-    expect(shell).toContain('{stage ? (\n        <>\n          <Stage');
-    expect(shell).toMatch(/\{!stage && openCount > 0/);
+  it('the shell shows none of the stage with the flag off', async () => {
+    openRows = [waiting('a', 'prepare_cms_mcp_call')];
+    const off = await renderShell();
+    // Off: the classic crew row and the one "needs you" banner; no stage, command bar, decision card, week tiles or Calm switch.
+    expect(off).toContain('ob-crew-row');
+    expect(off).toContain('One action is');
+    for (const piece of ['ob-app--stage', 'ob-stage', 'ob-command', 'ob-decision', 'ob-week-home', 'Calm mode']) expect(off, piece).not.toContain(piece);
+    const on = await renderShell({ stage: true });
+    for (const piece of ['ob-app--stage', 'ob-stage"', 'ob-command', 'ob-decision', 'ob-week-home', 'Calm mode: off']) expect(on, piece).toContain(piece);
+    expect(on).not.toContain('ob-crew-row');
+    expect(on).not.toContain('One action is');
+  });
+
+  it('with the flag on, three decision cards show and the rest wait in the Inbox', async () => {
+    openRows = ['a', 'b', 'c', 'd', 'e'].map((id) => waiting(id, 'browse_goal'));
+    const on = await renderShell({ stage: true });
+    expect(on.match(/class="ob-card ob-decision/g)).toHaveLength(3);
+    expect(on).toContain('2 more waiting in your Inbox');
+  });
+
+  it('the shell passes the flag to the motion hook: a stored Calm choice applies only with the stage on', async () => {
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => (k === CALM_KEY ? 'on' : null) } });
+    expect(await renderShell({ stage: true })).toContain('ob-app--calm');
+    expect(await renderShell({ stage: false })).not.toContain('ob-app--calm');
+  });
+
+  it('the App passes the flag down and the hook decides it from health', () => {
     const app = readFileSync('App.tsx', 'utf8');
     expect(app).toContain('stage={orbit.stage}');
     const hook = readFileSync('services/orbit/useOrbitShell.ts', 'utf8');
