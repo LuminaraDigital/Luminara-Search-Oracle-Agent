@@ -284,4 +284,78 @@ describe('/api-keys route (handler level)', () => {
     );
     expect(await identifyApiKey(env, created.key)).toBeNull();
   });
+
+  it('supports scoped creation, enforces plan scope/RPM limits, and rejects expired keys', async () => {
+    const { env, store } = makeEnv();
+    // Free plan cannot mint inference:invoke or exceed 20 RPM
+    store.set('sub:77001', JSON.stringify({ plan: 'free', expiresAt: Date.now() + 86400_000 }));
+    const forbiddenScope = await worker.fetch(
+      req('/api/api-keys', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-init-data': signInitData(77001, 'Alpha') },
+        body: JSON.stringify({ name: 'Too Strong', scopes: ['inference:invoke'] }),
+      }),
+      env,
+      ctx,
+    );
+    expect(forbiddenScope.status).toBe(403);
+    expect(((await forbiddenScope.json()) as { code?: string }).code).toBe('SCOPE_UPGRADE_REQUIRED');
+
+    const tooFast = await worker.fetch(
+      req('/api/api-keys', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-init-data': signInitData(77001, 'Alpha') },
+        body: JSON.stringify({ name: 'Too Fast', scopes: ['inference:free'], rpmLimit: 100 }),
+      }),
+      env,
+      ctx,
+    );
+    expect(tooFast.status).toBe(403);
+    expect(((await tooFast.json()) as { code?: string }).code).toBe('RPM_CAP_EXCEEDED');
+
+    const pastExpiry = await worker.fetch(
+      req('/api/api-keys', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-init-data': signInitData(77001, 'Alpha') },
+        body: JSON.stringify({ name: 'Expired', expiresAt: Date.now() - 1000 }),
+      }),
+      env,
+      ctx,
+    );
+    expect(pastExpiry.status).toBe(400);
+    expect(((await pastExpiry.json()) as { code?: string }).code).toBe('INVALID_EXPIRY');
+
+    // Growth plan can mint scoped + expiring + capped keys
+    store.set('sub:77001', JSON.stringify({ plan: 'growth', expiresAt: Date.now() + 86400_000 }));
+    const futureExpiry = Date.now() + 60_000;
+    const validRes = await worker.fetch(
+      req('/api/api-keys', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-init-data': signInitData(77001, 'Alpha') },
+        body: JSON.stringify({
+          name: 'Scoped Agent',
+          scopes: ['inference:invoke', 'tools:managed'],
+          expiresAt: futureExpiry,
+          rpmLimit: 120,
+          monthlyBudgetCents: 2500,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(validRes.status).toBe(200);
+    const created = (await validRes.json()) as {
+      ok: boolean;
+      key: string;
+      meta: { scopes: string[]; expiresAt: number; rpmLimit: number; monthlyBudgetCents: number };
+    };
+    expect(created.meta.scopes).toEqual(['inference:invoke', 'tools:managed']);
+    expect(created.meta.rpmLimit).toBe(120);
+    expect(created.meta.monthlyBudgetCents).toBe(2500);
+
+    const { identifyApiKeyWithMeta } = await import('../worker/apiKeyService');
+    const validMeta = await identifyApiKeyWithMeta(env, created.key, futureExpiry - 1000);
+    expect(validMeta?.scopes).toEqual(['inference:invoke', 'tools:managed']);
+    expect(await identifyApiKeyWithMeta(env, created.key, futureExpiry + 1000)).toBeNull();
+  });
 });

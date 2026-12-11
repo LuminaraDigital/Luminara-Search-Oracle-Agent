@@ -213,6 +213,8 @@ const APPCHECK_EXEMPT_WEBHOOKS = new Set([
   '/api/stripe/webhook',
   '/api/webhooks/auth',
   '/api/crm/webhooks/outcome',
+  '/api/oauth/device/code',
+  '/api/oauth/device/token',
 ]);
 
 /** Health, crawl files, agent markdown, and explicit server-to-server webhook endpoints only. */

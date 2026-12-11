@@ -16,12 +16,18 @@ import {
 } from './paymentLedger';
 import { computeSubscriptionExpiry, planRank, proratedRefundDurationMs } from './planRank';
 import { resolveAccountId, writeSubscriptionRecord } from './userStore';
-import { normalizePlanId } from '../services/plans/planEntitlements';
+import { entitlementsFor, normalizePlanId } from '../services/plans/planEntitlements';
+import { getActiveSubscription, readQuotaSnapshot } from './quotaMiddleware';
+import { checkPlanMonthlyCap } from './budgets';
+
+/** Pin Stripe REST API version for predictable Checkout and Invoice expansion shapes. */
+export const STRIPE_API_VERSION = '2024-06-20';
 
 /**
- * Card checkout opens only when env.STRIPE_CHECKOUT_LIVE === 'true'.
- * Secrets alone must not light the Card rail. Staging sets "true" once test
- * keys are in place. Production and the default vars stay "false".
+ * Card checkout opens only when env.STRIPE_CHECKOUT_LIVE === 'true' AND live/test
+ * Stripe secrets match ENVIRONMENT (enforced by diagnoseStripeConfig + isStripeCheckoutLive).
+ * Staging and production set STRIPE_CHECKOUT_LIVE = 'true' while keeping live checkout gated
+ * until sk_live_/rk_live_ and STRIPE_WEBHOOK_SECRET are configured; default vars stay 'false'.
  */
 
 /** True when both Stripe secrets are present (Worker can create sessions / verify webhooks). */
@@ -330,11 +336,18 @@ export async function createStripeCheckoutSession(
     );
   }
 
+  const idempotencyKey =
+    request.headers.get('x-idempotency-key')?.trim().slice(0, 128) ||
+    `checkout-${accountId}-${planId}-${Math.floor(Date.now() / 30_000)}`;
+
   const country = checkoutCountry(request);
   const presentation = checkoutPresentation(country);
   const params = new URLSearchParams();
   params.set('payment_method_types[0]', 'card');
   params.set('mode', 'payment');
+  params.set('client_reference_id', accountId);
+  params.set('allow_promotion_codes', 'true');
+  params.set('invoice_creation[enabled]', 'true');
   params.set('line_items[0][price_data][currency]', presentation.currency);
   params.set('line_items[0][price_data][unit_amount]', String(plan.amountCents));
   params.set('line_items[0][price_data][product_data][name]', plan.name);
@@ -346,6 +359,9 @@ export async function createStripeCheckoutSession(
   params.set('metadata[userId]', userId);
   params.set('metadata[accountId]', accountId);
   params.set('metadata[planId]', planId);
+  params.set('payment_intent_data[metadata][userId]', userId);
+  params.set('payment_intent_data[metadata][accountId]', accountId);
+  params.set('payment_intent_data[metadata][planId]', planId);
   if (country) params.set('metadata[country]', country);
   params.set('success_url', `${returnOrigin}/?payment=success&plan=${planId}&session_id={CHECKOUT_SESSION_ID}`);
   params.set('cancel_url', `${returnOrigin}/pricing?payment=cancelled`);
@@ -358,6 +374,8 @@ export async function createStripeCheckoutSession(
       headers: {
         'Authorization': `Bearer ${env.STRIPE_SECRET_KEY}`,
         'Content-Type': 'application/x-www-form-urlencoded',
+        'Stripe-Version': STRIPE_API_VERSION,
+        'Idempotency-Key': idempotencyKey,
       },
       body: params.toString(),
     });
@@ -581,6 +599,7 @@ async function refundStripePayment(env: Env, paymentIntent: string, sessionId: s
     headers: {
       'Authorization': `Bearer ${env.STRIPE_SECRET_KEY}`,
       'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_API_VERSION,
       'Idempotency-Key': `lower-plan-refund-${sessionId}`,
     },
     body: params.toString(),
@@ -672,4 +691,183 @@ async function reverseStripeCharge(env: Env, paymentIntentRaw: unknown, reason: 
 
   console.warn(`[Stripe Webhook] ${reason} on ${paymentIntent}: took back the unused days granted by session ${sessionId}.`);
   return json({ received: true, reversed: reason });
+}
+
+const STRIPE_SESSION_ID_RE = /^cs_(?:test|live)_[A-Za-z0-9_]{8,128}$/;
+
+/**
+ * Verify a Checkout Session after return (`GET /api/stripe/session-status?session_id=cs_...`),
+ * enforcing account ownership before reading ledger credit status and optional Stripe Invoice PDF.
+ */
+export async function handleStripeSessionStatus(
+  request: Request,
+  env: Env,
+  deps: StripeDeps = {},
+): Promise<Response> {
+  const who = await identify(request, env);
+  if (who.error || !who.user) {
+    return json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401);
+  }
+  const url = new URL(request.url);
+  const sessionId = (url.searchParams.get('session_id') || '').trim();
+  if (!STRIPE_SESSION_ID_RE.test(sessionId)) {
+    return json({ ok: false, error: 'Invalid Stripe session_id', code: 'INVALID_SESSION_ID' }, 400);
+  }
+  const cfg = diagnoseStripeConfig(env);
+  if (!cfg.ok) {
+    return json({ ok: false, error: STRIPE_UNAVAILABLE_ERROR, code: 'STRIPE_NOT_CONFIGURED' }, 503);
+  }
+
+  let stripeSession: Record<string, unknown>;
+  try {
+    const res = await (deps.fetcher || fetch)(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=invoice`,
+      {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${env.STRIPE_SECRET_KEY}`,
+          'Stripe-Version': STRIPE_API_VERSION,
+        },
+      },
+    );
+    stripeSession = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      return json({ ok: false, error: 'Checkout session not found', code: 'STRIPE_SESSION_NOT_FOUND' }, res.status === 404 ? 404 : 502);
+    }
+  } catch {
+    return json({ ok: false, error: 'Could not reach Stripe', code: 'STRIPE_UNREACHABLE' }, 502);
+  }
+
+  const callerAccountId = billingId(who.user);
+  const meta = (stripeSession.metadata && typeof stripeSession.metadata === 'object' ? stripeSession.metadata : {}) as Record<string, unknown>;
+  const ownerAccount = String(meta.accountId || stripeSession.client_reference_id || '').trim();
+  const ownerUser = String(meta.userId || '').trim();
+  if (ownerAccount !== callerAccountId && ownerUser !== who.user.id) {
+    return json({ ok: false, error: 'This checkout session belongs to another account.', code: 'FORBIDDEN' }, 403);
+  }
+
+  const now = Date.now();
+  const active = env.LUMINARA_KV ? await readActiveSubscription(env.LUMINARA_KV, callerAccountId, who.user.id, now) : null;
+  let ledgerCredited = false;
+  let ledgerReversed = false;
+  if (env.DB) {
+    try {
+      const ledgerRow = await env.DB.prepare(
+        `SELECT session_id, reversed_at FROM stripe_credited_sessions WHERE session_id = ?`,
+      )
+        .bind(sessionId)
+        .first<{ session_id: string; reversed_at: number | null }>();
+      ledgerCredited = Boolean(ledgerRow && ledgerRow.reversed_at === null);
+      ledgerReversed = Boolean(ledgerRow && ledgerRow.reversed_at !== null);
+    } catch {
+      ledgerCredited = false;
+    }
+  }
+
+  const inv = stripeSession.invoice && typeof stripeSession.invoice === 'object'
+    ? (stripeSession.invoice as { hosted_invoice_url?: unknown; invoice_pdf?: unknown })
+    : null;
+  const rawInvoiceUrl = typeof inv?.hosted_invoice_url === 'string'
+    ? inv.hosted_invoice_url
+    : typeof inv?.invoice_pdf === 'string'
+      ? inv.invoice_pdf
+      : null;
+  const invoiceUrl = rawInvoiceUrl && rawInvoiceUrl.startsWith('https://') ? rawInvoiceUrl : null;
+  const planId = normalizePlanId(typeof meta.planId === 'string' ? meta.planId : active?.plan);
+  const isPaidSession = String(stripeSession.payment_status || '').toLowerCase() === 'paid';
+  const credited = Boolean(
+    !ledgerReversed &&
+      (ledgerCredited ||
+        (isPaidSession && active && active.expiresAt > now && (!meta.planId || normalizePlanId(active.plan) === planId))),
+  );
+
+  return json({
+    ok: true,
+    sessionId,
+    status: String(stripeSession.status || 'unknown'),
+    paymentStatus: String(stripeSession.payment_status || 'unknown'),
+    planId,
+    credited,
+    activeUntil: active?.expiresAt ?? null,
+    invoiceUrl,
+  });
+}
+
+/**
+ * Account billing, monthly runway, free daily quota, and recent payment history (`GET /api/billing/summary`).
+ */
+export async function handleBillingSummary(request: Request, env: Env): Promise<Response> {
+  const who = await identify(request, env);
+  if (who.error || !who.user) {
+    return json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401);
+  }
+  const now = Date.now();
+  const accountId = billingId(who.user);
+  const active = await getActiveSubscription(env, who.user);
+  const activeExpiresAt = typeof active?.expiresAt === 'number' && active.expiresAt > now ? active.expiresAt : null;
+  const planId = activeExpiresAt ? normalizePlanId(active?.plan) : 'free';
+  const ent = entitlementsFor(planId);
+  const cap = await checkPlanMonthlyCap(env, { accountId, plan: planId, now });
+
+  const quotaSnap = await readQuotaSnapshot(env, who.user).catch(() => null);
+  const quotaOk = quotaSnap && quotaSnap.ok ? quotaSnap : null;
+
+  let recentPayments: Array<{ sessionId: string; planId: string; amountTotal: number; currency: string; creditedAt: number; reversed: boolean }> = [];
+  if (env.DB) {
+    try {
+      const rows = await env.DB.prepare(
+        `SELECT session_id, plan_id, amount_total, currency, credited_at, reversed_at
+         FROM stripe_credited_sessions
+         WHERE account_id = ? ORDER BY credited_at DESC LIMIT 10`,
+      )
+        .bind(accountId)
+        .all<{ session_id: string; plan_id: string; amount_total: number; currency: string; credited_at: number; reversed_at: number | null }>();
+      recentPayments = (rows.results || []).map((r) => ({
+        sessionId: r.session_id,
+        planId: r.plan_id,
+        amountTotal: Number(r.amount_total || 0),
+        currency: String(r.currency || 'aud'),
+        creditedAt: Number(r.credited_at || 0),
+        reversed: r.reversed_at !== null && r.reversed_at !== undefined,
+      }));
+    } catch {
+      recentPayments = [];
+    }
+  }
+
+  return json({
+    ok: true,
+    accountId,
+    plan: planId,
+    planTitle: ent.title,
+    isPaid: Boolean(activeExpiresAt && planId !== 'free'),
+    activeUntil: activeExpiresAt,
+    entitlements: {
+      monthlyHostedCapCents: ent.monthlyHostedCapCents,
+      apiKeyRpmLimit: ent.apiKeyRpmLimit,
+      allowedKeyScopes: ent.allowedKeyScopes,
+      domainLimit: ent.domainLimit,
+      mcpDailyCallLimit: ent.mcpDailyCallLimit,
+      shareDailyLimit: ent.shareDailyLimit,
+    },
+    budget: {
+      usedCents: cap.usedCents,
+      capCents: cap.capCents,
+      remainingCents: cap.remainingCents,
+      percentUsed: cap.capCents > 0 ? Math.min(100, Math.round((cap.usedCents / cap.capCents) * 1000) / 10) : 0,
+      hardStopActive: !cap.ok,
+      resetAt: cap.resetAt,
+    },
+    freeQuota: quotaOk
+      ? {
+          auditsUsed: quotaOk.used,
+          auditsLimit: quotaOk.limit,
+          askUsed: quotaOk.askUsed,
+          askLimit: quotaOk.askLimit,
+          resetSec: quotaOk.resetSec,
+        }
+      : null,
+    stripeCheckoutLive: isStripeCheckoutLive(env),
+    recentPayments,
+  });
 }

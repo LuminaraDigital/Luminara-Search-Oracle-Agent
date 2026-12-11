@@ -715,7 +715,7 @@ export class ConfigService {
     await ensureRelayReady();
     const start = Date.now();
     try {
-      const res = await providerFetch('firecrawl', '/scrape', 'https://api.firecrawl.dev/v1/scrape', {
+      const res = await providerFetch('firecrawl', '/scrape', 'https://api.firecrawl.dev/v2/scrape', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

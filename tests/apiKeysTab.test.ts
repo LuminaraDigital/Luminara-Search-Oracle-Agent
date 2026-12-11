@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_STATE_COPY,
   REVEAL_ONCE_WARNING,
+  buildLuminaraInferenceCurl,
   formatKeyRow,
+  formatUsdCents,
   parseApiKeyList,
   redactKey,
 } from '../components/settings/tabs/apiKeysTabUtils';
@@ -70,5 +72,35 @@ describe('ApiKeysTab pure logic', () => {
     expect(row.lastUsedAt).toBeNull();
     expect(typeof row.id).toBe('string');
     expect(Object.keys(row).sort()).toEqual(['createdAt', 'id', 'lastUsedAt', 'name', 'prefix']);
+  });
+
+  it('parses scoped metadata when present and builds curl & USD formatting helpers', () => {
+    const rows = parseApiKeyList({
+      keys: [
+        {
+          id: 'apk_2',
+          name: 'Scoped Agent',
+          prefix: 'lm_live_zyxw',
+          createdAt: 100,
+          lastUsedAt: 200,
+          scopes: ['mcp:free', 'inference:free'],
+          expiresAt: 999999999,
+          rpmLimit: 20,
+          monthlyBudgetCents: 1500,
+        },
+      ],
+    });
+    expect(rows[0].scopes).toEqual(['mcp:free', 'inference:free']);
+    expect(rows[0].expiresAt).toBe(999999999);
+    expect(rows[0].rpmLimit).toBe(20);
+    expect(rows[0].monthlyBudgetCents).toBe(1500);
+
+    const curl = buildLuminaraInferenceCurl('https://luminarasuite.com/', 'lm_live_demo');
+    expect(curl).toContain('https://luminarasuite.com/api/providers/luminara/v1/chat/completions');
+    expect(curl).toContain('Bearer lm_live_demo');
+    expect(curl).toContain('"model":"luminara-code"');
+
+    expect(formatUsdCents(1500)).toBe('$15.00');
+    expect(formatUsdCents(0)).toBe('$0.00');
   });
 });

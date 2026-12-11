@@ -55,7 +55,13 @@ import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.model.IdeaCard
 import com.luminarasuite.app.core.model.IdeaCreateRequest
 import com.luminarasuite.app.core.model.IdeaSummary
+import com.luminarasuite.app.core.model.extractFirstPublicUrl
+import com.luminarasuite.app.core.model.normalizePublicBrowserUrl
+import com.luminarasuite.app.core.network.BrowserMeshGateway
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
+import com.luminarasuite.app.feature.browser.PairedBrowserCheckCard
+import com.luminarasuite.app.feature.browser.RenderedCheckUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,13 +83,24 @@ data class ScoutUiState(
     val savedToStudio: Boolean = false,
     val isReported: Boolean = false,
     val drafts: List<IdeaSummary> = emptyList(),
+    val browserNodeOnline: Boolean = false,
+    val renderedCheck: RenderedCheckUiState = RenderedCheckUiState(),
 )
 
 class ScoutViewModel(
     private val repository: LuminaraRepository,
+    private val browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ScoutUiState())
     val uiState: StateFlow<ScoutUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            browserMesh.statusFlow.collect { status ->
+                _uiState.update { it.copy(browserNodeOnline = status?.online == true) }
+            }
+        }
+    }
 
     fun updateIdea(value: String) =
         _uiState.update { it.copy(idea = value.take(MAX_IDEA_CHARS), errorMessage = null) }
@@ -155,6 +172,62 @@ class ScoutViewModel(
             _uiState.update { it.copy(savedToStudio = true) }
         }
     }
+
+    fun runRenderedCompetitorCheck(rawUrl: String? = null) {
+        val candidate =
+            rawUrl?.trim()?.takeIf { it.isNotEmpty() }
+                ?: extractFirstPublicUrl(_uiState.value.competitors)
+                ?: _uiState.value.card?.competitorCitation?.snapshots?.firstOrNull()?.hostname
+        val normalizedUrl = candidate?.let(::normalizePublicBrowserUrl)
+        if (normalizedUrl == null) {
+            _uiState.update {
+                it.copy(
+                    renderedCheck =
+                    RenderedCheckUiState(
+                        errorMessage = "Enter a valid competitor domain or URL first.",
+                    ),
+                )
+            }
+            return
+        }
+        val online = browserMesh.statusFlow.value?.online == true
+        if (!online) {
+            _uiState.update {
+                it.copy(
+                    renderedCheck =
+                    RenderedCheckUiState(
+                        targetUrl = normalizedUrl,
+                        fallbackNote =
+                        "Paired browser is offline. Competitor snapshots use hosted Worker crawl only.",
+                    ),
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(isRunning = true, targetUrl = normalizedUrl))
+        }
+        viewModelScope.launch {
+            browserMesh.runRenderedAudit(normalizedUrl)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(renderedCheck = RenderedCheckUiState(targetUrl = normalizedUrl, result = res))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            renderedCheck =
+                            RenderedCheckUiState(
+                                targetUrl = normalizedUrl,
+                                fallbackNote =
+                                "${err.message ?: "Paired browser unavailable."} Hosted Worker crawl remains active.",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
 }
 
 private fun ideaAsSource(card: IdeaCard): String =
@@ -171,6 +244,7 @@ fun ScoutScreen(
     isSignedIn: Boolean,
     onSignIn: () -> Unit,
     onAuditDomain: (String?) -> Unit,
+    onOpenBrowserVm: (String?) -> Unit = {},
     onShareLink: suspend (String, String?) -> Result<String> = { _, _ ->
         Result.failure(IllegalStateException("Sign in to create a link."))
     },
@@ -208,6 +282,11 @@ fun ScoutScreen(
             IdeaForm(state = state, viewModel = viewModel)
         }
 
+        PairedBrowserCheckCard(
+            state = state.renderedCheck,
+            onOpenBrowserVm = { url -> onOpenBrowserVm(url) },
+        )
+
         state.errorMessage?.let {
             WorkbenchCard(railColor = LuminaraColors.ErrorRed) {
                 Text(text = it, style = LuminaraTextStyles.Body, color = LuminaraColors.ErrorRed)
@@ -224,9 +303,11 @@ fun ScoutScreen(
                 card = card,
                 savedToStudio = state.savedToStudio,
                 isReported = state.isReported,
+                browserNodeOnline = state.browserNodeOnline,
                 onReport = viewModel::reportCard,
                 onSendToStudio = viewModel::sendToStudio,
                 onAudit = { onAuditDomain(null) },
+                onRenderedCheck = viewModel::runRenderedCompetitorCheck,
                 onShare = {
                     val text = ideaAsSource(card)
                     scope.launch {
@@ -317,6 +398,19 @@ private fun IdeaForm(
             enabled = state.idea.isNotBlank() && !state.isBuilding,
             testTag = "scout_build_button",
         )
+        if (state.browserNodeOnline && state.competitors.isNotBlank()) {
+            GhostPillButton(
+                text = if (state.renderedCheck.isRunning) {
+                    "Rendering Competitor..."
+                } else {
+                    "Run Live Rendered Check via Paired Browser"
+                },
+                onClick = { viewModel.runRenderedCompetitorCheck() },
+                enabled = !state.renderedCheck.isRunning && !state.isBuilding,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "scout_rendered_check_button",
+            )
+        }
         state.cardsLeft?.let {
             Text(text = "$it cards left today", style = LuminaraTextStyles.Body.copy(fontSize = 12.sp))
         }
@@ -328,9 +422,11 @@ private fun IdeaCardView(
     card: IdeaCard,
     savedToStudio: Boolean,
     isReported: Boolean,
+    browserNodeOnline: Boolean,
     onReport: () -> Unit,
     onSendToStudio: () -> Unit,
     onAudit: () -> Unit,
+    onRenderedCheck: (String) -> Unit,
     onShare: () -> Unit,
 ) {
     WorkbenchCard(emphasized = true) {
@@ -364,6 +460,16 @@ private fun IdeaCardView(
                         maxLines = 1,
                     )
                     MeasurementStatusBadge(snapshot.fetchStatus)
+                }
+            }
+            if (browserNodeOnline) {
+                val firstHost = card.competitorCitation.snapshots.first().hostname
+                if (firstHost.isNotBlank()) {
+                    GhostPillButton(
+                        text = "Run Live Rendered Check via Paired Browser",
+                        onClick = { onRenderedCheck(firstHost) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

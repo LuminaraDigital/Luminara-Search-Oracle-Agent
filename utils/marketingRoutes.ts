@@ -50,6 +50,7 @@ const PATH_ALIASES: Record<string, AppView> = {
   contact: AppView.CONTACT,
   'contact.html': AppView.CONTACT,
   'delete-account': AppView.DELETE_ACCOUNT,
+  device: AppView.DEVICE_APPROVE,
   terms: AppView.TERMS,
   'terms-of-service': AppView.TERMS,
   tos: AppView.TERMS,
@@ -87,6 +88,7 @@ const HASH_TO_VIEW: Record<string, AppView> = {
   'ENQUIRY-DESK': AppView.ENQUIRY_DESK,
   BROWSER: AppView.BROWSER_VM,
   'BROWSER-VM': AppView.BROWSER_VM,
+  DEVICE: AppView.DEVICE_APPROVE,
 };
 
 /**

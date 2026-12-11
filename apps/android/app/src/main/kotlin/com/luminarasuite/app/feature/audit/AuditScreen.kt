@@ -65,9 +65,14 @@ import com.luminarasuite.app.core.model.CrewResult
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ReadinessCheck
 import com.luminarasuite.app.core.model.auditUsageLine
+import com.luminarasuite.app.core.model.normalizePublicBrowserUrl
 import com.luminarasuite.app.core.network.AuditRead
+import com.luminarasuite.app.core.network.BrowserMeshGateway
 import com.luminarasuite.app.core.network.InstantAuditReport
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
+import com.luminarasuite.app.feature.browser.PairedBrowserCheckCard
+import com.luminarasuite.app.feature.browser.RenderedCheckUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,13 +90,24 @@ data class AuditUiState(
     val isExplaining: Boolean = false,
     val aiRead: AuditRead? = null,
     val savedToStudio: Boolean = false,
+    val browserNodeOnline: Boolean = false,
+    val renderedCheck: RenderedCheckUiState = RenderedCheckUiState(),
 )
 
 class AuditViewModel(
     private val repository: LuminaraRepository,
+    private val browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AuditUiState())
     val uiState: StateFlow<AuditUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            browserMesh.statusFlow.collect { status ->
+                _uiState.update { it.copy(browserNodeOnline = status?.online == true) }
+            }
+        }
+    }
 
     fun updateDomainInput(value: String) {
         _uiState.update { it.copy(domainInput = value, errorMessage = null) }
@@ -223,8 +239,50 @@ class AuditViewModel(
                 errorMessage = null,
                 aiRead = null,
                 savedToStudio = false,
+                renderedCheck = RenderedCheckUiState(),
             )
         }
+    }
+
+    fun runLiveRenderedCheck(overrideUrl: String? = null) {
+        val raw = (overrideUrl ?: _uiState.value.domainInput).trim()
+        val normalizedUrl = normalizePublicBrowserUrl(raw)
+        if (normalizedUrl == null) {
+            _uiState.update {
+                it.copy(renderedCheck = RenderedCheckUiState(errorMessage = "Enter a valid public domain or URL."))
+            }
+            return
+        }
+        if (browserMesh.statusFlow.value?.online != true) {
+            fallbackToHostedAudit(raw, normalizedUrl, "Paired browser is offline. Running hosted Worker crawl instead.")
+            return
+        }
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(isRunning = true, targetUrl = normalizedUrl))
+        }
+        viewModelScope.launch {
+            browserMesh.runRenderedAudit(normalizedUrl)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(renderedCheck = RenderedCheckUiState(targetUrl = normalizedUrl, result = res))
+                    }
+                }
+                .onFailure { err ->
+                    val prefix = err.message ?: "Paired browser unavailable."
+                    fallbackToHostedAudit(raw, normalizedUrl, "$prefix Falling back to hosted Worker crawl.")
+                }
+        }
+    }
+
+    private fun fallbackToHostedAudit(
+        rawDomain: String,
+        normalizedUrl: String,
+        note: String,
+    ) {
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(targetUrl = normalizedUrl, fallbackNote = note))
+        }
+        runAudit(rawDomain)
     }
 }
 
@@ -282,6 +340,7 @@ fun AuditScreen(
     signedIn: Boolean = false,
     onSignIn: () -> Unit = {},
     onAskAbout: (String) -> Unit = {},
+    onOpenBrowserVm: (String?) -> Unit = {},
     onShareLink: suspend (String, String?) -> Result<String> = { _, _ ->
         Result.failure(IllegalStateException("Sign in to create a link."))
     },
@@ -343,7 +402,25 @@ fun AuditScreen(
                 enabled = !state.isLoading,
                 testTag = "run_audit_button",
             )
+            if (state.browserNodeOnline) {
+                GhostPillButton(
+                    text = if (state.renderedCheck.isRunning) {
+                        "Rendering in Paired Browser..."
+                    } else {
+                        "Run Live Rendered Check via Paired Browser"
+                    },
+                    onClick = { viewModel.runLiveRenderedCheck() },
+                    enabled = !state.renderedCheck.isRunning && !state.isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "audit_rendered_check_button",
+                )
+            }
         }
+
+        PairedBrowserCheckCard(
+            state = state.renderedCheck,
+            onOpenBrowserVm = { url -> onOpenBrowserVm(url) },
+        )
 
         if (state.isLoading || state.report != null) {
             ProbeWell(

@@ -18,6 +18,8 @@ export interface Env extends DataPlaneEnv {
    * When unset or empty, `/desktop/windows` redirects to GitHub Releases.
    */
   DESKTOP_RELEASES?: R2Bucket;
+  /** Optional R2 bucket for strictly opt-in, redacted Apache-2.0 model trajectories. */
+  TRAINING_TRACES_R2?: R2Bucket;
   /** Override GitHub repo slug for desktop download fallback (owner/name). */
   DESKTOP_GITHUB_REPO?: string;
   BOT_TOKEN?: string;
@@ -112,6 +114,10 @@ export interface Env extends DataPlaneEnv {
   OLLAMA_API_KEY?: string;
   /** Sovereign Ollama endpoint override (e.g. https://my-ollama.internal:11434). Defaults to https://ollama.com */
   OLLAMA_BASE_URL?: string;
+  /** Hardened Luminara Edge Gateway URL (luminara-code-distill Worker), e.g. https://edge.luminara.digital */
+  LUMINARA_EDGE_URL?: string;
+  /** Internal service Bearer token shared with LUMINARA_EDGE_URL (wrangler secret put). */
+  LUMINARA_EDGE_SERVICE_TOKEN?: string;
   TAVILY_API_KEY?: string;
   /**
    * Free-check live answer samples (Tavily include_answer) per UTC day, all callers.
@@ -268,6 +274,10 @@ export interface Env extends DataPlaneEnv {
   MEMORY_RECALL_V2?: string;
   /** When "true", chat facts are extracted by a model into typed kinds (worker/memoryExtract.ts); the regex stays as fallback. */
   MEMORY_LLM_EXTRACT?: string;
+  /** When "true", memory writes respect trust tiers: a lower source cannot change, confirm or delete a higher one (worker/memoryTrust.ts). */
+  MEMORY_TRUST_WRITES?: string;
+  /** When "true", recalled memory is labelled by where it came from and the honesty check trusts only the owner's facts (worker/memoryTrust.ts). */
+  MEMORY_TRUST_LABELS?: string;
   AUDIT_QUEUE_ENABLED?: string;
   /** Google PageSpeed Insights API key (optional hosted). */
   PAGESPEED_API_KEY?: string;
@@ -299,13 +309,42 @@ export interface Env extends DataPlaneEnv {
    */
   CREW_SOCIAL_ENABLED?: string;
   /**
-   * "true" offers the Orbit app shell (Track TM1) to web accounts created on or after
+   * "true" offers the Orbit app shell to web accounts created on or after
    * ORBIT_SHELL_SINCE. Off, absent or any other value: everyone keeps the current app.
    * Staging is "true". Production stays "false" until the owner turns it on.
    */
   ORBIT_SHELL?: string;
   /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
   ORBIT_SHELL_SINCE?: string;
+  /**
+   * "true" adds the mission-control stage, command bar, week tiles, character motion, receipt seal and
+   * decision cards to Home. Only matters while the shell is on. Off, absent or any other value: Home
+   * has none of them. Staging is "true".
+   */
+  ORBIT_STAGE?: string;
+  /**
+   * "true" turns on GET /api/activity, the Orbit Home feed. Off, absent or any other value:
+   * the route answers 404 like an unknown route. Staging is "true". Production stays "false".
+   */
+  ORBIT_ACTIVITY?: string;
+  /**
+   * "true" puts the Orbit shell inside the Telegram Mini App and lets the bot send Orbit cards
+   * (/home and the approval push). Only matters while ORBIT_SHELL is on. Off, absent or any other
+   * value: the Mini App and the bot behave as before. Staging is "true". Production stays "false".
+   */
+  ORBIT_TELEGRAM?: string;
+  /**
+   * "true" lets the Android app show Orbit. /api/health reports `orbit.android` as true only
+   * when this and ORBIT_ACTIVITY are both on; it does not depend on ORBIT_SHELL or the web's account-age day.
+   * Staging is "true". Production stays "false".
+   */
+  ORBIT_ANDROID?: string;
+  /**
+   * "true" turns on per-project approval rules: publish, spend, send and delete ask by
+   * default, and the Rules API and panel work. It changes what connected agents may do and needs
+   * migration 0073 first. Off, absent or any other value: governance is exactly as before.
+   */
+  ORBIT_RULES?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

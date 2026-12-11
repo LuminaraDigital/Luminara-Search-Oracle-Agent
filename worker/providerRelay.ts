@@ -2,10 +2,16 @@ import type { Env } from './env';
 import { billingId, fetchWithTimeout, identify, json } from './workerUtils';
 import { mintScoutReceipt } from './referrals';
 import { scoutEvidenceDomain } from '../services/referrals/rules';
-import { isUserSubscribed, checkHostedQuota, QUOTA_CAPACITY_ERROR, refundMeteredQuota, type QuotaStatus } from './quotaMiddleware';
+import { getActiveSubscription, checkHostedQuota, QUOTA_CAPACITY_ERROR, refundMeteredQuota, type QuotaStatus } from './quotaMiddleware';
 import { sameSiteHost } from '../services/audit/sameSiteHost';
 import { noteAuditRunSuccess, requestTargetHost, takeAuditRunCall } from './auditScoutRun';
 import { requireApiAccess } from './apiAccess';
+import { resolveRequestApiKey, type ApiKeyIdentity } from './apiKeyService';
+import { bearerFromAuthorization } from './firebaseAuth';
+import { checkPlanMonthlyCap, recordCostEvent, recordTokenUsageCost } from './budgets';
+import { captureOptInTrajectory, isCleanRoomTrainingEligible } from './trainingFlywheel';
+import { enforceDualKeySlidingLimit, withRateLimitHeaders } from './securityHardening';
+import { entitlementsFor, normalizePlanId, type ApiKeyScope } from '../services/plans/planEntitlements';
 import {
   WORKERS_AI_FALLBACK_PROVIDER,
   runWorkersAiChatFallback,
@@ -95,7 +101,7 @@ export function isPathAllowed(spec: { allow: string[] } | undefined, subPath: st
 
 /** OpenAI-compatible chat completion paths that get hosted token caps. */
 export function isChatCompletionsPath(providerId: string, subPath: string): boolean {
-  if (providerId === 'ollama') {
+  if (providerId === 'ollama' || providerId === 'luminara') {
     return subPath === '/v1/chat/completions' || subPath === '/api/chat' || subPath === '/api/generate';
   }
   return subPath === '/chat/completions';
@@ -143,6 +149,57 @@ export function upstreamErrorExcerpt(bodyText: string): { code: string | null; t
   };
 }
 
+/**
+ * Synthesize OpenAI-compatible SSE frames from a firewall-buffered JSON completion
+ * so callers requesting stream:true on luminara still flow through the Edge 422 firewall.
+ */
+export function jsonCompletionToOpenAiSse(payload: Record<string, unknown>): string {
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  const id = typeof safePayload.id === 'string' && safePayload.id ? safePayload.id : `chatcmpl-${crypto.randomUUID()}`;
+  const created = typeof safePayload.created === 'number' && Number.isFinite(safePayload.created)
+    ? safePayload.created
+    : Math.floor(Date.now() / 1000);
+  const model = typeof safePayload.model === 'string' && safePayload.model ? safePayload.model : 'luminara-code';
+  const choicesRaw = Array.isArray(safePayload.choices) ? safePayload.choices : [];
+  const first = (choicesRaw[0] && typeof choicesRaw[0] === 'object' ? choicesRaw[0] : {}) as {
+    message?: { content?: unknown; tool_calls?: unknown; reasoning_content?: unknown };
+    finish_reason?: unknown;
+  };
+  const msg = first.message ?? {};
+  const content = typeof msg.content === 'string' ? msg.content : '';
+  const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
+  const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : undefined;
+  const finishReason = typeof first.finish_reason === 'string' && first.finish_reason ? first.finish_reason : 'stop';
+
+  const delta: Record<string, unknown> = { role: 'assistant', content };
+  if (reasoning) delta.reasoning_content = reasoning;
+  if (toolCalls && toolCalls.length > 0) {
+    delta.tool_calls = toolCalls.map((tc, idx) => ({
+      index: idx,
+      ...(tc && typeof tc === 'object' ? (tc as Record<string, unknown>) : {}),
+    }));
+  }
+
+  return [
+    `data: ${JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    })}\n\n`,
+    `data: ${JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model,
+      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+      ...(safePayload.usage ? { usage: safePayload.usage } : {}),
+    })}\n\n`,
+    'data: [DONE]\n\n',
+  ].join('');
+}
+
 export const PROVIDERS: Record<string, ProviderSpec> = {
   groq: {
     base: 'https://api.groq.com/openai/v1',
@@ -181,6 +238,22 @@ export const PROVIDERS: Record<string, ProviderSpec> = {
     auth: (env, h) => {
       if (!env.OLLAMA_API_KEY) return { ok: false };
       h.set('Authorization', `Bearer ${env.OLLAMA_API_KEY}`);
+      return { ok: true };
+    },
+    byok: (key, h) => {
+      h.set('Authorization', `Bearer ${key}`);
+      return {};
+    },
+  },
+  luminara: {
+    base: (env: Env) => String(env.LUMINARA_EDGE_URL || '').trim().replace(/\/+$/, ''),
+    allow: ['/v1/chat/completions', '/v1/models'],
+    auth: (env, h) => {
+      const edgeUrl = String(env.LUMINARA_EDGE_URL || '').trim();
+      const serviceToken = String(env.LUMINARA_EDGE_SERVICE_TOKEN || '').trim();
+      if (!edgeUrl || !serviceToken) return { ok: false };
+      h.set('Authorization', `Bearer ${serviceToken}`);
+      h.set('X-Luminara-Service-Caller', 'luminara-suite');
       return { ok: true };
     },
     byok: (key, h) => {
@@ -230,7 +303,7 @@ export const PROVIDERS: Record<string, ProviderSpec> = {
     byok: (key, _h, body) => ({ body: { ...(body as object), api_key: key } }),
   },
   firecrawl: {
-    base: 'https://api.firecrawl.dev/v1',
+    base: 'https://api.firecrawl.dev/v2',
     // /crawl is paid-tier only on hosted keys (see proxyProvider).
     allow: ['/scrape', '/crawl', '/map'],
     auth: (env, h) => {
@@ -461,9 +534,49 @@ export async function proxyProvider(
   let auditDomain = '';
   let paidSubscriber = false;
   let fallbackAccountId = 'anon';
+  let activePlan = 'free';
+  let apiKeyIdentity: ApiKeyIdentity | null = null;
+  let apiKeyRateHeaders: Record<string, string> | undefined;
+
+  const isProLuminaraBody = (payload: unknown): boolean => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+    const model = String((payload as { model?: unknown }).model || '').trim().toLowerCase();
+    return model.startsWith('luminara-pro');
+  };
+
+  const scopeForRequest = (isProLuminara: boolean): ApiKeyScope | null => {
+    if (providerId === 'dataforseo') return 'seo:audit';
+    if (providerId === 'tavily' || providerId === 'firecrawl' || providerId === 'exa' || providerId === 'typesafe') {
+      return 'tools:managed';
+    }
+    if (providerId === 'nim' || providerId === 'openrouter' || providerId === 'ollama' || isProLuminara) {
+      return 'inference:invoke';
+    }
+    if (providerId === 'groq' || providerId === 'luminara' || providerId === 'gemini') return 'inference:free';
+    return null;
+  };
+
+  const hasRequiredScope = (needed: ApiKeyScope | null): boolean => {
+    if (!needed || !apiKeyIdentity) return true;
+    if (needed === 'inference:free') {
+      return apiKeyIdentity.scopes.includes('inference:free') || apiKeyIdentity.scopes.includes('inference:invoke');
+    }
+    return apiKeyIdentity.scopes.includes(needed);
+  };
 
   if (!userKey) {
-    const who = await identify(request, env);
+    const bearer = bearerFromAuthorization(request.headers.get('authorization'));
+    let who: { user: import('./userTypes').HostedIdentity | null; error?: string };
+    if (bearer && bearer.startsWith('lm_live_')) {
+      apiKeyIdentity = await resolveRequestApiKey(request, env, bearer);
+      if (!apiKeyIdentity) {
+        return json({ ok: false, error: 'Invalid, expired, or revoked API key.', code: 'AUTH_REQUIRED' }, 401);
+      }
+      who = { user: apiKeyIdentity.user };
+    } else {
+      who = await identify(request, env);
+    }
+
     if (who.error) {
       return json(
         {
@@ -486,12 +599,40 @@ export async function proxyProvider(
       );
     }
 
-    // Business AI Paywall Tier Policy:
-    // - Groq Cloud LPU is free (subject to daily free quota).
-    // - NVIDIA NIM Enterprise, Sovereign Ollama, and OpenRouter are behind our Paid Tier!
-    const isPaidSubscriber = await isUserSubscribed(env, who.user);
+    const activeSub = await getActiveSubscription(env, who.user);
+    activePlan = normalizePlanId(activeSub?.plan);
+    const isPaidSubscriber = Boolean(activeSub && activePlan !== 'free');
     paidSubscriber = isPaidSubscriber;
+    const planEnt = entitlementsFor(activePlan);
     fallbackAccountId = who.user ? (scoutAccountId || billingId(who.user)) : `anon:${(clientIp(request) || '').trim() || 'unknown'}`;
+
+    if (apiKeyIdentity) {
+      const neededScope = scopeForRequest(false);
+      if (!hasRequiredScope(neededScope)) {
+        return json(
+          {
+            ok: false,
+            error: `API key lacks required scope "${neededScope}".`,
+            code: 'SCOPE_REQUIRED',
+            requiredScope: neededScope,
+          },
+          403,
+        );
+      }
+      const rpmCap = apiKeyIdentity.rpmLimit ?? planEnt.apiKeyRpmLimit;
+      if (rpmCap > 0) {
+        const keyRate = await enforceDualKeySlidingLimit(env, {
+          action: `apikey_relay_${apiKeyIdentity.keyId}`,
+          uid: apiKeyIdentity.keyId,
+          ip: (clientIp(request) || '').trim() || 'unknown',
+          maxRequests: rpmCap,
+          windowSeconds: 60,
+        });
+        if (!keyRate.ok) return keyRate.response;
+        apiKeyRateHeaders = keyRate.headers;
+      }
+    }
+
     const PAID_TIER_PROVIDERS = new Set(['nim', 'ollama', 'openrouter', 'dataforseo']);
     if (!isPaidSubscriber && PAID_TIER_PROVIDERS.has(providerId)) {
       return json(
@@ -528,6 +669,36 @@ export async function proxyProvider(
         402,
         { 'X-Quota-Tier': 'paid_required' }
       );
+    }
+
+    if (who.user && (isPaidSubscriber || apiKeyIdentity?.monthlyBudgetCents)) {
+      const capCheck = await checkPlanMonthlyCap(env, {
+        accountId: billingId(who.user),
+        plan: activePlan,
+        apiKeyId: apiKeyIdentity?.keyId,
+        apiKeyMonthlyBudgetCents: apiKeyIdentity?.monthlyBudgetCents,
+        failClosedOnMissingDb: true,
+      });
+      if (!capCheck.ok) {
+        return json(
+          {
+            ok: false,
+            error:
+              capCheck.code === 'API_KEY_BUDGET_CAP_REACHED'
+                ? 'API key monthly spend limit reached.'
+                : 'Monthly hosted AI runway reached for this billing cycle. Upgrade your plan or use BYOK.',
+            code: capCheck.code,
+            plan: capCheck.plan,
+            capCents: capCheck.capCents,
+            usedCents: capCheck.usedCents,
+            remainingCents: 0,
+            resetAt: capCheck.resetAt,
+            upgrade: true,
+          },
+          402,
+          { 'X-Quota-Tier': 'budget_cap_reached' },
+        );
+      }
     }
 
     if (who.user && !jevCall) {
@@ -577,9 +748,280 @@ export async function proxyProvider(
     }
   }
 
+  const requestedModel = (): string | null => {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    const rawModel = (body as { model?: unknown }).model;
+    return typeof rawModel === 'string' && rawModel.trim() ? rawModel.trim() : null;
+  };
+
+  const nonChatUnitCents = (prov: string, sp: string): number => {
+    if (prov === 'dataforseo') return 2;
+    if (prov === 'firecrawl' && (sp === '/crawl' || sp.startsWith('/crawl/'))) return 5;
+    if (prov === 'tavily' || prov === 'firecrawl' || prov === 'exa' || prov === 'gemini' || prov === 'typesafe') {
+      return 1;
+    }
+    return 0;
+  };
+
   const deliver = async (response: Response): Promise<Response> => {
     if (auditCoveredToken && response.ok) await noteAuditRunSuccess(env, auditCoveredToken);
-    return response;
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    const luminaraBufferedSse =
+      providerId === 'luminara' &&
+      isChatCompletionsPath(providerId, subPath) &&
+      Boolean(body && typeof body === 'object' && !Array.isArray(body) && (body as { stream?: unknown }).stream === true) &&
+      response.ok &&
+      ct.includes('application/json');
+
+    if (response.ok && isChatCompletionsPath(providerId, subPath) && ct.includes('application/json') && (luminaraBufferedSse || (!userKey && scoutAccountId))) {
+      try {
+        const parsed = (await response.clone().json()) as Record<string, unknown> & {
+          model?: unknown;
+          x_fallback?: unknown;
+          choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown } }>;
+          usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+        };
+        if (!userKey && scoutAccountId) {
+          const responseModel = typeof parsed?.model === 'string' && parsed.model.trim() ? parsed.model.trim() : null;
+          const isFallbackResponse = response.headers.has('x-provider-fallback') || Boolean(parsed?.x_fallback);
+          const resolvedModel = responseModel ?? requestedModel();
+          const pTok = Number(parsed?.usage?.prompt_tokens ?? 0);
+          const cTok = Number(parsed?.usage?.completion_tokens ?? 0);
+          if ((Number.isFinite(pTok) && pTok > 0) || (Number.isFinite(cTok) && cTok > 0)) {
+            await recordTokenUsageCost(env, {
+              accountId: scoutAccountId,
+              provider: providerId,
+              modelId: resolvedModel,
+              promptTokens: pTok,
+              completionTokens: cTok,
+              apiKeyId: apiKeyIdentity?.keyId,
+            });
+          }
+          if (
+            !isFallbackResponse &&
+            responseModel &&
+            isCleanRoomTrainingEligible(providerId, responseModel) &&
+            body &&
+            typeof body === 'object' &&
+            !Array.isArray(body) &&
+            Array.isArray((body as { messages?: unknown }).messages) &&
+            parsed?.choices?.[0]?.message
+          ) {
+            await captureOptInTrajectory(env, {
+              accountId: scoutAccountId,
+              provider: providerId,
+              modelId: responseModel,
+              requestMessages: (body as { messages: unknown[] }).messages,
+              requestTools: (body as { tools?: unknown }).tools,
+              assistantContent: parsed.choices[0].message.content ?? '',
+              assistantToolCalls: parsed.choices[0].message.tool_calls,
+              byok: false,
+            }).catch(() => undefined);
+          }
+        }
+        if (luminaraBufferedSse) {
+          await response.body?.cancel?.().catch(() => undefined);
+          const sseHeaders = new Headers(response.headers);
+          sseHeaders.set('content-type', 'text/event-stream; charset=utf-8');
+          sseHeaders.set('cache-control', 'no-cache');
+          sseHeaders.delete('content-length');
+          const sseRes = new Response(jsonCompletionToOpenAiSse(parsed), {
+            status: 200,
+            headers: sseHeaders,
+          });
+          return apiKeyRateHeaders ? withRateLimitHeaders(sseRes, apiKeyRateHeaders) : sseRes;
+        }
+      } catch {
+        /* usage metering must never break a completed response */
+      }
+      if (!userKey && scoutAccountId) {
+        return apiKeyRateHeaders ? withRateLimitHeaders(response, apiKeyRateHeaders) : response;
+      }
+    } else if (!userKey && response.ok && scoutAccountId) {
+      if (isChatCompletionsPath(providerId, subPath) && ct.includes('text/event-stream') && response.body) {
+        const accountForStream = scoutAccountId;
+        const keyForStream = apiKeyIdentity?.keyId;
+        const fallbackModel = requestedModel();
+        const requestBodyObj =
+          body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+        const decoder = new TextDecoder();
+        let lineBuf = '';
+        let charsSeen = 0;
+        let streamModel: string | null = fallbackModel;
+        let usagePrompt = 0;
+        let usageCompletion = 0;
+        let streamText = '';
+        let isFallbackStream = response.headers.has('x-provider-fallback');
+        const toolCallAcc = new Map<
+          number,
+          { id: string; type: string; function: { name: string; arguments: string } }
+        >();
+        const MAX_STREAM_CAPTURE_CHARS = 32_768;
+        const inspectSseLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const rawJson = trimmed.slice(5).trim();
+          if (!rawJson || rawJson === '[DONE]') return;
+          charsSeen += rawJson.length;
+          try {
+            const ev = JSON.parse(rawJson) as {
+              model?: unknown;
+              x_fallback?: unknown;
+              usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+              choices?: Array<{
+                delta?: {
+                  content?: unknown;
+                  tool_calls?: Array<{
+                    index?: unknown;
+                    id?: unknown;
+                    type?: unknown;
+                    function?: { name?: unknown; arguments?: unknown };
+                  }>;
+                };
+              }>;
+            };
+            if (typeof ev.model === 'string' && ev.model) streamModel = ev.model;
+            if (ev.x_fallback) isFallbackStream = true;
+            const pt = Number(ev.usage?.prompt_tokens ?? 0);
+            const ctTok = Number(ev.usage?.completion_tokens ?? 0);
+            if (Number.isFinite(pt) && pt > 0) usagePrompt = pt;
+            if (Number.isFinite(ctTok) && ctTok > 0) usageCompletion = ctTok;
+            const delta = ev.choices?.[0]?.delta;
+            if (typeof delta?.content === 'string' && streamText.length < MAX_STREAM_CAPTURE_CHARS) {
+              streamText += delta.content.slice(0, MAX_STREAM_CAPTURE_CHARS - streamText.length);
+            }
+            if (Array.isArray(delta?.tool_calls)) {
+              for (const tc of delta.tool_calls) {
+                const idx = typeof tc.index === 'number' && tc.index >= 0 ? tc.index : 0;
+                if (toolCallAcc.size >= 16 && !toolCallAcc.has(idx)) continue;
+                const existing = toolCallAcc.get(idx) ?? {
+                  id: '',
+                  type: 'function',
+                  function: { name: '', arguments: '' },
+                };
+                if (typeof tc.id === 'string' && tc.id) existing.id = tc.id;
+                if (typeof tc.type === 'string' && tc.type) existing.type = tc.type;
+                if (typeof tc.function?.name === 'string' && tc.function.name) {
+                  existing.function.name += tc.function.name;
+                }
+                if (typeof tc.function?.arguments === 'string' && existing.function.arguments.length < 8_192) {
+                  existing.function.arguments += tc.function.arguments;
+                }
+                toolCallAcc.set(idx, existing);
+              }
+            }
+          } catch {
+            /* ignore partial/non-JSON SSE frames */
+          }
+        };
+        let streamFinalized = false;
+        const finalizeStream = async (completedNormally: boolean) => {
+          if (streamFinalized) return;
+          streamFinalized = true;
+          lineBuf += decoder.decode();
+          if (lineBuf.trim()) inspectSseLine(lineBuf);
+          if (usagePrompt > 0 || usageCompletion > 0 || charsSeen > 0) {
+            const finalCompletion = usageCompletion > 0 ? usageCompletion : Math.max(1, Math.ceil(charsSeen / 4));
+            const finalPrompt = usagePrompt > 0 ? usagePrompt : 100;
+            try {
+              await recordTokenUsageCost(env, {
+                accountId: accountForStream,
+                provider: providerId,
+                modelId: streamModel,
+                promptTokens: finalPrompt,
+                completionTokens: finalCompletion,
+                apiKeyId: keyForStream,
+              });
+            } catch {
+              /* stream meter failures must not fail a delivered stream */
+            }
+          }
+          const assistantToolCalls = Array.from(toolCallAcc.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([, v]) => v);
+          if (
+            completedNormally &&
+            !isFallbackStream &&
+            (streamText.trim().length > 0 || assistantToolCalls.length > 0) &&
+            streamModel &&
+            isCleanRoomTrainingEligible(providerId, streamModel) &&
+            requestBodyObj &&
+            Array.isArray(requestBodyObj.messages)
+          ) {
+            await captureOptInTrajectory(env, {
+              accountId: accountForStream,
+              provider: providerId,
+              modelId: streamModel,
+              requestMessages: requestBodyObj.messages,
+              requestTools: requestBodyObj.tools,
+              assistantContent: streamText,
+              ...(assistantToolCalls.length > 0 ? { assistantToolCalls } : {}),
+              byok: false,
+            }).catch(() => undefined);
+          }
+        };
+        const meterStream = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            controller.enqueue(chunk);
+            lineBuf += decoder.decode(chunk, { stream: true });
+            let nl = lineBuf.indexOf('\n');
+            while (nl !== -1) {
+              inspectSseLine(lineBuf.slice(0, nl));
+              lineBuf = lineBuf.slice(nl + 1);
+              nl = lineBuf.indexOf('\n');
+            }
+          },
+          async flush() {
+            await finalizeStream(true);
+          },
+        });
+        const reader = response.body.pipeThrough(meterStream).getReader();
+        const readableWithCancel = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(value);
+            } catch (err) {
+              await finalizeStream(false);
+              controller.error(err);
+            }
+          },
+          async cancel(reason) {
+            await reader.cancel(reason).catch(() => undefined);
+            await finalizeStream(false);
+          },
+        });
+        const wrapped = new Response(readableWithCancel, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+        return apiKeyRateHeaders ? withRateLimitHeaders(wrapped, apiKeyRateHeaders) : wrapped;
+      } else {
+        const unitCents = nonChatUnitCents(providerId, subPath);
+        if (unitCents > 0) {
+          try {
+            await recordCostEvent(env, {
+              accountId: scoutAccountId,
+              toolName: `${providerId}:${subPath}`,
+              provider: providerId,
+              billedCents: unitCents,
+              creditClass: providerId === 'gemini' ? 'free' : 'paid',
+              source: 'relay_rate_card',
+              credentialKind: apiKeyIdentity ? 'api_key' : 'session',
+              credentialId: apiKeyIdentity?.keyId ?? null,
+            });
+          } catch {
+            /* metering failures must not fail a delivered response */
+          }
+        }
+      }
+    }
+    return apiKeyRateHeaders ? withRateLimitHeaders(response, apiKeyRateHeaders) : response;
   };
 
   const releaseUnmeasured = async (response: Response): Promise<Response> => {
@@ -593,11 +1035,20 @@ export async function proxyProvider(
 
   const url = new URL(request.url);
   const baseUrl = typeof spec.base === 'function' ? spec.base(env) : spec.base;
+  if (!baseUrl) {
+    return releaseUnmeasured(json({ error: `${providerId} is not configured on the server. Try again in a minute.` }, 503));
+  }
   const upstream = new URL(baseUrl + subPath + url.search);
   const headers = new Headers();
   headers.set('content-type', request.headers.get('content-type') || 'application/json');
   const accept = request.headers.get('accept');
   if (accept) headers.set('accept', accept);
+  if (providerId === 'luminara') {
+    for (const hdr of ['x-luminara-confirm-token', 'x-luminara-model', 'x-request-id']) {
+      const val = request.headers.get(hdr)?.trim();
+      if (val) headers.set(hdr, val);
+    }
+  }
 
   let body: unknown = undefined;
   if (request.method !== 'GET') {
@@ -610,6 +1061,25 @@ export async function proxyProvider(
     const targetHost = requestTargetHost(body);
     if (auditCoveredToken && targetHost && !sameSiteHost(targetHost, auditDomain)) {
       return json({ error: 'This audit run is for a different site.', code: 'AUDIT_RUN_REJECTED' }, 403);
+    }
+    if (!userKey && providerId === 'luminara' && isProLuminaraBody(body)) {
+      if (!hasRequiredScope('inference:invoke')) {
+        return releaseUnmeasured(json({
+          ok: false,
+          error: 'API key lacks required scope "inference:invoke" for flagship models.',
+          code: 'SCOPE_REQUIRED',
+          requiredScope: 'inference:invoke',
+        }, 403));
+      }
+      if (!paidSubscriber) {
+        return releaseUnmeasured(json({
+          error: 'Flagship luminara-pro requires a paid plan. Free accounts use luminara-code.',
+          code: 'TIER_UPGRADE_REQUIRED',
+          requiredTier: 'paid',
+          provider: providerId,
+          upgrade: true,
+        }, 402, { 'X-Quota-Tier': 'paid_required' }));
+      }
     }
   }
   if (userKey) {
@@ -702,7 +1172,36 @@ export async function proxyProvider(
     }
   }
 
-  const upstreamBody = request.method === 'GET' ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+  const luminaraBufferedRequest =
+    providerId === 'luminara' &&
+    isChatCompletionsPath(providerId, subPath) &&
+    Boolean(body && typeof body === 'object' && !Array.isArray(body) && (body as { stream?: unknown }).stream === true);
+  let upstreamPayload: unknown = body;
+  if (luminaraBufferedRequest && body && typeof body === 'object' && !Array.isArray(body)) {
+    const cloned: Record<string, unknown> = { ...(body as Record<string, unknown>), stream: false };
+    delete cloned.stream_options;
+    upstreamPayload = cloned;
+  } else if (
+    !userKey &&
+    isChatCompletionsPath(providerId, subPath) &&
+    body &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    (body as { stream?: unknown }).stream === true
+  ) {
+    upstreamPayload = {
+      ...(body as Record<string, unknown>),
+      stream_options: {
+        include_usage: true,
+        ...(typeof (body as { stream_options?: unknown }).stream_options === 'object' &&
+        (body as { stream_options?: unknown }).stream_options !== null
+          ? ((body as { stream_options: Record<string, unknown> }).stream_options)
+          : {}),
+      },
+    };
+  }
+  const upstreamBody =
+    request.method === 'GET' ? undefined : typeof upstreamPayload === 'string' ? upstreamPayload : JSON.stringify(upstreamPayload);
   const callUpstream = (hdrs: Headers) => {
     const init: RequestInit = { method: request.method, headers: hdrs, body: upstreamBody };
     if (!jevCall) return fetch(upstream.toString(), init);

@@ -97,6 +97,12 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
     table: 'mcp_external_servers',
     columns: 'id, project_id, name, endpoint_url, allowed_tools_json, enabled, created_at, updated_at',
   },
+  { key: 'trainingConsent', table: 'training_consent', columns: 'opt_in, updated_at' },
+  {
+    key: 'trainingTraceRefs',
+    table: 'training_trace_refs',
+    columns: 'id, r2_key, source_model, provider, created_at, deleted_at',
+  },
   ...RSI_TABLES.map((table) => ({ key: table, table })),
 ];
 
@@ -152,5 +158,7 @@ export const ERASED_TABLES = [
   // account is gone: a new sign-up is a new account id.
   'license_redemptions',
   'license_trial_claims',
+  'training_trace_refs',
+  'training_consent',
   ...RSI_TABLES,
 ];

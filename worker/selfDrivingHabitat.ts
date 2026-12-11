@@ -18,12 +18,14 @@ import { billingId, json, sha256Hex } from './workerUtils';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { randomId } from '../services/projects/projectUtils';
 import {
+  composeRuleText,
   forgetConstraint,
   listActiveRules,
   normalizeMemoryDomain,
   rememberConstraint,
   rememberRuleEdge,
   resolveProjectScope,
+  ruleEdgeObject,
   type ScopedRule,
 } from './scopedMemory';
 import {
@@ -48,6 +50,7 @@ import {
   organizationJsonLd,
 } from '../services/audit/fixPackCopy';
 import { brandNameFor, readableStem } from '../services/audit/brandName';
+import { OWNER_STAMPS, type TrustStamp } from './memoryTrust';
 import {
   buildVerifiedRemediationPrBundle,
   type VerifiedPrHandoffBundle,
@@ -98,6 +101,8 @@ export interface CompileFeedbackInput {
   reason: string;
   targetToolOrAsset?: string | null;
   sourceRef?: string | null;
+  /** Which owner screen saved the rule. */
+  trust: TrustStamp;
 }
 
 export interface CompileFeedbackResult {
@@ -194,15 +199,22 @@ export async function compileFeedbackIntoSkillRule(
   const { accountId } = input;
   const scope = await resolveProjectScope(env, accountId, { projectId: input.projectId, domain: input.domain });
   const target = input.targetToolOrAsset ? scrubEmDashes(input.targetToolOrAsset).slice(0, 60) : null;
-  const ruleText = `${target ? `[Rule from ${target}]` : '[Review rule]'} ${cleanReason}`;
+  const ruleText = composeRuleText(target, cleanReason);
   const sourceRef = input.sourceRef || 'review_compiler';
   const subjectEntity = scope.domain || 'workspace';
 
-  const fact = await rememberConstraint(env, { ...scope, accountId, text: ruleText, source: sourceRef });
+  const fact = await rememberConstraint(env, { ...scope, accountId, text: ruleText, source: sourceRef, trust: input.trust });
   if (!fact.ok) return { ok: false, error: fact.error, status: 503 };
 
   const [edgeId, dream, updatedProjectPreferences] = await Promise.all([
-    rememberRuleEdge(env, { ...scope, accountId, subjectEntity, objectEntity: cleanReason.slice(0, 200), sourceRef }),
+    rememberRuleEdge(env, {
+      ...scope,
+      accountId,
+      subjectEntity,
+      objectEntity: ruleEdgeObject(ruleText),
+      sourceRef,
+      trust: input.trust,
+    }),
     enqueueDreamEvent(env, {
       accountId,
       projectId: scope.projectId,
@@ -677,6 +689,7 @@ export async function handleAgentHabitatRoute(
       reason: optionalString(body.reason) ?? '',
       targetToolOrAsset: optionalString(body.targetToolOrAsset),
       sourceRef: optionalString(body.sourceRef) ?? 'habitat_ui',
+      trust: OWNER_STAMPS.habitatRule,
     });
     if (!res.ok) return json({ ok: false, error: res.error }, res.status);
     return json(res);
