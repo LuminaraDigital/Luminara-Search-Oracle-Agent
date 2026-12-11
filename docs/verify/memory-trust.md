@@ -26,6 +26,12 @@ production: `MEMORY_TRUST_WRITES` (MT3a) and `MEMORY_TRUST_LABELS` (MT4). Migrat
    - Save a fact through an MCP API key, then try `memory_forget` on a fact saved in the app: expect `FORGET_NEEDS_OWNER`. Confirm the agent's fact in the Brand Memory panel and check its label reads "Saved by you".
    - Ask Oracle about a saved fact: the memory block lines carry labels.
    - Delete the test facts afterwards.
+   - Run on 2026-12-11 (staging Worker 7ba362b9), signed in in the browser pane: every step passed.
+     The Brand Memory panel lists facts by kind and by domain: an agent fact saved with no domain
+     is listed under "account", and a same-text fact with no domain is a separate row, because
+     duplicates are matched within one scope. If Google sign-in on staging fails with
+     `auth/permission-denied-on-the-service`, the live staging build was uploaded outside CI;
+     the next CI staging deploy restores it.
 5. Before production: count rows still `trust_tier = 'unknown'` (read-only) and re-run the guarded backfill statements of 0072 if any appear; both need the owner's go.
 
 ## Breaking it on purpose

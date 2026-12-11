@@ -58,8 +58,8 @@ describe('UnifiedScraperService', () => {
   it('reads rawHtml from a Firecrawl scrape response', async () => {
     vi.spyOn(configService, 'getFirecrawlKey').mockReturnValue('fc-test-key');
     vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body || '{}')) as { formats?: string[] };
-      expect(body.formats).toContain('rawHtml');
+      const body = JSON.parse(String(init?.body || '{}')) as { formats?: Array<{ type: string }> };
+      expect(body.formats).toContainEqual({ type: 'rawHtml' });
       return new Response(JSON.stringify({
         success: true,
         data: {

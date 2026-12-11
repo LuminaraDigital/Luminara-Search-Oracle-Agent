@@ -47,7 +47,15 @@ the owner's release.
   headless `localStorage` shim and fail-closed flag validation in `standaloneCli.ts`, merged remote
   `origin/feat/unified-api-flywheel` cleanly (`5e59aeca` -> `tests/checkReleaseMerge.test.ts`), and confirmed
   D1 migrations (`0062`-`0064`), `/api/oauth/device/code`, `/device`, and `npm run smoke:staging` are live on
-  `https://staging.luminarasuite.com`.
+  https://staging.luminarasuite.com.
+
+### Page fetch moved to the current Firecrawl API
+
+- Audits could not fetch pages and ended with "could not finish a report", because the page-fetch provider (Firecrawl) retired the old version of its API and now answers those calls with an error. Page fetch, site mapping and crawling now use the current version (v2). Page fetches and crawls ask Firecrawl for the page as it is now, never a copy cached in the last two days, so a re-run right after a fix sees the fix. One small difference: a crawl limits how deep it goes by URL path length instead of link hops, plus a link-hop cap on hosted keys. Hosted crawls forward only the crawl options the app uses. If Firecrawl ever refuses a call again, the audit still says the page fetch did not run, and does not report an empty page as read.
+
+### Fixes
+
+- A tab left open across a release now reloads itself once when it next opens Orbit, instead of showing "Something went wrong". The app already did this for a missing script; it now does it for a missing stylesheet too.
 
 ### Orbit clean-up (one pass over the merged Orbit work)
 
@@ -170,6 +178,18 @@ the owner's release.
 - `MEMORY_TRUST_LABELS` (staging on, production off): recalled facts tell the AI who saved them,
   web and audit text stays out of chat unless asked for, the owner's facts get reserved room,
   and only the owner's rules reach the prompt. With it off the prompts are unchanged.
+- A saved fact is written before its search vector in both switch states, so a vector index
+  error no longer loses the fact. Facts and links share one write path, and recall picks one
+  style per request, so retiring either switch is a small deletion.
+- Confirming or removing a rule finds its never-bring-up link by a shared key, including when
+  the rule's target contains a bracket (rules saved earlier with a bracket in the target keep
+  the old behaviour).
+- With both switches off, a replace that loses a race with another replace of the same fact or
+  link now returns an error instead of leaving two current rows.
+- Staging only (`MEMORY_TRUST_LABELS` on, `MEMORY_RECALL_V2` off): keyword recall filters before
+  taking its five lines, so left-out web lines no longer shrink the block.
+- The Brand Memory panel reloads when you come back to its tab, so facts an agent saved from
+  another app appear without a page reload.
 - A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
   labels before production; its dry run is free and a paid run needs a spending cap.
   Verify: `docs/verify/memory-trust.md`.

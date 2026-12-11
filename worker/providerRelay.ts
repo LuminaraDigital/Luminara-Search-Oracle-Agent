@@ -303,7 +303,7 @@ export const PROVIDERS: Record<string, ProviderSpec> = {
     byok: (key, _h, body) => ({ body: { ...(body as object), api_key: key } }),
   },
   firecrawl: {
-    base: 'https://api.firecrawl.dev/v1',
+    base: 'https://api.firecrawl.dev/v2',
     // /crawl is paid-tier only on hosted keys (see proxyProvider).
     allow: ['/scrape', '/crawl', '/map'],
     auth: (env, h) => {

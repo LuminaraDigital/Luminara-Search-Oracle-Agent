@@ -38,7 +38,11 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Settings and the screens reached from it. They are the app's existing screens, supplied by the host. */
 internal class OrbitAccountScreens(
-    val settings: @Composable (onOpenProfile: () -> Unit, onOpenEnquiries: () -> Unit, onOpenBrowserVm: () -> Unit) -> Unit,
+    val settings: @Composable (
+        onOpenProfile: () -> Unit,
+        onOpenEnquiries: () -> Unit,
+        onOpenBrowserVm: () -> Unit,
+    ) -> Unit,
     val profile: @Composable () -> Unit,
     val enquiries: @Composable () -> Unit,
 )
@@ -49,7 +53,12 @@ internal class OrbitScreens(
     val ask: @Composable (seed: String?, onSeedTaken: () -> Unit, onOpenBrowserVm: (String?) -> Unit) -> Unit,
     val memory: @Composable (onRunAudit: () -> Unit, onAskAbout: (String) -> Unit) -> Unit,
     val shared: @Composable () -> Unit,
-    val browserVm: @Composable (seed: String?, onSeedTaken: () -> Unit, onAuditUrl: (String) -> Unit, onAskAbout: (String) -> Unit) -> Unit,
+    val browserVm: @Composable (
+        seed: String?,
+        onSeedTaken: () -> Unit,
+        onAuditUrl: (String) -> Unit,
+        onAskAbout: (String) -> Unit,
+    ) -> Unit,
     val startAudit: (String) -> Unit,
     val account: OrbitAccountScreens,
 )
@@ -181,7 +190,14 @@ private fun ToolScreen(
     val account = screens.account
     when (tool) {
         OrbitTool.AUDIT -> ToolFrame(navigator::back) { screens.audit(navigator::askAbout, navigator::openBrowserVm) }
-        OrbitTool.ASK -> ToolFrame(navigator::back) { screens.ask(navigator.askSeed, navigator::askSeedTaken, navigator::openBrowserVm) }
+        OrbitTool.ASK ->
+            ToolFrame(navigator::back) {
+                screens.ask(
+                    navigator.askSeed,
+                    navigator::askSeedTaken,
+                    navigator::openBrowserVm,
+                )
+            }
         OrbitTool.SETTINGS ->
             ToolFrame(
                 onBack = navigator::back,
