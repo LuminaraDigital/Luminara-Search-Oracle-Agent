@@ -3,13 +3,19 @@
  * account from `since` and the account's creation time (services/orbit/orbitFlag.ts).
  */
 import type { Env } from './env';
+import type { OrbitHealth } from '../services/orbit/orbitHealth';
 import { flagEnabled } from './preprodFlags';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Orbit in Telegram (Mini App, bot cards and approval pushes) is on only while the shell is on too. */
+export function orbitTelegramOn(env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_TELEGRAM'>): boolean {
+  return flagEnabled(env.ORBIT_SHELL) && flagEnabled(env.ORBIT_TELEGRAM);
+}
+
 export function orbitShellHealth(
   env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_SHELL_SINCE' | 'ORBIT_STAGE' | 'ORBIT_TELEGRAM' | 'ORBIT_ACTIVITY' | 'ORBIT_ANDROID' | 'ORBIT_RULES'>,
-): { enabled: boolean; since: string | null; stage: boolean; telegram: boolean; android: boolean; rules: boolean } {
+): Required<OrbitHealth> {
   const enabled = flagEnabled(env.ORBIT_SHELL);
   const since = String(env.ORBIT_SHELL_SINCE ?? '').trim();
   const dated = enabled && DAY_RE.test(since) && !Number.isNaN(Date.parse(`${since}T00:00:00Z`));
@@ -18,5 +24,5 @@ export function orbitShellHealth(
   // The Android Orbit app (TM3) reads this one switch. It needs the activity feed it draws, and nothing else:
   // not the web shell and not the web's account-age day.
   const android = flagEnabled(env.ORBIT_ANDROID) && flagEnabled(env.ORBIT_ACTIVITY);
-  return { enabled, since: dated ? since : null, stage: enabled && flagEnabled(env.ORBIT_STAGE), telegram: enabled && flagEnabled(env.ORBIT_TELEGRAM), android, rules: flagEnabled(env.ORBIT_RULES) };
+  return { enabled, since: dated ? since : null, stage: enabled && flagEnabled(env.ORBIT_STAGE), telegram: orbitTelegramOn(env), android, rules: flagEnabled(env.ORBIT_RULES) };
 }

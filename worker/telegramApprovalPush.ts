@@ -19,7 +19,7 @@
 import type { Env } from './index';
 import { cardText } from './orbitActivityFeed';
 import { actionWording } from '../services/orbit/actionWording';
-import { flagEnabled } from './preprodFlags';
+import { orbitTelegramOn } from './orbitShell';
 import { approvalPushMessage, miniAppUrl } from './telegramCards';
 import { telegramApi } from './telegramApi';
 import { enforceKvSlidingWindow } from './securityHardening';
@@ -27,11 +27,6 @@ import { resolveAccountId } from './userStore';
 import { scheduleWaitUntil } from './welcomeEmail';
 
 export type PushEnv = Pick<Env, 'BOT_TOKEN' | 'LUMINARA_KV' | 'DB' | 'WEBAPP_URL' | 'ORBIT_SHELL' | 'ORBIT_TELEGRAM'>;
-
-/** Orbit in Telegram is on only while the shell is on too (the same rule /api/health reports). */
-export function orbitTelegramOn(env: Pick<Env, 'ORBIT_SHELL' | 'ORBIT_TELEGRAM'>): boolean {
-  return flagEnabled(env.ORBIT_SHELL) && flagEnabled(env.ORBIT_TELEGRAM);
-}
 
 const KEY_PREFIX = 'orbit:tgpush:';
 const pushKey = (accountId: string) => `${KEY_PREFIX}${accountId}`;

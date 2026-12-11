@@ -8,6 +8,7 @@
  * name and expiry only), so inside Telegram the flags alone decide, and `since` does not apply.
  * ?orbit=0 still opts out, and ?orbit=1 still opts in.
  */
+import type { OrbitHealth } from './orbitHealth';
 
 export type OrbitChoice = 'on' | 'off' | null;
 
@@ -15,7 +16,7 @@ export const ORBIT_CHOICE_KEY = 'lx_orbit';
 
 export interface OrbitInputs {
   /** `/api/health` `orbit`, absent on older Workers. */
-  health: { enabled: boolean; since: string | null; stage?: boolean; telegram?: boolean } | undefined;
+  health: OrbitHealth | undefined;
   inTelegram: boolean;
   signedIn: boolean;
   /** Firebase `user.metadata.creationTime` in ms, or null when unknown. */

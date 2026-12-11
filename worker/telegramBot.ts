@@ -4,7 +4,7 @@
  */
 import type { Env } from './index';
 import { telegramApi } from './telegramApi';
-import { orbitTelegramOn } from './telegramApprovalPush';
+import { orbitTelegramOn } from './orbitShell';
 import { APPROVALS_COMMAND_RE, HOME_COMMAND_RE, handleApprovalsCommand, handleHomeCommand, handleOrbitCallback } from './telegramOrbit';
 import { resolveAccountId, writeSubscriptionRecord, listAllUsers, getWorkspace } from './userStore';
 import { memoryRecallV2Enabled, NO_RECALL, recallBlock } from './memoryRecall';
