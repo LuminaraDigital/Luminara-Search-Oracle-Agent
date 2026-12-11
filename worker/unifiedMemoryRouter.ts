@@ -442,7 +442,6 @@ async function saveScopedFact(env: Env, input: RememberFactInput): Promise<Remem
   }
 }
 
-
 /**
  * Soft-delete a memory fact, purge its vector if bound, and record a DELETE audit entry.
  * `writer` is set for agent callers; with MEMORY_TRUST_WRITES on they may delete only facts at

@@ -106,6 +106,19 @@ describe('same text saved at the same moment (MT3b)', () => {
     expect(currentEdges(db2)).toBe(1);
   });
 
+  it("an owner rule that meets an agent's same text saved at the same moment raises it to the rule", async () => {
+    const db = createSqliteD1();
+    const env = (DB: unknown) => ({ DB, MEMORY_TRUST_WRITES: 'true' }) as unknown as Env;
+    const text = '[Review rule] Never promise rankings';
+    const twin = () => rememberScopedFact(env(db), { accountId: ACC, text, trust: AGENT });
+    const rule = { projectId: null, domain: null, accountId: ACC, text, source: 'review_compiler', trust: OWNER_STAMPS.habitatRule };
+    const res = await rememberConstraint(env(pausedAfterCheck(db, /SELECT id, kind, trust_tier FROM memory_facts/, twin)), rule);
+    expect(res.ok && res.deduplicated).toBe(true);
+    expect(db.sqlite.prepare(`SELECT kind, trust_tier AS tier FROM memory_facts WHERE status = 'active'`).all()).toEqual([
+      { kind: 'constraint', tier: 'owner_stated' },
+    ]);
+  });
+
   it('a chat fact extracted twice at the same moment is stored once', async () => {
     const db = createSqliteD1();
     const env = (DB: unknown) => ({ DB }) as unknown as Env;

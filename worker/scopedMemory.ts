@@ -11,7 +11,7 @@ import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import { recallStyle } from './memoryRecallStyle';
-import { NO_ACTIVE_FACT_TWIN } from './memoryTrustedWrites';
+import { NO_ACTIVE_FACT_TWIN, SAVED_AT_SAME_MOMENT } from './memoryTrustedWrites';
 import {
   TRUST_RANK,
   toTrustTier,
@@ -58,10 +58,17 @@ export async function resolveProjectScope(
  * MEMORY_TRUST_WRITES on, an existing row with that text that is not already the owner's rule
  * becomes the owner's rule, so text saved earlier by anyone else cannot block it.
  */
-export async function rememberConstraint(
-  env: Env,
-  input: MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp },
-): Promise<{ ok: true; factId: string; deduplicated: boolean } | { ok: false; error: string }> {
+export async function rememberConstraint(env: Env, input: ConstraintInput): Promise<ConstraintResult> {
+  const first = await saveConstraint(env, input);
+  // The same text saved at the same moment: the second try finds that row and raises it to the
+  // owner's rule where the tier allows, as for any existing text (MT3b).
+  return !first.ok && first.code === 'SAVED_AT_SAME_MOMENT' ? saveConstraint(env, input) : first;
+}
+
+type ConstraintInput = MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp };
+type ConstraintResult = { ok: true; factId: string; deduplicated: boolean } | { ok: false; error: string; code?: string };
+
+async function saveConstraint(env: Env, input: ConstraintInput): Promise<ConstraintResult> {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
   const { accountId, projectId, domain, text, source, trust } = input;
   const contentSha256 = await memoryContentKey({ projectId, domain }, text);
@@ -108,16 +115,7 @@ export async function rememberConstraint(
     )
       .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin, accountId, contentSha256)
       .run();
-    if (Number(inserted.meta?.changes ?? 0) === 0) {
-      // The same text was saved at the same moment: report that row (MT3b).
-      const twin = await env.DB.prepare(
-        `SELECT id FROM memory_facts WHERE account_id = ? AND content_sha256 = ? AND status = 'active' LIMIT 1`,
-      )
-        .bind(accountId, contentSha256)
-        .first<{ id: string }>();
-      if (twin) return { ok: true, factId: twin.id, deduplicated: true };
-      return { ok: false, error: 'Could not save the rule' };
-    }
+    if (Number(inserted.meta?.changes ?? 0) === 0) return SAVED_AT_SAME_MOMENT;
     await appendMemoryHistory(env, {
       accountId,
       memoryFactId: factId,
