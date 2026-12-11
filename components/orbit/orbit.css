@@ -20,6 +20,10 @@
     radial-gradient(120% 60% at 50% 115%, rgba(191, 149, 63, 0.16), transparent 60%),
     var(--ob-paper);
   color: var(--ob-ink);
+  /* Dark scroll tracks and form controls on the black page. */
+  color-scheme: dark;
+  scrollbar-color: rgba(191, 149, 63, 0.5) transparent;
+  scrollbar-width: thin;
   font-family: var(--font-body, 'Outfit', system-ui, sans-serif);
   padding-top: env(safe-area-inset-top, 0px);
 }

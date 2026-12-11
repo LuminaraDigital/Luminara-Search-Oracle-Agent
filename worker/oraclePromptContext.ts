@@ -19,7 +19,7 @@ export type OraclePromptContext = {
   skillVersion: number;
   /** True when a published role named another brand and the bundled role was used instead. */
   roleOverrideRejected: boolean;
-  /** Recalled memory facts, for the reply's evidence check. */
+  /** Recalled facts the reply's evidence check may treat as the owner's (all of them with trust labels off). */
   memoryFacts: string[];
 };
 
@@ -70,7 +70,7 @@ export async function resolveOraclePromptContext(
   const [role, corrections, memory, rules] = await Promise.all([
     publishedRole(env),
     orFallback(recentCorrections(env, accountId, input.projectId), [], 'crew_playbook_corrections_failed'),
-    orFallback(recalledMemory(env, accountId, input.message, input.projectId), { block: '', facts: [] }, 'memory_recall_failed'),
+    orFallback(recalledMemory(env, accountId, input.message, input.projectId), { block: '', facts: [], honestyFacts: [] }, 'memory_recall_failed'),
     orFallback(ownerRules(env, accountId, input.projectId), '', 'owner_rules_failed'),
   ]);
   return {
@@ -84,6 +84,6 @@ export async function resolveOraclePromptContext(
     }),
     skillVersion: role.version,
     roleOverrideRejected: role.rejected,
-    memoryFacts: memory.block ? memory.facts : [],
+    memoryFacts: memory.block ? memory.honestyFacts : [],
   };
 }

@@ -71,6 +71,8 @@ const MAX_CONTROL_BODY_CHARS = 64 * 1024;
 const MAX_HARNESS_TOOL_OUTPUT_CHARS = 2048;
 /** The model-visible text of a continue turn. The client sends only the action id. */
 const CONTINUE_MESSAGE = 'Continue from the approval card I just decided. The result is in the chat history.';
+/** Added to the continue message when the card was rejected: the model once said the rejected watch was set up. */
+const REJECTED_CONTINUE_NOTE = '\n\nI rejected that card, so nothing was done and nothing was set up. Say so in one or two sentences and do not offer it again.';
 /** Stored assistant turns are capped; the receipt line is added after the cap so it stays whole. */
 const MAX_STORED_ASSISTANT_CHARS = 11_000;
 
@@ -102,6 +104,8 @@ type OracleChatBody = {
   actionId?: string;
   /** Where the owner is chatting from: web (default), desktop, mobile or chat. Shapes formatting only. */
   surface?: string;
+  /** True when most of the message was pasted into the composer; facts from it are not the owner's own words. */
+  pasted?: boolean;
 };
 
 /**
@@ -308,6 +312,8 @@ export async function handleOracleChatSse(
   let doHistory: SessionTurn[] = [];
   // Tool-loop mode: an approval card from an earlier turn is still waiting in this session.
   let cardAlreadyWaiting = false;
+  // Tool-loop mode: this turn answers a card the user just rejected.
+  let afterRejection = false;
   let rememberedTools: string[] = [];
   let localOffset = 1;
   let activeTurnId = 'turn_1';
@@ -382,8 +388,9 @@ export async function handleOracleChatSse(
   let admission: AgentAdmission | null = null;
   if (agentCtx) {
     // Only a real decided card of this account, once, earns a continue turn off the account meter.
-    const freeContinue = isContinue && sessionStub ? await spendCardContinue(sessionStub, String(body.actionId), accountId) : false;
-    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue: freeContinue });
+    const cont = isContinue && sessionStub ? await spendCardContinue(sessionStub, String(body.actionId), accountId) : { spent: false };
+    afterRejection = cont.spent && cont.decided === 'denied';
+    admission = await admitAgentTurn({ env, accountId, ip: clientIp(request) || null, limits: agentCtx.limits, isContinue: cont.spent });
     if (!admission.ok) {
       console.log(JSON.stringify({ event: 'oracle_agent_cap', plan: agentCtx.plan, which: admission.which }));
       if (turnAdmitted && sessionStub) {
@@ -771,7 +778,7 @@ export async function handleOracleChatSse(
       const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
         ...historySource,
-        { role: 'user', content: message + toolNote },
+        { role: 'user', content: message + (afterRejection ? REJECTED_CONTINUE_NOTE : '') + toolNote },
       ];
 
       const groqKey = env.GROQ_API_KEY || env.GROQ_API_KEY_FALLBACK;
@@ -795,6 +802,7 @@ export async function handleOracleChatSse(
           turnId: activeTurnId,
           isClientGone: () => clientGone,
           cardAlreadyWaiting,
+          afterRejection,
         });
         if (!agentResult.ok && !agentResult.text.trim()) {
           // No answer at all: give the caps back and let the client answer in the simple mode.
@@ -873,7 +881,14 @@ export async function handleOracleChatSse(
       scheduleWaitUntil(
         import('./memoryExtract')
           .then(({ extractChatFacts }) =>
-            extractChatFacts(env, billingId(user), { message, sessionId, autoStore: true, projectId: body.projectId ?? null }),
+            extractChatFacts(env, billingId(user), {
+              message,
+              channel: 'chat:web',
+              pasted: body.pasted === true,
+              sessionId,
+              autoStore: true,
+              projectId: body.projectId ?? null,
+            }),
           )
           .catch((err) => console.warn(JSON.stringify({ event: 'memory_extract_error', error: String(err) }))),
       );

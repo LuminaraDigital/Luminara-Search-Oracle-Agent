@@ -94,6 +94,8 @@ export type LoopInput = {
   deadlineAt: number;
   /** A card from an earlier turn is still pending in this session, so saying so is true. */
   cardAlreadyWaiting?: boolean;
+  /** The user just rejected a card and this turn answers that, so no new card is offered. */
+  afterRejection?: boolean;
   callModel?: CallModel;
   /** Tests only: replace the frozen table. */
   tools?: readonly AgentTool[];
@@ -136,35 +138,83 @@ const CARD_CLAIM_RES: RegExp[] = [
   /\b(?:please approve|once you approve|approving (?:it|this) will|approving will|waiting for your approval)\b/i,
   /\bapprove (?:it|this|that|the (?:card|watch|action))\b/i,
   new RegExp(String.raw`\bI(?:['\u2019]ll|['\u2019]ve| will| have)\s+(?:create|created|set up|prepared|made|added)\b[^.!?\n]*\b(?:${CARD}|card)\b`, 'i'),
+  // Seen live after a reject: "Open the card in your Inbox and click “Approve” to activate ...".
+  /\b(?:click|tap|press)\s+["\u201c']?approve\b/i,
+  /\b(?:open|review|check)\s+the\s+card\b/i,
+  /\bonce approved\b/i,
 ];
 
 export const NO_CARD_NOTE = 'No approval card was created in this reply, so nothing will run. Ask again if you want one.';
+export const REJECTED_NOTE = 'You rejected the card, so nothing was changed and no new card was offered. Ask again if you change your mind.';
 
-/**
- * The model sometimes says a card is waiting when none was stored (seen live when rate limits left
- * only the closing call). Unless a card really is waiting, sentences claiming one are removed and a
- * code-built note says no card exists.
- */
-export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): string {
-  if (cardWaiting) return text;
+/** Sentences that say the outside action already happened. A sentence about the card itself is not one. */
+const DONE_CLAIM_RES: RegExp[] = [
+  /\b(?:has|have)\s+been\s+(?:created|set up|started|scheduled|activated|enabled|added|launched)\b/i,
+  /\bis\s+now\s+(?:active|live|running|set up|scheduled)\b/i,
+  /\bI(?:['\u2019]ve| have)\s+(?:created|set up|started|scheduled|activated|added|launched)\b/i,
+  /\bno further (?:action|steps?)(?: (?:is|are))? needed\b/i,
+];
+
+/** After a rejection, also any promise that the rejected action will run or report. */
+const AFTER_REJECTION_RES: RegExp[] = [
+  /\bwill run (?:each|every|once a) (?:day|week|month)\b/i,
+  /\b(?:you['\u2019]ll|you will) (?:receive|get) (?:a |an )?(?:notification|alert|email)s?\b/i,
+];
+
+export const CARD_WAITING_NOTE = 'Nothing has run yet. It starts only after you approve the card above.';
+
+/** Drops the sentences `isClaim` matches. A line left with only markdown marks goes too; blank separators stay. */
+function dropSentences(text: string, isClaim: (sentence: string) => boolean): string | null {
   let removed = false;
   const lines = text.split('\n').map((line) => {
     const sentences = line.split(/(?<=[.!?])\s+/);
     const kept = sentences.filter((s) => {
-      const claim = CARD_CLAIM_RES.some((re) => re.test(s));
+      const claim = isClaim(s);
       if (claim) removed = true;
       return !claim;
     });
-    // A line left with only markdown marks (bullets, emphasis) goes too; blank separators stay.
     return line.trim() && kept.join(' ').replace(/[\s*_>#-]/g, '') === '' ? null : kept.join(' ');
   });
-  if (!removed) return text;
-  const body = lines
+  if (!removed) return null;
+  return lines
     .filter((l): l is string => l !== null)
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * Keeps the answer true to the card state. Both were seen live when rate limits left only the
+ * smaller fallback model:
+ * - with no card waiting, sentences claiming one are removed and a note says none exists;
+ * - with a card waiting, sentences saying the action already happened are removed and a note says
+ *   nothing runs before approval.
+ */
+export function withoutUnbackedCardClaims(text: string, cardWaiting: boolean): string {
+  if (cardWaiting) {
+    const body = dropSentences(text, (s) => !/\bcard\b/i.test(s) && DONE_CLAIM_RES.some((re) => re.test(s)));
+    if (body === null) return text;
+    return body ? `${body}\n\n${CARD_WAITING_NOTE}` : CARD_WAITING_NOTE;
+  }
+  const body = dropSentences(text, (s) => CARD_CLAIM_RES.some((re) => re.test(s)));
+  if (body === null) return text;
   return body ? `${body}\n\n${NO_CARD_NOTE}` : NO_CARD_NOTE;
+}
+
+/**
+ * The turn that answers a rejected card. Both seen live: the model told the owner to approve the
+ * card they had just rejected, and said the rejected watch "is now set up". Sentences claiming a
+ * waiting card or a finished action are removed and a code-built note says it was rejected.
+ */
+export function withoutClaimsAfterRejection(text: string): string {
+  const claims = [...CARD_CLAIM_RES, ...DONE_CLAIM_RES, ...AFTER_REJECTION_RES];
+  const body = dropSentences(text, (s) => claims.some((re) => re.test(s)));
+  if (body === null) return text;
+  return body ? `${body}\n\n${REJECTED_NOTE}` : REJECTED_NOTE;
+}
+
+function truthfulAboutCards(text: string, cardWaiting: boolean, afterRejection: boolean | undefined): string {
+  return afterRejection ? withoutClaimsAfterRejection(text) : withoutUnbackedCardClaims(text, cardWaiting);
 }
 
 function toSpec(tool: AgentTool): ModelToolSpec {
@@ -252,7 +302,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (res.code === 'TOOLS_REJECTED') {
         // Today's behaviour: one plain answer without tools.
         const plain = await callModel(env, { messages: input.messages, preferFallbackKey });
-        result.text = withoutUnbackedCardClaims(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting);
+        result.text = truthfulAboutCards(plainStatusWords(plain.ok ? plain.text : ''), cardWaiting, input.afterRejection);
         result.stopReason = 'tools_rejected';
         if (!plain.ok) {
           result.ok = false;
@@ -332,6 +382,13 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       }
       seen.add(signature);
 
+      if (tool.effect === 'external' && input.afterRejection) {
+        // Seen live: after a reject, the follow-up turn offered the same card again at once.
+        result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: no new card after a rejection` });
+        await emit({ type: 'tool_blocked', callId: call.id, tool: name, reason: 'You rejected the card, so no new one is offered.' });
+        await reply('The user just rejected this. Do not offer it again in this reply. Say it was not done and ask what they would like instead.');
+        continue;
+      }
       const refusal = await tool.gate(ctx);
       if (refusal) {
         result.receipts.push({ id: call.id, tool: name, status: 'blocked', measured: false, outputHash: null, summary: `${name}: not available` });
@@ -448,7 +505,7 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       if (!grace.ok) result.errorCode = grace.code;
     }
   }
-  result.text = withoutUnbackedCardClaims(plainStatusWords(result.text), cardWaiting);
+  result.text = truthfulAboutCards(plainStatusWords(result.text), cardWaiting, input.afterRejection);
   return result;
 }
 

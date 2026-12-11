@@ -94,6 +94,8 @@ export async function runAgentChatTurn(opts: {
   isClientGone: () => boolean;
   /** A card from an earlier turn is still pending in this session. */
   cardAlreadyWaiting?: boolean;
+  /** This turn answers a card the user just rejected. */
+  afterRejection?: boolean;
 }): Promise<LoopResult> {
   const { ctx, sessionStub } = opts;
   return runAgentLoop({
@@ -107,6 +109,7 @@ export async function runAgentChatTurn(opts: {
         : Promise.resolve({ ok: false as const, error: 'approval cards need the session store' }),
     isClientGone: opts.isClientGone,
     cardAlreadyWaiting: opts.cardAlreadyWaiting,
+    afterRejection: opts.afterRejection,
     deadlineAt: Date.now() + AGENT_TURN_BUDGET_MS,
   });
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -77,7 +78,10 @@ import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ShareLink
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OrbitOffRepository
+import com.luminarasuite.app.core.network.OrbitRepository
 import com.luminarasuite.app.core.network.WorkspaceGateway
+import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import com.luminarasuite.app.feature.ask.AskScreen
 import com.luminarasuite.app.feature.ask.AskViewModel
 import com.luminarasuite.app.feature.audit.AuditScreen
@@ -90,6 +94,11 @@ import com.luminarasuite.app.feature.enquiry.EnquiryDeskScreen
 import com.luminarasuite.app.feature.enquiry.EnquiryDeskViewModel
 import com.luminarasuite.app.feature.memory.MemoryScreen
 import com.luminarasuite.app.feature.onboarding.WelcomeScreen
+import com.luminarasuite.app.feature.orbit.OrbitAccountScreens
+import com.luminarasuite.app.feature.orbit.OrbitApp
+import com.luminarasuite.app.feature.orbit.OrbitGate
+import com.luminarasuite.app.feature.orbit.OrbitLinks
+import com.luminarasuite.app.feature.orbit.OrbitScreens
 import com.luminarasuite.app.feature.scout.ScoutScreen
 import com.luminarasuite.app.feature.scout.ScoutViewModel
 import com.luminarasuite.app.feature.settings.SettingsScreen
@@ -100,6 +109,7 @@ import com.luminarasuite.app.feature.studio.StudioScreen
 import com.luminarasuite.app.feature.studio.StudioViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
 enum class LuminaraTab(
@@ -121,15 +131,29 @@ private const val KEY_WELCOMED = "welcomed"
 
 class MainActivity : ComponentActivity() {
     private val sharedLink = MutableStateFlow<ShareLink?>(null)
+    private val _openInbox = MutableStateFlow(false)
+    val openInbox: StateFlow<Boolean> = _openInbox.asStateFlow()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedLink.value = ShareLink.parse(intent.dataString)
+        takeInboxRequest(intent, restored = false)
+    }
+
+    /** A tap on an approval notification asks for the Inbox once: the extra is cleared, a restore never reopens it. */
+    private fun takeInboxRequest(
+        from: Intent,
+        restored: Boolean,
+    ) {
+        val tapped = from.getBooleanExtra(ApprovalNotifications.EXTRA_OPEN_INBOX, false)
+        if (tapped) from.removeExtra(ApprovalNotifications.EXTRA_OPEN_INBOX)
+        if (tapped && !restored) _openInbox.value = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sharedLink.value = ShareLink.parse(intent?.dataString)
+        takeInboxRequest(intent, restored = savedInstanceState != null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
@@ -142,6 +166,9 @@ class MainActivity : ComponentActivity() {
                     repository = app.repository,
                     workspace = app.workspace,
                     sharedLinks = sharedLink,
+                    orbit = app.orbit,
+                    openInbox = openInbox,
+                    onInboxOpened = { _openInbox.value = false },
                     showWelcome = !prefs.getBoolean(KEY_WELCOMED, false),
                     onWelcomed = { prefs.edit().putBoolean(KEY_WELCOMED, true).apply() },
                 )
@@ -155,6 +182,9 @@ fun LuminaraWorkbenchApp(
     repository: LuminaraRepository,
     workspace: WorkspaceGateway,
     sharedLinks: StateFlow<ShareLink?> = MutableStateFlow(null),
+    orbit: OrbitRepository = OrbitOffRepository,
+    openInbox: StateFlow<Boolean> = MutableStateFlow(false),
+    onInboxOpened: () -> Unit = {},
     showWelcome: Boolean = false,
     onWelcomed: () -> Unit = {},
 ) {
@@ -223,109 +253,174 @@ fun LuminaraWorkbenchApp(
         return
     }
 
-    BackHandler(enabled = overlay != null) { overlay = null }
-    BackHandler(enabled = overlay == null && selectedTab != LuminaraTab.HOME) { selectedTab = LuminaraTab.HOME }
-
-    ObsidianBackdrop {
-        Column(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-        ) {
-            TopBar(
-                quota = quota,
-                vault = vault,
-                onMark = {
-                    overlay = null
-                    selectedTab = LuminaraTab.HOME
-                },
-                onAccount = { overlay = Overlay.SETTINGS },
-            )
-            Box(
-                modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
-            ) {
-                AnimatedContent(
-                    targetState = overlay?.name ?: selectedTab.name,
-                    transitionSpec = { fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(60)) },
-                    label = "screen",
-                ) { target ->
-                    when (target) {
-                        Overlay.MEMORY.name ->
-                            MemoryScreen(
-                                viewModel = dashboardViewModel,
-                                signedIn = vault.isSignedIn,
-                                onSignIn = { overlay = Overlay.SETTINGS },
-                                onRunAudit = { auditHost(null) },
-                                onAskAbout = ::askAbout,
-                            )
-                        Overlay.SETTINGS.name ->
+    // One gate chooses between the black splash, Orbit and today's screens (see OrbitGate).
+    OrbitGate(
+        orbit = orbit,
+        signedIn = vault.isSignedIn,
+        accountKey = vault.accountId.ifBlank { vault.email },
+        orbitContent = { onUseClassic ->
+            OrbitApp(
+                orbit = orbit,
+                accountKey = vault.accountId.ifBlank { vault.email },
+                screens =
+                OrbitScreens(
+                    audit = { onAsk ->
+                        AuditScreen(
+                            viewModel = auditViewModel,
+                            quota = quota,
+                            signedIn = true,
+                            onAskAbout = onAsk,
+                            onShareLink = workspace::createShareLink,
+                        )
+                    },
+                    ask = { seed, onSeedTaken ->
+                        AskScreen(
+                            viewModel = askViewModel,
+                            seedPrompt = seed,
+                            quota = quota,
+                            signedIn = true,
+                            onSeedConsumed = onSeedTaken,
+                        )
+                    },
+                    memory = { onRunAudit, onAsk ->
+                        MemoryScreen(
+                            viewModel = dashboardViewModel,
+                            signedIn = true,
+                            onSignIn = {},
+                            onRunAudit = onRunAudit,
+                            onAskAbout = onAsk,
+                        )
+                    },
+                    shared = { SharedReportScreen(viewModel = sharedViewModel) },
+                    startAudit = { auditViewModel.runAudit(it) },
+                    account =
+                    OrbitAccountScreens(
+                        settings = { onProfile, onEnquiries ->
                             SettingsScreen(
                                 viewModel = settingsViewModel,
-                                onOpenProfile = { overlay = Overlay.PROFILE },
-                                onOpenEnquiries = { overlay = Overlay.ENQUIRIES },
+                                onOpenProfile = onProfile,
+                                onOpenEnquiries = onEnquiries,
                             )
-                        Overlay.SHARED.name -> SharedReportScreen(viewModel = sharedViewModel)
-                        Overlay.PROFILE.name -> BusinessProfileScreen(viewModel = profileViewModel)
-                        Overlay.ENQUIRIES.name -> EnquiryDeskScreen(viewModel = enquiryViewModel)
-                        LuminaraTab.ASK.name ->
-                            AskScreen(
-                                viewModel = askViewModel,
-                                seedPrompt = askSeed,
-                                quota = quota,
-                                signedIn = vault.isSignedIn,
-                                onSeedConsumed = { askSeed = null },
-                                onSignIn = { overlay = Overlay.SETTINGS },
-                            )
-                        LuminaraTab.SCOUT.name ->
-                            ScoutScreen(
-                                viewModel = scoutViewModel,
-                                isSignedIn = vault.isSignedIn,
-                                onSignIn = { overlay = Overlay.SETTINGS },
-                                onAuditDomain = ::auditHost,
-                                onShareLink = workspace::createShareLink,
-                            )
-                        LuminaraTab.AUDIT.name ->
-                            AuditScreen(
-                                viewModel = auditViewModel,
-                                quota = quota,
-                                signedIn = vault.isSignedIn,
-                                onSignIn = { overlay = Overlay.SETTINGS },
-                                onAskAbout = ::askAbout,
-                                onShareLink = workspace::createShareLink,
-                            )
-                        LuminaraTab.STUDIO.name ->
-                            StudioScreen(
-                                viewModel = studioViewModel,
-                                onSignIn = { overlay = Overlay.SETTINGS },
-                            )
-                        else ->
-                            DashboardScreen(
-                                viewModel = dashboardViewModel,
-                                isSignedIn = vault.isSignedIn,
-                                onRunAudit = ::auditHost,
-                                onAskAbout = ::askAbout,
-                                onOpenMemory = { overlay = Overlay.MEMORY },
-                                onOpenScout = { selectedTab = LuminaraTab.SCOUT },
-                                onOpenStudio = { selectedTab = LuminaraTab.STUDIO },
-                                onOpenSettings = { overlay = Overlay.SETTINGS },
-                            )
+                        },
+                        profile = { BusinessProfileScreen(viewModel = profileViewModel) },
+                        enquiries = { EnquiryDeskScreen(viewModel = enquiryViewModel) },
+                    ),
+                ),
+                links = OrbitLinks(
+                    sharedReportOpen = sharedLink != null,
+                    openInbox = openInbox,
+                    onInboxOpened = onInboxOpened,
+                ),
+                onUseClassic = onUseClassic,
+            )
+        },
+    ) { canTryNewLook, onTryNewLook ->
+        BackHandler(enabled = overlay != null) { overlay = null }
+        BackHandler(enabled = overlay == null && selectedTab != LuminaraTab.HOME) { selectedTab = LuminaraTab.HOME }
+
+        ObsidianBackdrop {
+            Column(
+                modifier =
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+            ) {
+                TopBar(
+                    quota = quota,
+                    vault = vault,
+                    onMark = {
+                        overlay = null
+                        selectedTab = LuminaraTab.HOME
+                    },
+                    onAccount = { overlay = Overlay.SETTINGS },
+                    canTryNewLook = canTryNewLook,
+                    onTryNewLook = onTryNewLook,
+                )
+                Box(
+                    modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
+                ) {
+                    AnimatedContent(
+                        targetState = overlay?.name ?: selectedTab.name,
+                        transitionSpec = { fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(60)) },
+                        label = "screen",
+                    ) { target ->
+                        when (target) {
+                            Overlay.MEMORY.name ->
+                                MemoryScreen(
+                                    viewModel = dashboardViewModel,
+                                    signedIn = vault.isSignedIn,
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                    onRunAudit = { auditHost(null) },
+                                    onAskAbout = ::askAbout,
+                                )
+                            Overlay.SETTINGS.name ->
+                                SettingsScreen(
+                                    viewModel = settingsViewModel,
+                                    onOpenProfile = { overlay = Overlay.PROFILE },
+                                    onOpenEnquiries = { overlay = Overlay.ENQUIRIES },
+                                )
+                            Overlay.SHARED.name -> SharedReportScreen(viewModel = sharedViewModel)
+                            Overlay.PROFILE.name -> BusinessProfileScreen(viewModel = profileViewModel)
+                            Overlay.ENQUIRIES.name -> EnquiryDeskScreen(viewModel = enquiryViewModel)
+                            LuminaraTab.ASK.name ->
+                                AskScreen(
+                                    viewModel = askViewModel,
+                                    seedPrompt = askSeed,
+                                    quota = quota,
+                                    signedIn = vault.isSignedIn,
+                                    onSeedConsumed = { askSeed = null },
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                )
+                            LuminaraTab.SCOUT.name ->
+                                ScoutScreen(
+                                    viewModel = scoutViewModel,
+                                    isSignedIn = vault.isSignedIn,
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                    onAuditDomain = ::auditHost,
+                                    onShareLink = workspace::createShareLink,
+                                )
+                            LuminaraTab.AUDIT.name ->
+                                AuditScreen(
+                                    viewModel = auditViewModel,
+                                    quota = quota,
+                                    signedIn = vault.isSignedIn,
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                    onAskAbout = ::askAbout,
+                                    onShareLink = workspace::createShareLink,
+                                )
+                            LuminaraTab.STUDIO.name ->
+                                StudioScreen(
+                                    viewModel = studioViewModel,
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                )
+                            else ->
+                                DashboardScreen(
+                                    viewModel = dashboardViewModel,
+                                    isSignedIn = vault.isSignedIn,
+                                    onRunAudit = ::auditHost,
+                                    onAskAbout = ::askAbout,
+                                    onOpenMemory = { overlay = Overlay.MEMORY },
+                                    onOpenScout = { selectedTab = LuminaraTab.SCOUT },
+                                    onOpenStudio = { selectedTab = LuminaraTab.STUDIO },
+                                    onOpenSettings = { overlay = Overlay.SETTINGS },
+                                )
+                        }
                     }
                 }
-            }
-            val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            if (!keyboardOpen) {
-                Dock(
-                    selected = selectedTab.takeIf { overlay == null },
-                    onSelect = {
-                        overlay = null
-                        selectedTab = it
-                    },
-                )
+                val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                if (!keyboardOpen) {
+                    Dock(
+                        selected = selectedTab.takeIf { overlay == null },
+                        onSelect = {
+                            overlay = null
+                            selectedTab = it
+                        },
+                    )
+                }
             }
         }
     }
@@ -337,6 +432,8 @@ private fun TopBar(
     vault: VaultSnapshot,
     onMark: () -> Unit,
     onAccount: () -> Unit,
+    canTryNewLook: Boolean,
+    onTryNewLook: () -> Unit,
 ) {
     Row(
         modifier =
@@ -359,6 +456,18 @@ private fun TopBar(
         Spacer(modifier = Modifier.width(8.dp))
         Text(text = "Luminara", style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp))
         Spacer(modifier = Modifier.weight(1f))
+        if (canTryNewLook) {
+            Text(
+                text = "Try the new look",
+                style = LuminaraTextStyles.EyebrowMono.copy(color = LuminaraColors.GoldLight),
+                modifier =
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onTryNewLook)
+                    .padding(horizontal = 8.dp, vertical = 14.dp)
+                    .testTag("try_new_look"),
+            )
+        }
         quotaLabel(quota)?.let { label ->
             Row(
                 modifier =

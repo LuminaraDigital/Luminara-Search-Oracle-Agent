@@ -176,6 +176,23 @@ describe('Oracle chat with the tool loop on (Free plan)', () => {
     expect(String(lastUser?.content)).not.toContain('email everyone');
   });
 
+  it('offers no new card in the continue turn after the user rejected one', async () => {
+    const env = await makeEnv();
+    const stub = env.ORACLE_SESSION!.get(env.ORACLE_SESSION!.idFromName('acct_free1:sess_fb:free1'));
+    const post = (path: string, body: unknown) =>
+      stub.fetch(`https://oracle-session/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const cardId = '77777777-7777-4777-8777-777777777777';
+    await post('action/park', { actionId: cardId, toolName: 'create_watch', requesterId: 'acct_free1', args: {} });
+    await post('action/claim', { actionId: cardId, requesterId: 'acct_free1', approved: false });
+    // Seen live: the model called create_watch again right after the reject.
+    const bodies = fakeGroq([{ tool: 'create_watch', args: { engine: 'chatgpt', prompts: ['best plumber'] } }, { text: 'Understood, it was not created.' }, { text: 'Understood, it was not created.' }]);
+    const { frames } = await chat(env, { kind: 'continue', actionId: cardId, projectId: 'proj_1' });
+    // The model is told plainly that the card was rejected, not only through the history.
+    expect(String(bodies[0]!.messages.filter((m) => m.role === 'user').at(-1)?.content)).toContain('I rejected that card, so nothing was done');
+    expect(frames.find((f) => f.event === 'tool' && f.data.stage === 'blocked')?.data.reason).toBe('You rejected the card, so no new one is offered.');
+    expect(frames.some((f) => f.event === 'tool' && f.data.stage === 'needs_approval')).toBe(false);
+  });
+
   it('charges a continue turn to the account meter unless it names a decided card, once', async () => {
     const env = await makeEnv();
     const stub = env.ORACLE_SESSION!.get(env.ORACLE_SESSION!.idFromName('acct_free1:sess_fb:free1'));

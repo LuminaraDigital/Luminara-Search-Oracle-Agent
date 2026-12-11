@@ -24,6 +24,11 @@ const NOT_FOUND: Recovery = {
 };
 
 const RECOVERY: Record<string, Recovery> = {
+  // The approval rules could not be read (TM3). Nothing ran and no approval was created.
+  rules_unavailable: {
+    retry: 'now',
+    nextSteps: ['Wait a moment and repeat the same call. If it keeps failing, tell the user the approval rules cannot be checked.'],
+  },
   BAD_INPUT: {
     retry: 'after_fix',
     nextSteps: ['Fix the arguments to match this tool\'s inputSchema from tools/list, then call again.'],
