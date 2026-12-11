@@ -47,7 +47,26 @@ const UNGUARDED: Omit<WritePolicy, 'writer'> = {
   guardSql: '',
 };
 
-export type ReplaceError = { ok: false; error: string; code: 'SUPERSEDE_NEEDS_OWNER' | 'SUPERSEDE_TARGET_NOT_ACTIVE' };
+export type ReplaceError = {
+  ok: false;
+  error: string;
+  code: 'SUPERSEDE_NEEDS_OWNER' | 'SUPERSEDE_TARGET_NOT_ACTIVE' | 'SAVED_AT_SAME_MOMENT';
+};
+
+/**
+ * Condition for a new fact's INSERT: no active fact in the account has the same content key. Binds:
+ * account id, content key. Checking inside the INSERT makes check and save one step, so two saves of
+ * the same text at the same moment leave one row (MT3b).
+ */
+export const NO_ACTIVE_FACT_TWIN = `NOT EXISTS (SELECT 1 FROM memory_facts
+  WHERE account_id = ? AND content_sha256 = ? AND status = 'active')`;
+
+/** Returned when a matching row was saved between the duplicate check and this INSERT. */
+export const SAVED_AT_SAME_MOMENT: ReplaceError = {
+  ok: false,
+  error: 'A matching memory was saved at the same moment.',
+  code: 'SAVED_AT_SAME_MOMENT',
+};
 
 type ReplaceTable = {
   table: 'memory_facts' | 'memory_edges';
@@ -79,7 +98,8 @@ export const EDGE_TABLE: ReplaceTable = {
 /**
  * Inserts a new row and, when `oldId` is given, retires the old one in the same batch. The tier
  * guard sits inside the UPDATE, and the INSERT runs only if that UPDATE retired the old row, so a
- * check and its write cannot be separated (T4). Returns null on success, otherwise why it failed.
+ * check and its write cannot be separated (T4). A new row with no `oldId` is inserted only if no
+ * twin is current (MT3b). Returns null on success, otherwise why it failed.
  */
 export async function insertReplacing(
   env: Env,
@@ -93,13 +113,18 @@ export async function insertReplacing(
     columns: string;
     placeholders: string;
     values: unknown[];
+    /** For a new row (no `oldId`): a NOT EXISTS condition and its binds; the row is skipped if a twin is there. */
+    unlessExists: { sql: string; binds: unknown[] };
   },
 ): Promise<ReplaceError | null> {
   const db = env.DB!;
   const { accountId, newId, oldId } = args;
   if (!oldId) {
-    await db.prepare(`INSERT INTO ${spec.table} (${args.columns}) VALUES (${args.placeholders})`).bind(...args.values).run();
-    return null;
+    const inserted = await db
+      .prepare(`INSERT INTO ${spec.table} (${args.columns}) SELECT ${args.placeholders} WHERE ${args.unlessExists.sql}`)
+      .bind(...args.values, ...args.unlessExists.binds)
+      .run();
+    return Number(inserted.meta?.changes ?? 0) > 0 ? null : SAVED_AT_SAME_MOMENT;
   }
   const results = await db.batch([
     db

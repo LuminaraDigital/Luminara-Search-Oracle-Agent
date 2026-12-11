@@ -11,6 +11,7 @@ import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import { recallStyle } from './memoryRecallStyle';
+import { NO_ACTIVE_FACT_TWIN, SAVED_AT_SAME_MOMENT } from './memoryTrustedWrites';
 import {
   TRUST_RANK,
   toTrustTier,
@@ -57,10 +58,17 @@ export async function resolveProjectScope(
  * MEMORY_TRUST_WRITES on, an existing row with that text that is not already the owner's rule
  * becomes the owner's rule, so text saved earlier by anyone else cannot block it.
  */
-export async function rememberConstraint(
-  env: Env,
-  input: MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp },
-): Promise<{ ok: true; factId: string; deduplicated: boolean } | { ok: false; error: string }> {
+export async function rememberConstraint(env: Env, input: ConstraintInput): Promise<ConstraintResult> {
+  const first = await saveConstraint(env, input);
+  // The same text saved at the same moment: the second try finds that row and raises it to the
+  // owner's rule where the tier allows, as for any existing text (MT3b).
+  return !first.ok && first.code === 'SAVED_AT_SAME_MOMENT' ? saveConstraint(env, input) : first;
+}
+
+type ConstraintInput = MemoryScope & { accountId: string; text: string; source: string; trust: TrustStamp };
+type ConstraintResult = { ok: true; factId: string; deduplicated: boolean } | { ok: false; error: string; code?: string };
+
+async function saveConstraint(env: Env, input: ConstraintInput): Promise<ConstraintResult> {
   if (!env.DB) return { ok: false, error: 'Database unavailable' };
   const { accountId, projectId, domain, text, source, trust } = input;
   const contentSha256 = await memoryContentKey({ projectId, domain }, text);
@@ -98,14 +106,16 @@ export async function rememberConstraint(
 
     const now = Date.now();
     const factId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO memory_facts (
         id, account_id, project_id, domain, kind, text, source,
         importance, confidence, content_sha256, status, created_at, updated_at, trust_tier, origin
-      ) VALUES (?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, 'constraint', ?, ?, 0.95, 0.95, ?, 'active', ?, ?, ?, ?
+        WHERE ${NO_ACTIVE_FACT_TWIN}`,
     )
-      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin)
+      .bind(factId, accountId, projectId, domain, text, source, contentSha256, now, now, trust.tier, trust.origin, accountId, contentSha256)
       .run();
+    if (Number(inserted.meta?.changes ?? 0) === 0) return SAVED_AT_SAME_MOMENT;
     await appendMemoryHistory(env, {
       accountId,
       memoryFactId: factId,
@@ -156,15 +166,31 @@ export async function rememberRuleEdge(
 
     const now = Date.now();
     const edgeId = `edge_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO memory_edges (
         id, account_id, project_id, domain, subject_entity, predicate, object_entity,
         valid_from, confidence, derivation, source_ref, created_at, trust_tier, origin
-      ) VALUES (?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, ?, 'never_bring_up', ?, ?, 0.95, 'user', ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM memory_edges
+          WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND subject_entity = ?
+            AND predicate = 'never_bring_up' AND object_entity = ? AND valid_to IS NULL)`,
     )
-      .bind(edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now, trust.tier, trust.origin)
+      .bind(
+        edgeId, accountId, projectId, domain, subjectEntity, objectEntity, now, sourceRef, now, trust.tier, trust.origin,
+        accountId, domain, subjectEntity, objectEntity,
+      )
       .run();
-    return edgeId;
+    if (Number(inserted.meta?.changes ?? 0) > 0) return edgeId;
+    // The same rule link was saved at the same moment: report that one (MT3b).
+    const twin = await env.DB.prepare(
+      `SELECT id FROM memory_edges
+       WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND subject_entity = ?
+         AND predicate = 'never_bring_up' AND object_entity = ? AND valid_to IS NULL
+       LIMIT 1`,
+    )
+      .bind(accountId, domain, subjectEntity, objectEntity)
+      .first<{ id: string }>();
+    return twin?.id ?? null;
   } catch (err) {
     console.error('[scoped-memory] rememberRuleEdge failed:', err);
     return null;
