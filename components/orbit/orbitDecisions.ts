@@ -8,15 +8,12 @@ import { actionWording } from '../../services/orbit/actionWording';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Read-only or draft-only tools. Everything else (publish, spend, send, delete, act on a site) needs the confirm step. */
-const ONE_TAP_TOOL = /^(get|list|ask|draft|classify|memory_recall|memory_timeline)(_|$)/;
-const ALWAYS_CONFIRM = /publish|spend|send|delete|remove|purchase|pay|post|push|charge|refund|transfer/;
-
-/** True when approving needs a button naming the target and then a confirm step. Unknown tools do. */
-export function needsConfirm(toolName: string): boolean {
-  const name = toolName.toLowerCase();
-  if (ALWAYS_CONFIRM.test(name)) return true;
-  return !ONE_TAP_TOOL.test(name);
+/**
+ * True when approving needs a button naming the target and then a confirm step. Only the server's
+ * action type "read" or "draft" is one tap; any other type, a missing one or an unrecognised one confirms.
+ */
+export function needsConfirm(actionType: unknown): boolean {
+  return actionType !== 'read' && actionType !== 'draft';
 }
 
 /**
@@ -84,6 +81,8 @@ export interface RequestDetail {
   toolName: string;
   domain: string | null;
   consequence: string;
+  /** read, draft, publish, spend, send or delete; left out by an older Worker. */
+  actionType?: string;
   /** The details the agent sent, already redacted by the worker. */
   args: string;
   /** Too long to read in full: it can only be denied. */

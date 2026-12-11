@@ -258,14 +258,19 @@ describe('command bar: every move routes to something real', () => {
 });
 
 describe('decision cards: what needs a confirm step, and how a decision fails', () => {
-  it('publish, spend, send, delete and anything that acts on a site or is unknown need a confirm', () => {
-    for (const tool of ['prepare_cms_mcp_call', 'browse_goal', 'browse_close', 'decide_booking_signoff', 'publish_post', 'send_email', 'delete_page', 'spend_budget', 'brand_new_tool', 'get_and_send_report']) {
-      expect(needsConfirm(tool), tool).toBe(true);
+  it('publish, spend, send and delete need a confirm', () => {
+    for (const actionType of ['publish', 'spend', 'send', 'delete']) {
+      expect(needsConfirm(actionType), actionType).toBe(true);
     }
   });
-  it('read and draft tools take one tap', () => {
-    for (const tool of ['draft_fix', 'get_project_context', 'ask_auditor', 'list_enquiries', 'classify_cms_remediation']) {
-      expect(needsConfirm(tool), tool).toBe(false);
+  it('a missing or unrecognised action type needs a confirm', () => {
+    for (const actionType of [undefined, null, '', 'READ', 'read ', 'brand_new_type', 42, {}]) {
+      expect(needsConfirm(actionType), String(actionType)).toBe(true);
+    }
+  });
+  it('read and draft take one tap', () => {
+    for (const actionType of ['read', 'draft']) {
+      expect(needsConfirm(actionType), actionType).toBe(false);
     }
   });
   it('names the site, or the action in plain words when no site is tied; never a bare tool name', () => {
@@ -383,6 +388,15 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
     const noSite = await view({ kind: 'ready', detail: { ...detail, domain: null } });
     expect(noSite).toContain('Ship it: prepare a change to your website');
     expect(noSite).not.toMatch(/prepare[ _]cms/i);
+  });
+
+  it('the button follows the server action type: read and draft ship in one tap, everything else names the target', async () => {
+    for (const actionType of ['read', 'draft']) {
+      expect(await view({ kind: 'ready', detail: { ...detail, actionType } }), actionType).toMatch(/<button(?![^>]*disabled)[^>]*>Ship it<\/button>/);
+    }
+    for (const actionType of [undefined, 'publish', 'spend', 'send', 'delete', 'something_new']) {
+      expect(await view({ kind: 'ready', detail: { ...detail, actionType } }), String(actionType)).toMatch(/>Ship it to example.com<\/button>/);
+    }
   });
 
   it('details too long to show in full: Ship it stays disabled; Show me first and Not this one stay', async () => {

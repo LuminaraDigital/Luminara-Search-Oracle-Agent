@@ -34,7 +34,7 @@ export const DecisionCardView: React.FC<{
   const { step, result } = state;
   const detail = load?.kind === 'ready' ? load.detail : null;
   const target = describeTarget(detail?.domain, row.tool_name);
-  const confirm = needsConfirm(row.tool_name);
+  const confirm = needsConfirm(detail?.actionType);
   // Approving needs the details on screen, in full, and a request that is still open.
   const canShip = Boolean(detail && !detail.argsTruncated && detail.status === 'pending' && detail.expiresAt > Date.now());
   const problem = loadProblem(load);
