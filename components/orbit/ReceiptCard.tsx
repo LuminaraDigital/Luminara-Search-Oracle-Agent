@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { createShareReport } from '../../services/share/shareReportClient';
 import { productTelemetry } from '../../services/analytics/productTelemetry';
+import { openExternalLink } from '../../services/telegram/tma';
 import { hostOf } from './orbitActivity';
+import { dayLabel as day, sealFields } from './orbitStage';
 
 /**
  * The end of an audit in Orbit: a receipt of what was checked, which becomes a public link
@@ -22,16 +24,16 @@ type LinkState =
   | { kind: 'made'; url: string; expiresAt?: number; copied: boolean }
   | { kind: 'failed'; message: string };
 
-function day(when: string | number): string {
-  const d = new Date(when);
-  return Number.isNaN(d.getTime()) ? String(when) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-}
-
-export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean }> = ({
-  receipt, dnaName, onShowReport, reportShown,
+/**
+ * With `stage` (TM1.5) the seal draws once and states its date and checks. With `inTelegram` (TM2) the public
+ * report link opens through the Mini App SDK's link API instead of a plain anchor.
+ */
+export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean; stage?: boolean; inTelegram?: boolean }> = ({
+  receipt, dnaName, onShowReport, reportShown, stage = false, inTelegram = false,
 }) => {
   const [link, setLink] = useState<LinkState>({ kind: 'none' });
   const host = hostOf(receipt.url);
+  const seal = sealFields(receipt);
 
   const makeLink = async () => {
     setLink({ kind: 'making' });
@@ -58,11 +60,25 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
 
   return (
     <section className="ob-card ob-receipt" aria-labelledby="ob-receipt-title">
-      <svg className="ob-seal" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <circle cx="32" cy="32" r="28" />
-        <circle cx="32" cy="32" r="21" />
-        <path d="M22 33 L29 40 L43 25" />
-      </svg>
+      {stage ? (
+        <figure className="ob-seal-wrap">
+          <svg className="ob-seal ob-seal--draw" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <circle cx="32" cy="32" r="28" pathLength="1" />
+            <circle cx="32" cy="32" r="21" pathLength="1" />
+            <path d="M22 33 L29 40 L43 25" pathLength="1" />
+          </svg>
+          <figcaption className="ob-seal-cap">
+            <span>Sealed {seal.date}</span>
+            {seal.checks !== null && <span>{seal.checks} {seal.checks === 1 ? 'check' : 'checks'}</span>}
+          </figcaption>
+        </figure>
+      ) : (
+        <svg className="ob-seal" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <circle cx="32" cy="32" r="28" />
+          <circle cx="32" cy="32" r="21" />
+          <path d="M22 33 L29 40 L43 25" />
+        </svg>
+      )}
       <p className="ob-eyebrow">Receipt</p>
       <h2 id="ob-receipt-title" className="ob-serif">Auditor checked {host}</h2>
       <dl className="ob-facts">
@@ -83,7 +99,12 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         {link.kind === 'made' && (
           <p className="ob-link-line">
             {link.copied ? 'Copied. ' : ''}Anyone with this link can read the report, no account needed:{' '}
-            <a href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a>
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...(inTelegram ? { onClick: (e: React.MouseEvent) => { e.preventDefault(); openExternalLink(link.url); } } : {})}
+            >{link.url}</a>
             {link.expiresAt ? ` (until ${day(link.expiresAt)})` : ''}
           </p>
         )}
