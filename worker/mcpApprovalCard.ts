@@ -4,7 +4,7 @@
  * one-sentence text and the one link. Built from fixed wording and the tool's action type, never
  * from the caller's arguments, so an agent cannot put its own words in front of the owner.
  */
-import { CARD_SCHEMA_VERSION, CARD_DEFAULT_LINK, cardToSentence, validateCard, type ApprovalCard } from '../shared/cards';
+import { CARD_SCHEMA_VERSION, cardToSentence, validateCard, type ApprovalCard } from '../shared/cards';
 import type { ActionType } from '../services/orbit/actionRules';
 import { actionWording } from '../services/orbit/actionWording';
 
@@ -68,7 +68,5 @@ export function buildApprovalCard(input: ApprovalCardInput): ApprovalCard | null
 
 /** One sentence and the one real approval link (the card's own link rule only allows luminarasuite.com). */
 export function approvalSentence(card: ApprovalCard, approvalUrl: string): string {
-  const withDefault = cardToSentence(card);
-  const body = withDefault.endsWith(CARD_DEFAULT_LINK) ? withDefault.slice(0, -CARD_DEFAULT_LINK.length).trimEnd() : withDefault;
-  return `${body} ${approvalUrl}`;
+  return cardToSentence(card, approvalUrl, { trustedLink: true });
 }

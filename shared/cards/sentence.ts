@@ -75,7 +75,11 @@ function sentenceFor(card: OrbitCard): string {
   }
 }
 
-/** Assumes a card that already passed validateCard. */
-export function cardToSentence(card: OrbitCard, link?: string): string {
-  return `${sentenceFor(card)} ${safeLink(link)}`;
+/**
+ * Assumes a card that already passed validateCard. The link is checked against luminarasuite.com and
+ * falls back to the default. `trustedLink` skips that check, for a caller that built the link itself
+ * (the approval link on the app's own origin, which differs in staging).
+ */
+export function cardToSentence(card: OrbitCard, link?: string, options: { trustedLink?: boolean } = {}): string {
+  return `${sentenceFor(card)} ${options.trustedLink && link ? link : safeLink(link)}`;
 }
