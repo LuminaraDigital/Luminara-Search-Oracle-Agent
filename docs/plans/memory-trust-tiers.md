@@ -1,6 +1,6 @@
 # Memory Trust Tiers (Track MT)
 
-**Status:** v0.5. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2, MT3a, MT4 and the MT5 harness are built on branch `feat/memory-trust-tiers`, draft PR #521 (2026-12-11), both switches off in production; see section 12. MT3-0, the planted-fact run, the soak and production are still to do.  
+**Status:** v0.6. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2, MT3a, MT4 and the MT5 harness are on staging (#521 and #530, 2026-12-11) with both switches on there and off in production; see section 12. MT3-0 ran on 2026-12-11 and found a same-text race, so MT3b is next. The planted-fact run, the soak and production are still to do.  
 **Date:** 2026-12-10  
 **Owner:** Luminara Digital  
 **Baseline:** `origin/staging` at `4070e8ae` for the audit in section 1  
@@ -484,6 +484,15 @@ The finding-by-finding tables for rounds 1 and 2 cite code locations of open ite
 | MT4 | `31a3a0a2` | `MEMORY_TRUST_LABELS`: T5 prompt side, T7 labels, T8 filters, T9 reserved room, T10 `honestyFacts`, T11 sentence; MCP `saidByOwner` |
 | MT5 | `74c80fbd` | Planted-fact cases (46) and runner in `evals/memory-trust/`, dry run only; verify recipe `docs/verify/memory-trust.md` |
 | Final review | `275907c9` | One source for the owner tier list; Confirm touches only active facts |
+
+| Follow-up | #530 | One write path and one recall style for both switch states; a fact is saved before its vector; shared rule-link key; Brand Memory panel reloads on tab return |
+
+**2026-12-11, staging checks.**
+- Signed-in check of the verify recipe: every step passed (`docs/verify/memory-trust.md`).
+- **MT3-0**, 50 tries through the deployed staging Worker on remote D1, each try sending two same-text saves and then two replaces of one fact at the same moment:
+  - Replaces: passed. Every replaced fact has exactly one active successor; the second replace is refused with `SUPERSEDE_TARGET_NOT_ACTIVE`; none was left without a successor.
+  - Same-text saves: a race. In 19 of 50 tries both saves created a row (38 duplicate rows). The duplicate check and the insert are separate statements, and nothing in the schema stops a second active row with the same content.
+  - Result: MT3b is next (a conditional insert, per MT3-8). The test rows were removed afterwards.
 
 Decisions taken while building (each is reversible):
 - O1, O3 and O5 follow this plan's recommended answers; both switches stay off in production until O6 and O7.
