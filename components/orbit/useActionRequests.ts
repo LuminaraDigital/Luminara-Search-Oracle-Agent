@@ -20,6 +20,35 @@ export interface ActionRequestRow {
 
 const POLL_MS = 60_000;
 
+const ROW_STATUSES = ['pending', 'approved', 'denied', 'consumed'];
+const ROW_KINDS = ['tool', 'budget_override'];
+
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The Worker's list, checked row by row: a row that is not usable is dropped. */
+export function parseRequestRows(raw: unknown): ActionRequestRow[] {
+  return Array.isArray(raw) ? raw.flatMap((r) => parseRequestRow(r) ?? []) : [];
+}
+
+/** One row of the Worker's list, checked. Null when it is not usable, so the row is dropped. */
+export function parseRequestRow(raw: unknown): ActionRequestRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !r.id || typeof r.tool_name !== 'string' || !r.tool_name) return null;
+  if (typeof r.status !== 'string' || !ROW_STATUSES.includes(r.status)) return null;
+  if (typeof r.kind !== 'string' || !ROW_KINDS.includes(r.kind)) return null;
+  if (!isTime(r.expires_at) || !isTime(r.created_at)) return null;
+  return {
+    id: r.id,
+    project_id: typeof r.project_id === 'string' ? r.project_id : null,
+    tool_name: r.tool_name,
+    status: r.status as ActionRequestRow['status'],
+    kind: r.kind as ActionRequestRow['kind'],
+    expires_at: r.expires_at,
+    created_at: r.created_at,
+  };
+}
+
 export function isOpen(row: Pick<ActionRequestRow, 'status' | 'expires_at'>, now = Date.now()): boolean {
   return row.status === 'pending' && row.expires_at > now;
 }
@@ -35,7 +64,7 @@ export function useActionRequests(signedIn: boolean) {
     try {
       const res = await workerFetchWithAuthRetry(`${apiBase()}/api/mcp-action-requests?limit=50`);
       const body = res.ok ? await res.json() : null;
-      setRows(Array.isArray(body?.requests) ? body.requests : []);
+      setRows(parseRequestRows(body?.requests));
       setState(res.ok ? 'ready' : 'error');
     } catch {
       setState('error');

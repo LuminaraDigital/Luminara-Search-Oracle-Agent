@@ -5,6 +5,7 @@
  */
 import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { actionWording } from '../../services/orbit/actionWording';
+import { isActionType, type ActionType } from '../../services/orbit/actionRules';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -12,7 +13,7 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
  * True when approving needs a button naming the target and then a confirm step. Only the server's
  * action type "read" or "draft" is one tap; any other type, a missing one or an unrecognised one confirms.
  */
-export function needsConfirm(actionType: unknown): boolean {
+export function needsConfirm(actionType: ActionType | undefined): boolean {
   return actionType !== 'read' && actionType !== 'draft';
 }
 
@@ -81,8 +82,8 @@ export interface RequestDetail {
   toolName: string;
   domain: string | null;
   consequence: string;
-  /** read, draft, publish, spend, send or delete; left out by an older Worker. */
-  actionType?: string;
+  /** Left out by an older Worker, or when the Worker sent a type this app does not know. */
+  actionType?: ActionType;
   /** The details the agent sent, already redacted by the worker. */
   args: string;
   /** Too long to read in full: it can only be denied. */
@@ -101,13 +102,38 @@ function path(id: string): string {
   return `${apiBase()}/api/mcp-action-requests/${encodeURIComponent(id)}`;
 }
 
+const DETAIL_STATUSES = ['pending', 'approved', 'denied', 'consumed'];
+
+/** What the Worker sent, checked. Null when it is not a usable detail; an unknown action type becomes undefined (so it confirms). */
+export function parseDetail(raw: unknown): RequestDetail | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !r.id || typeof r.toolName !== 'string' || !r.toolName) return null;
+  if (typeof r.consequence !== 'string' || typeof r.args !== 'string' || typeof r.argsTruncated !== 'boolean') return null;
+  if (typeof r.status !== 'string' || !DETAIL_STATUSES.includes(r.status)) return null;
+  if (typeof r.expiresAt !== 'number' || !Number.isFinite(r.expiresAt)) return null;
+  if (r.domain !== null && typeof r.domain !== 'string') return null;
+  return {
+    id: r.id,
+    toolName: r.toolName,
+    domain: r.domain,
+    consequence: r.consequence,
+    args: r.args,
+    argsTruncated: r.argsTruncated,
+    status: r.status as RequestDetail['status'],
+    expiresAt: r.expiresAt,
+    actionType: isActionType(r.actionType) ? r.actionType : undefined,
+  };
+}
+
 export async function loadDetail(id: string, fetcher: Fetcher = workerFetchWithAuthRetry): Promise<DetailLoad> {
   try {
     const res = await fetcher(path(id));
     if (res.status === 404) return { kind: 'notFound' };
     if (res.status === 401) return { kind: 'signedOut' };
     const body = res.ok ? await res.json() : null;
-    return body?.request ? { kind: 'ready', detail: body.request as RequestDetail } : { kind: 'error' };
+    const detail = parseDetail(body?.request);
+    return detail ? { kind: 'ready', detail } : { kind: 'error' };
   } catch {
     return { kind: 'error' };
   }

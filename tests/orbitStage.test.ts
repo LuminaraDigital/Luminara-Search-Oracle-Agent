@@ -12,7 +12,7 @@ import {
 } from '../components/orbit/orbitStage';
 import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand } from '../components/orbit/orbitCommands';
 import {
-  CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, sendDecision, shipLabel,
+  CONFIRM_ARM_MS, DECISION_MESSAGES, INITIAL_DECISION, decisionStep, describeTarget, loadDetail, needsConfirm, parseDetail, sendDecision, shipLabel,
   type DecisionEvent, type DecisionState, type RequestDetail,
 } from '../components/orbit/orbitDecisions';
 import { emptyTileWords } from '../components/orbit/WeekTiles';
@@ -291,16 +291,32 @@ describe('command bar: every move routes to something real', () => {
   });
 });
 
+const validDetail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', args: '{}', argsTruncated: false, status: 'pending', expiresAt: 1 };
+
 describe('decision cards: what needs a confirm step, and how a decision fails', () => {
   it('publish, spend, send and delete need a confirm', () => {
     for (const actionType of ['publish', 'spend', 'send', 'delete']) {
       expect(needsConfirm(actionType), actionType).toBe(true);
     }
   });
-  it('a missing or unrecognised action type needs a confirm', () => {
-    for (const actionType of [undefined, null, '', 'READ', 'read ', 'brand_new_type', 42, {}]) {
-      expect(needsConfirm(actionType), String(actionType)).toBe(true);
+  it('a missing action type needs a confirm, and so does one the app does not know (it reads as missing)', () => {
+    expect(needsConfirm(undefined)).toBe(true);
+    for (const actionType of [null, '', 'READ', 'read ', 'brand_new_type', 42, {}]) {
+      const parsed = parseDetail({ ...validDetail, actionType });
+      expect(parsed?.actionType, String(actionType)).toBeUndefined();
+      expect(needsConfirm(parsed?.actionType), String(actionType)).toBe(true);
     }
+    expect(parseDetail({ ...validDetail, actionType: 'draft' })?.actionType).toBe('draft');
+  });
+
+  it('a detail that is not usable gives the error state', async () => {
+    expect(parseDetail(null)).toBeNull();
+    expect(parseDetail('x')).toBeNull();
+    expect(parseDetail({ ...validDetail, toolName: undefined })).toBeNull();
+    expect(parseDetail({ ...validDetail, status: 'weird' })).toBeNull();
+    expect(parseDetail({ ...validDetail, expiresAt: 'soon' })).toBeNull();
+    const reply = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
+    expect(await loadDetail('r1', reply({ request: { id: 'r1' } }))).toEqual({ kind: 'error' });
   });
   it('read and draft take one tap', () => {
     for (const actionType of ['read', 'draft']) {
@@ -383,7 +399,7 @@ describe('decision cards: what needs a confirm step, and how a decision fails', 
   });
 
   it('loads the detail, and says so when it cannot', async () => {
-    const detail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', argsTruncated: false, status: 'pending', expiresAt: 1 };
+    const detail = { id: 'r1', toolName: 'browse_goal', domain: 'acme.com', consequence: 'x', args: '{}', argsTruncated: false, status: 'pending', expiresAt: 1 };
     expect(await loadDetail('r1', reply(200, { request: detail }))).toEqual({ kind: 'ready', detail });
     expect(await loadDetail('r1', reply(200, {}))).toEqual({ kind: 'error' });
     expect(await loadDetail('r1', reply(404))).toEqual({ kind: 'notFound' });
