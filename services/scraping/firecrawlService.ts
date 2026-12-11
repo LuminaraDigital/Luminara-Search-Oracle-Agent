@@ -451,6 +451,10 @@ export class FirecrawlService {
     while (Date.now() < deadline) {
       await sleep(pollIntervalMs);
       const status = await this.getCrawlStatus(started.id);
+      // A refused poll will not recover by waiting, so report its own error. Rate limits and 5xx are retried.
+      if (!status.success && !status.status && (status.httpStatus ?? 0) >= 400 && status.httpStatus !== 429 && (status.httpStatus ?? 0) < 500) {
+        return status;
+      }
       if (status.status === 'completed') return status;
       if (status.status === 'failed' || status.status === 'cancelled') {
         return { ...status, success: false, error: status.error || `Crawl ${status.status}` };

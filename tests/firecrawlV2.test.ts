@@ -306,6 +306,35 @@ describe('Firecrawl v2 client', () => {
       expect(odd.pages).toEqual([]);
     });
 
+    it('returns the real error when a poll is refused, without waiting for the deadline', async () => {
+      let polls = 0;
+      const calls = stubFetch((call) => {
+        if (call.method === 'POST') return json({ success: true, id: 'job1', url: 'u' });
+        polls += 1;
+        return polls === 1 ? json({ status: 'scraping', total: 3, completed: 0, data: [] }) : json(REMOVED_V1_BODY, 410);
+      });
+
+      const res = await firecrawlService.crawlSite('https://example.com', { pollIntervalMs: 0, timeoutMs: 60_000 });
+
+      expect(res).toMatchObject({ success: false, httpStatus: 410, code: 'ENDPOINT_REMOVED' });
+      expect(res.error).not.toMatch(/timed out/i);
+      expect(calls).toHaveLength(3);
+    });
+
+    it('keeps polling through a rate limit', async () => {
+      let polls = 0;
+      stubFetch((call) => {
+        if (call.method === 'POST') return json({ success: true, id: 'job1', url: 'u' });
+        polls += 1;
+        return polls === 1
+          ? json({ error: 'Request rate limit exceeded. Please wait and try again later.' }, 429)
+          : json({ status: 'completed', total: 1, completed: 1, data: [{ markdown: '# Home' }] });
+      });
+      const res = await firecrawlService.crawlSite('https://example.com', { pollIntervalMs: 0, timeoutMs: 60_000 });
+      expect(res.success).toBe(true);
+      expect(res.pages).toHaveLength(1);
+    });
+
     it('fails a status poll on 410 and 429', async () => {
       stubFetch(() => json(REMOVED_V1_BODY, 410));
       expect(await firecrawlService.getCrawlStatus('job1')).toMatchObject({ success: false, httpStatus: 410, code: 'ENDPOINT_REMOVED' });
