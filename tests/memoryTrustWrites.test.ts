@@ -196,6 +196,20 @@ describe('replacing a fact (T3, T4)', () => {
     await saved(off(db), 'Prices start at ten pounds', AGENT, { supersedesFactId: id });
     expect(fact(db, id).status).toBe('superseded');
   });
+
+  it('with either switch state, a vector index error keeps the fact (the row is written first)', async () => {
+    for (const env of [off, on]) {
+      const db = createSqliteD1();
+      const MEMORY_VECTORS = { upsert: async () => { throw new Error('index unavailable'); } };
+      const res = await rememberScopedFact({ ...env(db), MEMORY_VECTORS } as unknown as Env, {
+        accountId: ACC,
+        text: 'Our office is in Leeds',
+        trust: OWNER_STAMPS.unifiedRemember,
+      });
+      expect(res.ok && res.vectorProvider).toBe('none');
+      expect(res.ok && fact(db, res.fact.id)).toMatchObject({ status: 'active', tier: 'owner_stated' });
+    }
+  });
 });
 
 describe('deleting a fact (T3)', () => {
