@@ -126,6 +126,13 @@ the owner's release.
 - `MEMORY_TRUST_LABELS` (staging on, production off): recalled facts tell the AI who saved them,
   web and audit text stays out of chat unless asked for, the owner's facts get reserved room,
   and only the owner's rules reach the prompt. With it off the prompts are unchanged.
+- A saved fact is written before its search vector in both switch states, so a vector index
+  error no longer loses the fact. Facts and links share one write path, and recall picks one
+  style per request, so retiring either switch is a small deletion.
+- Confirming or removing a rule finds its never-bring-up link by a shared key, including when
+  the rule's target contains a bracket.
+- The Brand Memory panel reloads when you come back to its tab, so facts an agent saved from
+  another app appear without a page reload.
 - A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
   labels before production; its dry run is free and a paid run needs a spending cap.
   Verify: `docs/verify/memory-trust.md`.
