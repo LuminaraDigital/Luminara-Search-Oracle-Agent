@@ -11,7 +11,6 @@ import type { McpToolContext } from '../worker/mcpServer';
 import { handleTelegramUpdate } from '../worker/telegramBot';
 import { cardToTelegramMessage } from '../worker/telegramCards';
 import { readActivityCards } from '../worker/orbitActivity';
-import { compileDenialRule } from '../worker/denialRule';
 import { enforceDualRateLimit } from '../worker/securityHardening';
 import { OPT_IN_TTL_SECONDS, readApprovalPush, sendApprovalPush } from '../worker/telegramApprovalPush';
 import { upsertAppUser } from '../worker/userStore';
@@ -21,10 +20,6 @@ import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
 vi.mock('../worker/telegramCards', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../worker/telegramCards')>();
   return { ...actual, cardToTelegramMessage: vi.fn(actual.cardToTelegramMessage) };
-});
-vi.mock('../worker/denialRule', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../worker/denialRule')>();
-  return { ...actual, compileDenialRule: vi.fn(actual.compileDenialRule) };
 });
 vi.mock('../worker/orbitActivity', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../worker/orbitActivity')>();
@@ -131,7 +126,6 @@ let env: Env;
 beforeEach(async () => {
   vi.mocked(cardToTelegramMessage).mockImplementation(realCardToTelegramMessage);
   vi.mocked(readActivityCards).mockImplementation(realReadActivityCards);
-  vi.mocked(compileDenialRule).mockClear();
   installTelegram();
   env = makeEnv();
   await seedUsers(env);
@@ -676,22 +670,16 @@ describe('approval push: the opt-in is cleaned up and expires', () => {
   });
 });
 
-describe('decline callback: the same denial step as the web', () => {
-  it('goes through the shared denial helper with the request\'s own values, and teaches no rule without a reason', async () => {
+describe('decline callback: the audit entry', () => {
+  it('a chat decline writes one audit entry that names the request, the tool and Telegram, and teaches no rule', async () => {
     const id = await pending(env, 'prepare_cms_mcp_call', { domain: 'acme.io', n: 1 });
     await handleTelegramUpdate(tap(OWNER, `od:${id}`), env);
     expect(status(env, id).status).toBe('denied');
-    expect(compileDenialRule).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(compileDenialRule).mock.calls[0][1]).toMatchObject({ accountId: ACCOUNT, userId: String(OWNER), requestId: id, toolName: 'prepare_cms_mcp_call', projectId: null });
-    expect(vi.mocked(compileDenialRule).mock.calls[0][1].reason).toBeUndefined();
-  });
-
-  it('a rule that fails to compile never undoes the decline', async () => {
-    vi.mocked(compileDenialRule).mockRejectedValueOnce(new Error('boom'));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const id = await pending(env);
-    await handleTelegramUpdate(tap(OWNER, `od:${id}`), env);
-    expect(status(env, id).status).toBe('denied');
-    expect(sent('editMessageText')[0].body.text).toContain('You said not this one');
+    const rows = (env.DB as SqliteD1).sqlite.prepare("SELECT actor_id, target_id, details FROM org_audit_logs WHERE action = 'mcp_action_deny'").all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor_id: String(OWNER), target_id: id });
+    const details = JSON.parse(rows[0].details);
+    expect(details).toMatchObject({ tool_name: 'prepare_cms_mcp_call', via: 'telegram' });
+    expect(details).not.toHaveProperty('compiled_rule_fact_id');
   });
 });

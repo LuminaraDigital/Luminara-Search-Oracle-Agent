@@ -13,7 +13,6 @@
  */
 import type { Env } from './index';
 import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
-import { compileDenialRule } from './denialRule';
 import { denyActionRequest, getOwnedToolRequest } from './mcpGovernance';
 import { readActivityCards } from './orbitActivity';
 import { cardText } from './orbitActivityFeed';
@@ -233,21 +232,12 @@ export async function handleOrbitCallback(env: Env, cq: CallbackQuery): Promise<
       else await answer('I could not update that just now. Nothing changed.');
       return true;
     }
-    // The same step the web's deny route takes. A tap carries no reason, so it teaches no rule; if one is ever offered here it lands in the same place.
-    const compiledRule = await compileDenialRule(env, {
-      accountId,
-      userId: String(tgUserId),
-      requestId: row.id,
-      toolName: row.tool_name,
-      projectId: row.project_id,
-      argsJson: row.args_json,
-    }).catch(() => null);
     await recordAuditLogBestEffort(env, {
       org_id: auditOrgIdFor(accountId),
       actor_id: String(tgUserId),
       action: 'mcp_action_deny',
       target_id: row.id,
-      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram', ...(compiledRule ? { compiled_rule_fact_id: compiledRule.factId } : {}) },
+      details: { tool_name: row.tool_name, kind: row.kind, project_id: row.project_id, via: 'telegram' },
     });
     await settle('declined', 'Declined.');
   } catch {
