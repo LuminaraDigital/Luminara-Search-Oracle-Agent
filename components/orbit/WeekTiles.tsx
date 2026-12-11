@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useState } from 'react';
 import { AUDIT_ACTIVITY_EVENT } from '../../services/audit/auditActivity';
 import { listAudits, syncAuditHistoryFromServer } from '../../services/audit/auditHistoryService';
 import { FINDINGS_BOARD_KEY } from '../../services/audit/findingBoardService';
+import { onWorkspaceRestored, workspaceHistoryReady } from '../../services/sync/workspaceSyncService';
 import { parseFindingsBoard, weekTiles, type WeekTile } from './orbitStage';
 
 export type WeekSync = 'loading' | 'ready' | 'failed';
@@ -17,9 +18,31 @@ function readTiles(): WeekTile[] {
 }
 
 /**
+ * Runs the history refresh once, when the account's stored workspace is ready: at once if it
+ * already is, otherwise after it is restored. Until then nothing has failed, so nothing is reported.
+ * Returns the unsubscribe.
+ */
+export function syncOnceReady(deps: {
+  ready: () => boolean;
+  onRestored: (listener: () => void) => () => void;
+  sync: () => Promise<{ ok: boolean }>;
+  settle: (ok: boolean) => void;
+}): () => void {
+  let started = false;
+  const start = () => {
+    if (started || !deps.ready()) return;
+    started = true;
+    deps.sync().then((r) => deps.settle(r.ok), () => deps.settle(false));
+  };
+  start();
+  return deps.onRestored(start);
+}
+
+/**
  * The week's tiles from rows the client already holds: the account's audit history (its saved
  * view carries how many AI answers were checked) and the findings board's done fixes. The
- * history is refreshed once from the existing endpoint; if that fails, what this browser has is shown.
+ * history is refreshed once from the existing endpoint, after the account's workspace is ready; if
+ * that fails, what this browser has is shown.
  */
 export function useWeekTiles(enabled: boolean) {
   const [tiles, setTiles] = useState<WeekTile[]>(() => (enabled ? readTiles() : []));
@@ -30,11 +53,14 @@ export function useWeekTiles(enabled: boolean) {
     if (!enabled) return;
     let live = true;
     recompute();
-    syncAuditHistoryFromServer(50)
-      .then((r) => { if (live) { setSync(r.ok ? 'ready' : 'failed'); recompute(); } })
-      .catch(() => { if (live) setSync('failed'); });
+    const stop = syncOnceReady({
+      ready: workspaceHistoryReady,
+      onRestored: onWorkspaceRestored,
+      sync: () => syncAuditHistoryFromServer(50),
+      settle: (ok) => { if (live) { setSync(ok ? 'ready' : 'failed'); recompute(); } },
+    });
     window.addEventListener(AUDIT_ACTIVITY_EVENT, recompute);
-    return () => { live = false; window.removeEventListener(AUDIT_ACTIVITY_EVENT, recompute); };
+    return () => { live = false; stop(); window.removeEventListener(AUDIT_ACTIVITY_EVENT, recompute); };
   }, [enabled, recompute]);
 
   return { tiles, sync };

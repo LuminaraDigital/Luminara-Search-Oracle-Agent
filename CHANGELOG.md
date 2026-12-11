@@ -11,6 +11,7 @@ the owner's release.
 
 ### Fixes
 
+- Home no longer says "Your account history did not load" on a fresh page load when nothing failed. The week tiles asked for the saved audits before the account's workspace was ready and never asked again; they now wait for it, then ask once.
 - A tab left open across a release now reloads itself once when it next opens Orbit, instead of showing "Something went wrong". The app already did this for a missing script; it now does it for a missing stylesheet too.
 
 ### Orbit clean-up (one pass over the merged Orbit work)
