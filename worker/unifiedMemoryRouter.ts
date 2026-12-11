@@ -22,12 +22,6 @@ import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
 import {
   OWNER_STAMPS,
-  OWNER_TIERS_SQL,
-  RECALL_GUIDANCE,
-  cleanRecalledText,
-  isOwnerRuleTier,
-  recallLabel,
-  trustLabelsEnabled,
   toTrustTier,
   type TrustStamp,
   type TrustTier,
@@ -41,6 +35,7 @@ import {
   writePolicy,
   type ReplaceError,
 } from './memoryTrustedWrites';
+import { recallStyle } from './memoryRecallStyle';
 
 export type MemoryFactKind =
   | 'preference'
@@ -820,10 +815,10 @@ export async function recallUnifiedContext(
     .split(/[^a-z0-9_.-]+/)
     .filter((w) => w.length >= 2);
 
-  const labels = trustLabelsEnabled(env);
+  const style = recallStyle(env);
   const loadRawFacts = async (): Promise<Record<string, unknown>[]> => {
     if (!env.DB) return [];
-    const select = (where: string, limit: number) =>
+    const select = ({ where, limit }: { where: string; limit: number }) =>
       env.DB!.prepare(
         `SELECT id, account_id, project_id, domain, kind, text, importance, confidence,
                 status, superseded_by, created_at, updated_at, expires_at, trust_tier, origin
@@ -838,18 +833,7 @@ export async function recallUnifiedContext(
         .all<Record<string, unknown>>()
         .then((r) => r.results || []);
     try {
-      if (labels) {
-        // T9: the owner's newest facts, other tiers' newest facts and every rule load separately,
-        // so many agent facts cannot push the owner's facts or rules out of the window.
-        const owner = `trust_tier IN (${OWNER_TIERS_SQL})`;
-        const groups = await Promise.all([
-          select(` AND kind <> 'constraint' AND ${owner}`, 100),
-          select(` AND kind <> 'constraint' AND NOT ${owner}`, 40),
-          select(` AND kind = 'constraint'`, 100),
-        ]);
-        return groups.flat();
-      }
-      return await select('', 100);
+      return (await Promise.all(style.factQueries.map(select))).flat();
     } catch (err) {
       // No unfiltered retry: that would return deleted and expired facts.
       console.warn(JSON.stringify({ event: 'memory_unified_facts_failed', error: String(err) }));
@@ -969,7 +953,7 @@ export async function recallUnifiedContext(
       });
 
     allScopedConstraintTexts = inScope
-      .filter((f) => f.kind === 'constraint' && (!labels || isOwnerRuleTier(f.trustTier ?? 'unknown')))
+      .filter((f) => f.kind === 'constraint' && style.obeysRule(f.trustTier))
       .map((f) => f.text);
     facts = inScope.sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, topK);
   }
@@ -979,7 +963,7 @@ export async function recallUnifiedContext(
     new Set([
       ...allScopedConstraintTexts,
       ...activeEdges
-        .filter((e) => e.predicate === 'never_bring_up' && (!labels || isOwnerRuleTier(e.trustTier ?? 'unknown')))
+        .filter((e) => e.predicate === 'never_bring_up' && style.obeysRule(e.trustTier))
         .map((e) => `Never bring up or suggest: ${sanitizePii(e.objectEntity).sanitized}`),
     ]),
   );
@@ -1000,22 +984,14 @@ export async function recallUnifiedContext(
     sections.push(`### Consolidated Business Memories (Dreaming)\n${businessMemories.slice(0, 6).map((m) => `- [${m.memoryType}] ${m.title}: ${m.content.slice(0, 240)}`).join('\n')}`);
   }
   if (activeEdges.length) {
-    // With trust labels on, an edge says who recorded it rather than its derivation (T6, T7).
-    // Entities are flattened and cleaned like fact text, so an edge cannot print a second line.
-    const edgeSource = (e: TemporalMemoryEdge) => (labels ? recallLabel(e.trustTier ?? 'unknown', e.origin) : e.derivation);
-    const entity = (text: string) => (labels ? cleanRecalledText(text) : text);
-    sections.push(`### Temporal Knowledge Graph (Active Entities & Relationships)\n${activeEdges.map((e) => `- ${entity(e.subjectEntity)} -> ${entity(e.predicate)} -> ${entity(e.objectEntity)} (since ${new Date(e.validFrom).toISOString().slice(0, 10)}, ${edgeSource(e)})`).join('\n')}`);
+    sections.push(`### Temporal Knowledge Graph (Active Entities & Relationships)\n${activeEdges.map(style.edgeLine).join('\n')}`);
   }
   if (facts.length) {
-    const factLine = (f: ScopedMemoryFact, i: number) =>
-      labels
-        ? `${i + 1}. [${f.kind} \u00B7 ${recallLabel(f.trustTier ?? 'unknown', f.origin)}] (score ${(f.score ?? 0).toFixed(2)}) ${cleanRecalledText(f.text)}`
-        : `${i + 1}. [${f.kind}] (score ${(f.score ?? 0).toFixed(2)}) ${f.text}`;
-    sections.push(`### Scoped Memory Facts\n${facts.map(factLine).join('\n')}`);
+    sections.push(`### Scoped Memory Facts\n${facts.map((f, i) => style.factLine(i + 1, f, true)).join('\n')}`);
   }
 
   const hasSignal = sections.length > 1;
-  const heading = labels ? `## Unified Agent Memory (retrieved)\n${RECALL_GUIDANCE}` : '## Unified Agent Memory (retrieved)';
+  const heading = style.heading('## Unified Agent Memory (retrieved)');
   const promptBlock = hasSignal
     ? `${heading}\n${wrapUntrustedContent('ACCOUNT_MEMORY', sanitizePii(sections.join('\n\n')).sanitized)}`
     : '';

@@ -437,6 +437,22 @@ describe('Confirm (MT3-6)', () => {
     ]);
   });
 
+  it('finds the edge of a rule whose target contains a bracket', async () => {
+    const db = createSqliteD1();
+    await compileFeedbackIntoSkillRule(off(db), {
+      accountId: ACC,
+      userId: 'u',
+      reason: '[draft] Never promise rankings',
+      targetToolOrAsset: 'Ads]v2',
+      trust: AGENT,
+    });
+    const rule = db.sqlite.prepare(`SELECT id FROM memory_facts WHERE kind = 'constraint'`).get() as { id: string };
+    expect((await confirmMemoryFact(off(db), owner, rule.id)).status).toBe(200);
+    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, object_entity AS object FROM memory_edges WHERE predicate = 'never_bring_up'`).all()).toEqual([
+      { tier: 'owner_stated', object: '[draft] Never promise rankings' },
+    ]);
+  });
+
   it("is refused for another account's fact or a deleted one", async () => {
     const db = createSqliteD1();
     const id = await saved(off(db), 'Shop opens at nine');

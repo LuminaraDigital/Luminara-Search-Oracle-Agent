@@ -10,11 +10,10 @@ import { appendMemoryHistory, memoryContentKey } from './memoryRag';
 import { listProjects } from './projectService';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 import { sanitizePii } from '../services/trust/piiSanitizer';
+import { recallStyle } from './memoryRecallStyle';
 import {
   TRUST_RANK,
-  isOwnerRuleTier,
   toTrustTier,
-  trustLabelsEnabled,
   trustWritesEnabled,
   type TrustStamp,
   type TrustTier,
@@ -122,6 +121,19 @@ export async function rememberConstraint(
 }
 
 /**
+ * A rule's fact text: a bracketed label, then the reason. Brackets are removed from the target so
+ * `ruleEdgeObject` can always find where the label ends.
+ */
+export function composeRuleText(target: string | null, reason: string): string {
+  return `${target ? `[Rule from ${target.replace(/[[\]]/g, '')}]` : '[Review rule]'} ${reason}`;
+}
+
+/** The `object_entity` of a rule's `never_bring_up` edge: the reason without the label. */
+export function ruleEdgeObject(ruleText: string): string {
+  return ruleText.replace(/^\[(?:Rule from [^\]]*|Review rule)\] /, '').slice(0, 200);
+}
+
+/**
  * Records a `never_bring_up` edge. An account can hold many of these for one subject,
  * so a new rule adds an edge and never closes an older one.
  */
@@ -216,7 +228,7 @@ export async function forgetConstraint(
       `UPDATE memory_edges SET valid_to = ?
        WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND predicate = 'never_bring_up'
          AND object_entity = ? AND valid_to IS NULL`,
-    ).bind(now, accountId, row.domain, row.text.replace(/^\[[^\]]*\] /, '').slice(0, 200)),
+    ).bind(now, accountId, row.domain, ruleEdgeObject(row.text)),
   ]);
   await appendMemoryHistory(env, {
     accountId,
@@ -246,9 +258,8 @@ export async function ownerRulesPromptBlock(
   }
   // With trust labels on, only rules the owner said or approved reach the AI (T5); the others stay
   // in the owner's lists with a Confirm button.
-  const rules = trustLabelsEnabled(env)
-    ? (await listActiveRules(env, accountId, scope)).filter((r) => isOwnerRuleTier(r.trustTier)).map((r) => r.text)
-    : await listActiveConstraints(env, accountId, scope);
+  const style = recallStyle(env);
+  const rules = (await listActiveRules(env, accountId, scope)).filter((r) => style.obeysRule(r.trustTier)).map((r) => r.text);
   if (!rules.length) return '';
   const fenced = wrapUntrustedContent('OWNER_RULES', rules.map((r) => `- ${r}`).join('\n'), {
     nonce: true,
