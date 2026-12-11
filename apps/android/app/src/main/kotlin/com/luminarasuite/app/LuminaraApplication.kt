@@ -120,8 +120,9 @@ class LuminaraApplication : Application() {
         firebase: AndroidFirebaseAccount,
         json: kotlinx.serialization.json.Json,
         appCheckTokens: AppCheckTokens,
-    ): OkHttpClient =
-        OkHttpClient.Builder()
+    ): OkHttpClient {
+        val httpRefresh = refreshOverHttp(BuildConfig.API_BASE_URL, json) { appCheckTokens.current() }
+        return OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .authenticator(
                 SessionAuthenticator(
@@ -131,11 +132,12 @@ class LuminaraApplication : Application() {
                     chooseSessionRefresh(
                         refreshToken,
                         sdk = { runBlocking { firebase.forceRefresh() } },
-                        http = refreshOverHttp(BuildConfig.API_BASE_URL, json) { appCheckTokens.current() },
+                        http = httpRefresh,
                     )
                 },
             )
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
 }

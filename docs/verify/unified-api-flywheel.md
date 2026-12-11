@@ -38,4 +38,4 @@ Integration contract: `luminara-code-distill/docs/LUMINARA_SUITE_INTEGRATION.md`
 
 - Checkout emergency kill-switch: set `STRIPE_CHECKOUT_LIVE="false"` in Worker env (`503` on new checkout creation without touching webhooks/passes).
 - Worker rollback: `npx wrangler rollback --env staging` or `--env production` (migrations `0062`-`0064` are additive/NULLable and backwards-compatible).
-- Flywheel pause: gate `PUT /privacy/training-consent` / capture without detaching `TRAINING_TRACES_R2` while `training_trace_refs` rows exist so GDPR erasure can still purge blobs cleanly.
+- Flywheel pause: gate `PUT /api/privacy/training-consent` / capture without detaching `TRAINING_TRACES_R2` while `training_trace_refs` rows exist so GDPR erasure can still purge blobs cleanly.

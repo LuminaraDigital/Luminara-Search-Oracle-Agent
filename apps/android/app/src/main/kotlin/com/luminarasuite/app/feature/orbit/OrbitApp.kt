@@ -38,17 +38,18 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Settings and the screens reached from it. They are the app's existing screens, supplied by the host. */
 internal class OrbitAccountScreens(
-    val settings: @Composable (onOpenProfile: () -> Unit, onOpenEnquiries: () -> Unit) -> Unit,
+    val settings: @Composable (onOpenProfile: () -> Unit, onOpenEnquiries: () -> Unit, onOpenBrowserVm: () -> Unit) -> Unit,
     val profile: @Composable () -> Unit,
     val enquiries: @Composable () -> Unit,
 )
 
-/** The app's existing tools that Orbit opens full screen, so their view models stay where they are. */
+/** The app's existing tools that Orbit opens full screen, so their view models stay where it is. */
 internal class OrbitScreens(
-    val audit: @Composable (onAskAbout: (String) -> Unit) -> Unit,
-    val ask: @Composable (seed: String?, onSeedTaken: () -> Unit) -> Unit,
+    val audit: @Composable (onAskAbout: (String) -> Unit, onOpenBrowserVm: (String?) -> Unit) -> Unit,
+    val ask: @Composable (seed: String?, onSeedTaken: () -> Unit, onOpenBrowserVm: (String?) -> Unit) -> Unit,
     val memory: @Composable (onRunAudit: () -> Unit, onAskAbout: (String) -> Unit) -> Unit,
     val shared: @Composable () -> Unit,
+    val browserVm: @Composable (seed: String?, onSeedTaken: () -> Unit, onAuditUrl: (String) -> Unit, onAskAbout: (String) -> Unit) -> Unit,
     val startAudit: (String) -> Unit,
     val account: OrbitAccountScreens,
 )
@@ -179,8 +180,8 @@ private fun ToolScreen(
 ) {
     val account = screens.account
     when (tool) {
-        OrbitTool.AUDIT -> ToolFrame(navigator::back) { screens.audit(navigator::askAbout) }
-        OrbitTool.ASK -> ToolFrame(navigator::back) { screens.ask(navigator.askSeed, navigator::askSeedTaken) }
+        OrbitTool.AUDIT -> ToolFrame(navigator::back) { screens.audit(navigator::askAbout, navigator::openBrowserVm) }
+        OrbitTool.ASK -> ToolFrame(navigator::back) { screens.ask(navigator.askSeed, navigator::askSeedTaken, navigator::openBrowserVm) }
         OrbitTool.SETTINGS ->
             ToolFrame(
                 onBack = navigator::back,
@@ -195,7 +196,11 @@ private fun ToolScreen(
                     }
                 },
             ) {
-                account.settings({ navigator.open(OrbitTool.PROFILE) }, { navigator.open(OrbitTool.ENQUIRIES) })
+                account.settings(
+                    { navigator.open(OrbitTool.PROFILE) },
+                    { navigator.open(OrbitTool.ENQUIRIES) },
+                    { navigator.openBrowserVm() },
+                )
             }
         OrbitTool.PROFILE -> ToolFrame(navigator::back) { account.profile() }
         OrbitTool.ENQUIRIES -> ToolFrame(navigator::back) { account.enquiries() }
@@ -204,5 +209,17 @@ private fun ToolScreen(
                 screens.memory({ navigator.open(OrbitTool.AUDIT) }, navigator::askAbout)
             }
         OrbitTool.SHARED -> ToolFrame(navigator::back) { screens.shared() }
+        OrbitTool.BROWSER_VM ->
+            ToolFrame(navigator::back) {
+                screens.browserVm(
+                    navigator.browserSeed,
+                    navigator::browserSeedTaken,
+                    { url ->
+                        screens.startAudit(url)
+                        navigator.open(OrbitTool.AUDIT)
+                    },
+                    navigator::askAbout,
+                )
+            }
     }
 }

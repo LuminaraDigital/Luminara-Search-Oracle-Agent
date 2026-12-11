@@ -285,22 +285,24 @@ fun LuminaraWorkbenchApp(
                 accountKey = vault.accountId.ifBlank { vault.email },
                 screens =
                 OrbitScreens(
-                    audit = { onAsk ->
+                    audit = { onAsk, onOpenBrowserVm ->
                         AuditScreen(
                             viewModel = auditViewModel,
                             quota = quota,
                             signedIn = true,
                             onAskAbout = onAsk,
+                            onOpenBrowserVm = onOpenBrowserVm,
                             onShareLink = workspace::createShareLink,
                         )
                     },
-                    ask = { seed, onSeedTaken ->
+                    ask = { seed, onSeedTaken, onOpenBrowserVm ->
                         AskScreen(
                             viewModel = askViewModel,
                             seedPrompt = seed,
                             quota = quota,
                             signedIn = true,
                             onSeedConsumed = onSeedTaken,
+                            onOpenBrowserVm = onOpenBrowserVm,
                         )
                     },
                     memory = { onRunAudit, onAsk ->
@@ -313,16 +315,27 @@ fun LuminaraWorkbenchApp(
                         )
                     },
                     shared = { SharedReportScreen(viewModel = sharedViewModel) },
+                    browserVm = { seed, onSeedTaken, onAuditUrl, onAskAbout ->
+                        BrowserVmScreen(
+                            viewModel = browserVmViewModel,
+                            signedIn = true,
+                            seedUrl = seed,
+                            onSeedConsumed = onSeedTaken,
+                            onSignIn = {},
+                            onAuditUrl = onAuditUrl,
+                            onAskAbout = onAskAbout,
+                        )
+                    },
                     startAudit = { auditViewModel.runAudit(it) },
                     account =
                     OrbitAccountScreens(
-                        settings = { onProfile, onEnquiries ->
+                        settings = { onProfile, onEnquiries, onBrowserVm ->
                             SettingsScreen(
                                 viewModel = settingsViewModel,
                                 browserStatus = browserStatus,
                                 onOpenProfile = onProfile,
                                 onOpenEnquiries = onEnquiries,
-                                onOpenBrowserVm = { openBrowserVm() },
+                                onOpenBrowserVm = onBrowserVm,
                             )
                         },
                         profile = { BusinessProfileScreen(viewModel = profileViewModel) },
@@ -357,7 +370,10 @@ fun LuminaraWorkbenchApp(
                     },
                     onAccount = { overlay = Overlay.SETTINGS },
                     canTryNewLook = canTryNewLook,
-                    onTryNewLook = onTryNewLook,
+                    onTryNewLook = {
+                        overlay = null
+                        onTryNewLook()
+                    },
                 )
                 Box(
                     modifier =
