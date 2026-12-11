@@ -11,7 +11,7 @@ import { auditOrgIdFor, recordAuditLogBestEffort } from './auditLog';
 import { settleBudgetReservation } from './budgets';
 import { webappOrigin } from './agentReportService';
 import { redactSensitive } from './logRedaction';
-import { actionTypeForCall, declaredKeysOf, enforcedMode } from './mcpActionMap';
+import { actionTypeForCall, enforcedMode, schemaKeys } from './mcpActionMap';
 import { approvalSentence, buildApprovalCard } from './mcpApprovalCard';
 import {
   consumeApprovedRequest,
@@ -155,7 +155,7 @@ export async function evaluateGate(input: GateInput): Promise<GateOutcome> {
   let cardDomain: string | null = null;
   if (tool && rulesEnabled(ctx.env)) {
     // Every catalogue tool has a map entry (tests/mcpActionMap.test.ts); a name without one asks as publish.
-    actionType = actionTypeForCall(name, args, declaredKeysOf(name)) ?? 'publish';
+    actionType = actionTypeForCall(name, args, schemaKeys(tool.inputSchema)) ?? 'publish';
     let stored: RuleMode | null;
     try {
       const project = await resolveRuleProject(ctx, dataAccountId, args, projectId);

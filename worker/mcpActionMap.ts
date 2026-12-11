@@ -3,10 +3,9 @@
  * One entry per tool in the catalogue; tests/mcpActionMap.test.ts fails when a tool has no entry,
  * so there is no silent default. A tool that fits two types takes the stricter one.
  *
- * Pure apart from declaredKeysOf, which reads the tool catalogue.
+ * Pure: no imports beyond types.
  */
 import type { ActionType, RuleMode } from '../services/orbit/actionRules';
-import { listMcpToolCatalogue } from './mcpServer';
 
 export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   // read: looks at stored or public data, changes nothing
@@ -100,10 +99,10 @@ export function actionTypeFor(toolName: string): ActionType | null {
   return Object.prototype.hasOwnProperty.call(TOOL_ACTION_TYPES, toolName) ? TOOL_ACTION_TYPES[toolName] : null;
 }
 
-/** The property names a tool's input schema declares; empty for a name that is not in the catalogue. */
-export function declaredKeysOf(toolName: string): string[] {
-  const tool = listMcpToolCatalogue({ includeCrmBridge: true }).find((t) => t.name === toolName);
-  return Object.keys((tool?.inputSchema.properties ?? {}) as Record<string, unknown>);
+/** The property names an input schema declares; empty when there is no schema. */
+export function schemaKeys(inputSchema: { properties?: unknown } | undefined): string[] {
+  const properties = inputSchema?.properties;
+  return properties && typeof properties === 'object' ? Object.keys(properties) : [];
 }
 
 /** Tools whose type depends on their arguments, with the strictest type a call can have. */

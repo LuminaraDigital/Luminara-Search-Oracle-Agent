@@ -38,6 +38,7 @@ import { clipText, MCP_RESULT_TEXT_CAP, MCP_STRUCTURED_CHAR_CAP, mcpToolAnnotati
 import { entitlementsFor } from '../services/plans/planEntitlements';
 import { gateMcpTenant } from './tenantGate';
 import { evaluateGate, mcpToolAuditDetails, normalizeCallArgs } from './mcpApprovalGate';
+import { schemaKeys } from './mcpActionMap';
 import {
   BYOK_PAID_CALL_COST_CENTS,
   HOSTED_PAID_CALL_COST_CENTS,
@@ -531,6 +532,11 @@ export function listMcpToolCatalogue(opts: { includeCrmBridge?: boolean } = {}):
       annotations,
     };
   });
+}
+
+/** The argument names a catalogue tool declares; empty for a name that is not in the catalogue. */
+export function declaredKeysOf(toolName: string): string[] {
+  return schemaKeys(TOOLS.find((tool) => tool.name === toolName)?.inputSchema);
 }
 
 /** Tools whose handlers refuse an OAuth connection, so a connector never sees them. */

@@ -3,9 +3,9 @@
  * mapping fails here, so there is no silent default.
  */
 import { describe, expect, it } from 'vitest';
-import { listMcpToolCatalogue } from '../worker/mcpServer';
+import { declaredKeysOf, listMcpToolCatalogue } from '../worker/mcpServer';
 import { governanceFor } from '../worker/mcpGovernance';
-import { TOOL_ACTION_TYPES, actionTypeFor, actionTypeForCall, actionTypeForRequest, declaredKeysOf } from '../worker/mcpActionMap';
+import { TOOL_ACTION_TYPES, actionTypeFor, actionTypeForCall, actionTypeForRequest, schemaKeys } from '../worker/mcpActionMap';
 import { ACTION_TYPES, NEVER_ALLOW } from '../services/orbit/actionRules';
 
 const catalogue = listMcpToolCatalogue({ includeCrmBridge: true });
@@ -56,6 +56,9 @@ describe('tool to action type map', () => {
     expect(declaredKeysOf('browser_extract_recipe')).toEqual(expect.arrayContaining(['save_recipe', 'repair']));
     expect(declaredKeysOf('whoami')).toEqual([]);
     expect(declaredKeysOf('not_a_real_tool')).toEqual([]);
+    expect(schemaKeys(undefined)).toEqual([]);
+    expect(schemaKeys({ properties: 'not an object' })).toEqual([]);
+    expect(schemaKeys({ properties: { a: {}, b: {} } })).toEqual(['a', 'b']);
   });
 
   it('browser_extract_recipe is publish for a save, a repair, an undeclared argument or unreadable arguments, and draft otherwise', () => {
