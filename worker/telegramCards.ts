@@ -9,11 +9,22 @@
  * The only callbacks are "Not this one" (decline, checked on the server) and "Not now" (an
  * acknowledgement). Both carry an opaque id and stay within Telegram's 64-byte limit.
  */
-import { CARD_DEFAULT_LINK, cardToSentence } from '../shared/cards/sentence';
-import { isLuminaraUrl } from '../shared/cards/link';
-import type { ApprovalCard, CardCost, OrbitCard, ProgressCard, QuestionCard, ResultCard, SuggestionCard } from '../shared/cards/types';
+import {
+  CARD_DEFAULT_LINK,
+  NOT_MEASURED,
+  cardToSentence,
+  costAmount,
+  isLuminaraUrl,
+  progressPhrase,
+  type ApprovalCard,
+  type CardCost,
+  type OrbitCard,
+  type ProgressCard,
+  type QuestionCard,
+  type ResultCard,
+  type SuggestionCard,
+} from '../shared/cards';
 
-const NOT_MEASURED = 'not measured';
 /** Telegram rejects callback_data longer than this many bytes. */
 export const CALLBACK_DATA_MAX_BYTES = 64;
 export const DECLINE_PREFIX = 'od:';
@@ -131,26 +142,14 @@ function day(when: string | null): string {
   return /^\d{4}-\d{2}-\d{2}/.test(when) ? when.slice(0, 10) : when;
 }
 
-function plain(n: number): string {
-  return n.toFixed(2).replace(/\.?0+$/, '');
-}
-
-/** Null cost is a cost concept that does not apply: no line. A null amount is not measured. */
+/** Null cost is a cost concept that does not apply: no line. */
 function costLine(cost: CardCost | null): string | null {
-  if (cost === null) return null;
-  const a = cost.amount;
-  if (a === null || typeof a !== 'number' || !Number.isFinite(a) || a < 0) return `Cost: ${NOT_MEASURED}`;
-  if (a === 0) return 'Cost: free';
-  if (cost.unit === 'usd') return `Cost: ${a < 0.005 ? 'less than $0.01' : `$${a.toFixed(2)}`}`;
-  if (cost.unit === 'credits') return `Cost: ${a < 0.005 ? 'less than 0.01 credits' : `${plain(a)} ${a === 1 ? 'credit' : 'credits'}`}`;
-  return `Cost: ${a < 0.005 ? 'less than 0.01 Stars' : `${plain(a)} Stars`}`;
+  return cost === null ? null : `Cost: ${costAmount(cost)}`;
 }
 
 function progressText(done: number | null, total: number | null): string {
-  if (done !== null && total !== null) return `${done} of ${total} steps done`;
-  if (total !== null) return `${total} steps, progress ${NOT_MEASURED}`;
-  if (done !== null) return `${done} steps done, total ${NOT_MEASURED}`;
-  return `Progress ${NOT_MEASURED}`;
+  const text = progressPhrase(done, total);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 const lines = (...parts: Array<string | null>) => parts.filter((p): p is string => p !== null).join('\n');
