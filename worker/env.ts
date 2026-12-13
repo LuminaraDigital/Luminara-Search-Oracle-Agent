@@ -281,6 +281,11 @@ export interface Env extends DataPlaneEnv {
   GBP_OAUTH_CLIENT_SECRET?: string;
   /** Secret. Google Business Profile refresh token. `wrangler secret put GBP_OAUTH_REFRESH_TOKEN`. */
   GBP_OAUTH_REFRESH_TOKEN?: string;
+  /**
+   * "true" opens the white-label console, public scorecards, referrals and listing drafts.
+   * Absent and any other off value answer 404. Default "false".
+   */
+  VISIBILITY_GROWTH_ENABLED?: string;
   /** Daily Signed Audit Receipt cap per account. Unset uses 10. Integer 1 to 1000. The day starts at 00:00 UTC (11:00 in Sydney during AEDT). */
   AUDIT_RECEIPT_DAILY_QUOTA?: string;
   /**

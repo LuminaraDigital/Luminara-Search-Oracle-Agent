@@ -9,6 +9,7 @@ import { readBody, safePublicUrl } from './security';
 import { cleanProposal } from '../services/visibilityWatch/changeCheck';
 import { parseSuiteLsiEvent, type ListingCreatedEvent, type SuiteLsiEvent } from '../services/suiteLsi/events';
 import { signSuiteEvent, SUITE_SIGNATURE_HEADER, verifySuiteSignature } from '../services/suiteLsi/signature';
+import { queueListingDraft } from './visibilityGrowth';
 import { json } from './workerUtils';
 
 export type SuiteLsiEnv = {
@@ -22,6 +23,7 @@ export type SuiteLsiEnv = {
   SUITE_LSI_INBOUND_SECRET_PREVIOUS?: string;
   /** Older single-secret name. Used when the direction-specific secret is unset. */
   SUITE_LSI_WEBHOOK_SECRET?: string;
+  VISIBILITY_GROWTH_ENABLED?: string;
 };
 
 const INBOUND_BODY_BYTES = 8_192;
@@ -112,6 +114,7 @@ export async function handleLsiInbound(request: Request, env: SuiteLsiEnv): Prom
   const accountId = event.org.suiteWorkspaceId ?? event.org.lsiOrgId;
   const known = await env.DB.prepare(`SELECT id FROM users WHERE account_id = ? LIMIT 1`).bind(accountId).first();
   const stored = await acceptListingCreated(env.DB, event, accountId, Date.now(), Boolean(known));
+  if (stored === 'stored') await queueListingDraft(env, event).catch(() => undefined);
   return json({ ok: true, duplicate: stored === 'duplicate', queued: stored === 'queued' });
 }
 
