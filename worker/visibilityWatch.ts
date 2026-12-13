@@ -17,6 +17,7 @@ import { planWatchCycle, type WatchOutcome } from '../services/visibilityWatch/c
 import { eventTime, suiteSiteChecked } from '../services/suiteLsi/events';
 import type { HostedIdentity } from './userTypes';
 import { billingId, json } from './workerUtils';
+import { runMondayBriefings } from './visibilityBriefing';
 import { sendSuiteEvent, suiteLsiBridgeEnabled, type SuiteLsiEnv } from './suiteLsiBridge';
 
 export type VisibilityWatchEnv = SuiteLsiEnv & {
@@ -336,6 +337,9 @@ export async function runVisibilityWatchTick(
       console.error(`[visibility-watch] site failed ${row.id}: ${err instanceof Error ? err.message : 'unknown'}`);
     }
   }
+  await runMondayBriefings(env, at).catch((err) => {
+    console.error(`[visibility-watch] briefing failed: ${err instanceof Error ? err.message : 'unknown'}`);
+  });
   return { checked, findings, llmCalls };
 }
 
