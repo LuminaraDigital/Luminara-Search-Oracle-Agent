@@ -144,6 +144,11 @@
     "TRUST_RECEIPTS_ENABLED": "false",
     // Citation Watch. The daily cron writes runs only when this is "true".
     "CITATION_WATCH_LIVE": "false",
+    // Visibility Watch and the Suite to LSI bridge. Both stay off until the owner turns one on.
+    "VISIBILITY_WATCH_ENABLED": "false",
+    "VISIBILITY_WATCH_BUDGET_CENTS": "200",
+    "VISIBILITY_WATCH_LLM_CENTS": "5",
+    "SUITE_LSI_BRIDGE_ENABLED": "false",
     "DOMAIN_VERIFY_ENABLED": "false",
     // Signed Audit Receipt minting. Owner and operator revoke stay available. Public verify stays on.
     // HMAC key is a secret (wrangler secret put AUDIT_RECEIPT_ACCOUNT_HMAC_KEY), not a var.
@@ -324,6 +329,10 @@
         "TRUST_RECEIPTS_ENABLED": "false",
         // Citation Watch. The daily cron writes runs only when this is "true".
         "CITATION_WATCH_LIVE": "false",
+        "VISIBILITY_WATCH_ENABLED": "false",
+        "VISIBILITY_WATCH_BUDGET_CENTS": "200",
+        "VISIBILITY_WATCH_LLM_CENTS": "5",
+        "SUITE_LSI_BRIDGE_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         // REPLACE with your funded TON testnet merchant (kQ/0Q) before staging soak.
@@ -471,6 +480,10 @@
         "TRUST_RECEIPTS_ENABLED": "false",
         // Citation Watch. The daily cron writes runs only when this is "true".
         "CITATION_WATCH_LIVE": "false",
+        "VISIBILITY_WATCH_ENABLED": "false",
+        "VISIBILITY_WATCH_BUDGET_CENTS": "200",
+        "VISIBILITY_WATCH_LLM_CENTS": "5",
+        "SUITE_LSI_BRIDGE_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         "TON_RECEIVING_ADDRESS": "UQC2rrXgl2W5GhkSJ7lpoUAUXsBsDLNI4CXXUDqEdtCZ176T",

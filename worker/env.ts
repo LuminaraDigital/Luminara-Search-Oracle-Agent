@@ -234,6 +234,30 @@ export interface Env extends DataPlaneEnv {
   CITATION_WATCH_LIVE?: string;
   /** Optional JSON override of per-engine Citation Watch thresholds. A bad field keeps the default. */
   CITATION_WATCH_THRESHOLDS?: string;
+  /**
+   * "true" runs the daily Visibility Watch for enrolled sites. Absent and any other off value skip the tick
+   * and answer 404 on /visibility-watches. Default "false" in wrangler vars.
+   */
+  VISIBILITY_WATCH_ENABLED?: string;
+  /** Per-agency UTC-month cap, in cents, for Visibility Watch model calls. Unset uses 200. */
+  VISIBILITY_WATCH_BUDGET_CENTS?: string;
+  /** Estimated cents charged to the cap for one Visibility Watch model call. Unset uses 5. */
+  VISIBILITY_WATCH_LLM_CENTS?: string;
+  /**
+   * "true" accepts signed lsi.listing_created posts and sends Suite events to SUITE_LSI_WEBHOOK_URL.
+   * Absent and any other off value answer 404 on /lsi/events and send nothing. Default "false".
+   */
+  SUITE_LSI_BRIDGE_ENABLED?: string;
+  /**
+   * Secret. HTTPS URL Suite posts signed events to. Set with `wrangler secret put SUITE_LSI_WEBHOOK_URL`.
+   * Not a wrangler var. Query strings are refused.
+   */
+  SUITE_LSI_WEBHOOK_URL?: string;
+  /**
+   * Secret. Shared HMAC-SHA256 key for outbound Suite events and inbound POST /api/lsi/events.
+   * Set with `wrangler secret put SUITE_LSI_WEBHOOK_SECRET`. At least 16 characters. Not a wrangler var.
+   */
+  SUITE_LSI_WEBHOOK_SECRET?: string;
   /** Daily Signed Audit Receipt cap per account. Unset uses 10. Integer 1 to 1000. The day starts at 00:00 UTC (11:00 in Sydney during AEDT). */
   AUDIT_RECEIPT_DAILY_QUOTA?: string;
   /**

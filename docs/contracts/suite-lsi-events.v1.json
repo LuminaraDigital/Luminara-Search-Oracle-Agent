@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.luminarasuite.com/contracts/suite-lsi-events.v1.json",
+  "title": "Suite and LSI events v1",
+  "description": "Events between Luminara Suite and LSI (Luminara Super Intelligence). Sign the raw JSON body with HMAC-SHA256. The canonical string is unix seconds, HTTP method, path, and raw body, joined by periods. Send X-Luminara-Suite-Timestamp and X-Luminara-Suite-Signature (sha256= plus lowercase hex). Reject a timestamp more than 300 seconds from now. Extra fields are rejected. suite.site_checked and suite.lead_opportunity are outbound from Suite. lsi.listing_created is inbound and waits in the approval inbox. Nothing on a client site is published from these events.",
+  "oneOf": [
+    { "$ref": "#/$defs/siteChecked" },
+    { "$ref": "#/$defs/leadOpportunity" },
+    { "$ref": "#/$defs/listingCreated" }
+  ],
+  "$defs": {
+    "siteChecked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "id", "at", "accountId", "domain", "outcome", "changedSignalIds"],
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "suite.site_checked" },
+        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+        "outcome": { "enum": ["baseline", "no_change", "changed", "changed_llm_blocked"] },
+        "changedSignalIds": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$" }
+        }
+      }
+    },
+    "leadOpportunity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "id", "at", "domain", "source", "accountId"],
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "suite.lead_opportunity" },
+        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+        "source": { "const": "free_check" },
+        "accountId": {
+          "anyOf": [
+            { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "listingCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "id", "at", "accountId", "listingId", "address"],
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "lsi.listing_created" },
+        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "address": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    }
+  }
+}

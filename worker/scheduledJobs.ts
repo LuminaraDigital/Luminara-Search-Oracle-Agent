@@ -22,7 +22,8 @@ export type ScheduledJobName =
   | 'recovery_campaign_sweep'
   | 'project_monitor'
   | 'mcp_oauth_refresh_prune'
-  | 'outcome_followup';
+  | 'outcome_followup'
+  | 'visibility_watch';
 
 export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
   'sentinel',
@@ -40,6 +41,7 @@ export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
   'project_monitor',
   'mcp_oauth_refresh_prune',
   'outcome_followup',
+  'visibility_watch',
 ];
 
 /**
@@ -56,6 +58,7 @@ export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
  * whole scheduled invocation. Project checks email only accounts that opted in, and only when RESEND_API_KEY is set.
  * The visibility email sends only to accounts that opted in, and only when RESEND_API_KEY is set.
  * Citation Watch writes runs only when CITATION_WATCH_LIVE is "true".
+ * Visibility Watch checks enrolled sites only when VISIBILITY_WATCH_ENABLED is on. Off, the job returns immediately.
  * The RSI jobs are owned by this expression so the account does not gain a cron trigger.
  * scheduled() starts them only when the fire falls on Monday UTC.
  */
@@ -80,6 +83,7 @@ const CRON_JOBS: Record<string, readonly ScheduledJobName[]> = {
     'project_monitor',
     'mcp_oauth_refresh_prune',
     'outcome_followup',
+    'visibility_watch',
   ],
 };
 
