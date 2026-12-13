@@ -270,6 +270,17 @@ export interface Env extends DataPlaneEnv {
    * At least 32 characters. Prefer the two secrets above, matching LSI.
    */
   SUITE_LSI_WEBHOOK_SECRET?: string;
+  /**
+   * "true" opens the crew board and the Fixer publish step. Absent and any other off value answer 404.
+   * Default "false". Publish still requires an approved inbox item.
+   */
+  VISIBILITY_CREW_ENABLED?: string;
+  /** Secret. Google Business Profile OAuth client id. `wrangler secret put GBP_OAUTH_CLIENT_ID`. */
+  GBP_OAUTH_CLIENT_ID?: string;
+  /** Secret. Google Business Profile OAuth client secret. `wrangler secret put GBP_OAUTH_CLIENT_SECRET`. */
+  GBP_OAUTH_CLIENT_SECRET?: string;
+  /** Secret. Google Business Profile refresh token. `wrangler secret put GBP_OAUTH_REFRESH_TOKEN`. */
+  GBP_OAUTH_REFRESH_TOKEN?: string;
   /** Daily Signed Audit Receipt cap per account. Unset uses 10. Integer 1 to 1000. The day starts at 00:00 UTC (11:00 in Sydney during AEDT). */
   AUDIT_RECEIPT_DAILY_QUOTA?: string;
   /**

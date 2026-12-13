@@ -105,6 +105,7 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   { key: 'visibilityWatchSpend', table: 'visibility_watch_spend' },
   { key: 'lsiInboundEvents', table: 'lsi_inbound_events' },
   { key: 'visibilityBriefings', table: 'visibility_briefings' },
+  { key: 'visibilityCrewLog', table: 'visibility_crew_log' },
   { key: 'trainingConsent', table: 'training_consent', columns: 'opt_in, updated_at' },
   {
     key: 'trainingTraceRefs',
@@ -176,5 +177,6 @@ export const ERASED_TABLES = [
   'visibility_watches',
   'lsi_inbound_events',
   'visibility_briefings',
+  'visibility_crew_log',
   ...RSI_TABLES,
 ];

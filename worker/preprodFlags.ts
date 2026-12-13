@@ -34,6 +34,7 @@ export const PREPROD_GATED_FLAGS = [
   'ORBIT_RULES',
   'VISIBILITY_WATCH_ENABLED',
   'SUITE_LSI_BRIDGE_ENABLED',
+  'VISIBILITY_CREW_ENABLED',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

@@ -182,6 +182,7 @@ import { handleTrustReceiptsRoute, isTrustReceiptsEnabled, revokeGatewayIssuedRe
 import { handleCitationWatchRoute, runCitationWatchTick } from './citationWatch';
 import { handleLsiInbound } from './suiteLsiBridge';
 import { handleVisibilityWatchRoute, runVisibilityWatchTick, visibilityApiEnabled } from './visibilityWatch';
+import { handleVisibilityCrewRoute, visibilityCrewEnabled } from './visibilityCrew';
 import { handleAuditReceiptRoute, revokeSignedAuditReceipt } from './auditReceipts';
 import { own } from '../services/own';
 import { enforceRequestSigning, isRequestSigningRequired, verifyAuthWebhookFallback } from './requestSigning';
@@ -1996,6 +1997,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
     }
     return withCors(handleVisibilityWatchRoute(request, env, who.user, path));
+  }
+  if (path === '/visibility-board' || path === '/visibility-fixes/run' || path === '/visibility-signals') {
+    if (!visibilityCrewEnabled(env)) {
+      return withCors(json({ ok: false, error: 'Not found' }, 404));
+    }
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleVisibilityCrewRoute(request, env, who.user, path));
   }
   if (path === '/lsi/events') {
     const hit = limited('lsi_inbound', 60);
