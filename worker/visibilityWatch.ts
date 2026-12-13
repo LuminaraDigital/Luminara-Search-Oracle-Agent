@@ -291,11 +291,12 @@ async function runOne(
   if (changed) {
     const event = suiteSiteChecked({
       id: findingId,
-      at: eventTime(at),
-      accountId: watch.accountId,
-      domain: watch.domain,
-      outcome: outcome === 'changed_llm_blocked' ? 'changed_llm_blocked' : 'changed',
-      changedSignalIds: plan.changes.map((change) => change.id),
+      occurredAt: eventTime(at),
+      checkedAt: eventTime(at),
+      suiteWorkspaceId: watch.accountId,
+      siteUrl: `https://${watch.domain}/`,
+      summary: proposal || 'A measured signal flipped.',
+      verdict: 'measured',
     });
     if (event) await sendSuiteEvent(env, event).catch(() => undefined);
   }

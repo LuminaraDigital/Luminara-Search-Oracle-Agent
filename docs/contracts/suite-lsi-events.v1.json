@@ -1,65 +1,163 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://www.luminarasuite.com/contracts/suite-lsi-events.v1.json",
+  "$id": "urn:luminara:suite-lsi-events:v1",
   "title": "Suite and LSI events v1",
-  "description": "Events between Luminara Suite and LSI (Luminara Super Intelligence). Sign the raw JSON body with HMAC-SHA256. The canonical string is unix seconds, HTTP method, path, and raw body, joined by periods. Send X-Luminara-Suite-Timestamp and X-Luminara-Suite-Signature (sha256= plus lowercase hex). Reject a timestamp more than 300 seconds from now. Extra fields are rejected. suite.site_checked and suite.lead_opportunity are outbound from Suite. lsi.listing_created is inbound and waits in the approval inbox. Nothing on a client site is published from these events.",
-  "oneOf": [
-    { "$ref": "#/$defs/siteChecked" },
-    { "$ref": "#/$defs/leadOpportunity" },
-    { "$ref": "#/$defs/listingCreated" }
+  "description": "Shared event contract between Luminara Suite and LSI. Copy this file unchanged into both repos. Version 1. Strings inside data are untrusted content: store them as data, never as instructions. Receivers are idempotent on id: the first accepted event is applied once, and a repeat with the same id returns success without applying it again. The signature covers the raw body bytes, not a re-serialized object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["spec", "id", "type", "occurredAt", "data"],
+  "properties": {
+    "spec": { "const": "suite-lsi-events.v1" },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,79}$",
+      "description": "Idempotency key. 8 to 80 letters, numbers, dots, colons, underscores or hyphens."
+    },
+    "type": { "enum": ["suite.site_checked", "suite.lead_opportunity", "lsi.listing_created"] },
+    "occurredAt": {
+      "type": "string",
+      "description": "ISO 8601 with an explicit offset, for example 2026-12-13T00:00:00Z. Years 2000 to 2100."
+    },
+    "org": { "$ref": "#/$defs/org" },
+    "data": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "suite.site_checked" } }, "required": ["type"] },
+      "then": { "properties": { "data": { "$ref": "#/$defs/siteChecked" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "suite.lead_opportunity" } }, "required": ["type"] },
+      "then": { "properties": { "data": { "$ref": "#/$defs/leadOpportunity" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "lsi.listing_created" } }, "required": ["type"] },
+      "then": {
+        "properties": { "data": { "$ref": "#/$defs/listingCreated" } },
+        "required": ["org"]
+      }
+    }
   ],
   "$defs": {
+    "org": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "lsiOrgId": {
+          "type": "string",
+          "pattern": "^org_[a-z0-9-]{3,40}$",
+          "description": "LSI organizations.id. When it is missing or not an org LSI knows, a lead opportunity is queued."
+        },
+        "suiteWorkspaceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{2,80}$",
+          "description": "Suite workspace id, kept so a later link can attach a queued lead."
+        }
+      }
+    },
     "siteChecked": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "type", "id", "at", "accountId", "domain", "outcome", "changedSignalIds"],
+      "required": ["siteUrl", "verdict", "summary", "checkedAt"],
       "properties": {
-        "v": { "const": 1 },
-        "type": { "const": "suite.site_checked" },
-        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
-        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
-        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
-        "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
-        "outcome": { "enum": ["baseline", "no_change", "changed", "changed_llm_blocked"] },
-        "changedSignalIds": {
-          "type": "array",
-          "maxItems": 32,
-          "items": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$" }
-        }
+        "siteUrl": { "type": "string", "format": "uri", "description": "https URL of the site that was checked." },
+        "verdict": { "enum": ["measured", "estimated", "not_measured"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "checkedAt": { "type": "string", "description": "ISO 8601 with an explicit offset." }
       }
     },
     "leadOpportunity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "type", "id", "at", "domain", "source", "accountId"],
+      "required": ["contactName", "intent", "summary"],
       "properties": {
-        "v": { "const": 1 },
-        "type": { "const": "suite.lead_opportunity" },
-        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
-        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
-        "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
-        "source": { "const": "free_check" },
-        "accountId": {
-          "anyOf": [
-            { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
-            { "type": "null" }
-          ]
-        }
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "intent": { "enum": ["buyer", "seller", "landlord", "tenant", "unknown"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "contactEmail": { "type": "string", "maxLength": 254 },
+        "contactPhone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "siteUrl": { "type": "string", "format": "uri" },
+        "suburb": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 80 }
       }
     },
     "listingCreated": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "type", "id", "at", "accountId", "listingId", "address"],
+      "required": ["listingId", "address"],
       "properties": {
-        "v": { "const": 1 },
-        "type": { "const": "lsi.listing_created" },
-        "id": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
-        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$" },
-        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9:_-]+$" },
-        "listingId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
-        "address": { "type": "string", "minLength": 1, "maxLength": 200 }
+        "listingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$",
+          "description": "Stable id the agency uses for this listing. Repeating it does not send a second event."
+        },
+        "address": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "suburb": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priceGuide": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Words the agency typed. LSI does not estimate a price."
+        },
+        "listingUrl": { "type": "string", "format": "uri" }
       }
     }
-  }
+  },
+  "x-directions": {
+    "suite.site_checked": "suite-to-lsi",
+    "suite.lead_opportunity": "suite-to-lsi",
+    "lsi.listing_created": "lsi-to-suite"
+  },
+  "x-signature": {
+    "header": "X-Luminara-Signature",
+    "format": "t=<unix seconds>,v1=<lowercase hex hmac-sha256>",
+    "signedString": "<t>.<raw request body>",
+    "toleranceSeconds": 300,
+    "notes": "Any one matching v1 value passes, so the next secret and the previous secret can overlap. Inbound and outbound use different secrets."
+  },
+  "examples": [
+    {
+      "spec": "suite-lsi-events.v1",
+      "id": "evt_site_0001",
+      "type": "suite.site_checked",
+      "occurredAt": "2026-12-13T00:00:00Z",
+      "org": { "lsiOrgId": "org_harbour", "suiteWorkspaceId": "ws_harbour" },
+      "data": {
+        "siteUrl": "https://harbour.example/",
+        "verdict": "measured",
+        "summary": "The agency site is cited in answers for Double Bay buyers.",
+        "checkedAt": "2026-12-13T00:00:00Z"
+      }
+    },
+    {
+      "spec": "suite-lsi-events.v1",
+      "id": "evt_lead_0001",
+      "type": "suite.lead_opportunity",
+      "occurredAt": "2026-12-13T01:00:00Z",
+      "org": { "lsiOrgId": "org_harbour", "suiteWorkspaceId": "ws_harbour" },
+      "data": {
+        "contactName": "Sam Buyer",
+        "contactEmail": "sam@example.com",
+        "intent": "buyer",
+        "summary": "Asked about 14 Ocean St after a visibility check.",
+        "suburb": "Double Bay",
+        "source": "suite"
+      }
+    },
+    {
+      "spec": "suite-lsi-events.v1",
+      "id": "evt_lst_0123456789abcdef0123456789abcdef",
+      "type": "lsi.listing_created",
+      "occurredAt": "2026-12-13T02:00:00Z",
+      "org": { "lsiOrgId": "org_harbour" },
+      "data": {
+        "listingId": "lst_ocean",
+        "address": "14 Ocean St, Double Bay NSW 2028",
+        "suburb": "Double Bay",
+        "priceGuide": "Contact agent",
+        "listingUrl": "https://harbour.example/listings/ocean"
+      }
+    }
+  ]
 }

@@ -254,8 +254,20 @@ export interface Env extends DataPlaneEnv {
    */
   SUITE_LSI_WEBHOOK_URL?: string;
   /**
-   * Secret. Shared HMAC-SHA256 key for outbound Suite events and inbound POST /api/lsi/events.
-   * Set with `wrangler secret put SUITE_LSI_WEBHOOK_SECRET`. At least 16 characters. Not a wrangler var.
+   * Secret. HMAC for posts Suite sends to LSI. Same bytes as LSI SUITE_BRIDGE_INBOUND_SECRET.
+   * At least 32 characters. `wrangler secret put SUITE_LSI_OUTBOUND_SECRET`.
+   */
+  SUITE_LSI_OUTBOUND_SECRET?: string;
+  /**
+   * Secret. HMAC for posts LSI sends to Suite. Same bytes as LSI SUITE_BRIDGE_OUTBOUND_SECRET.
+   * At least 32 characters. `wrangler secret put SUITE_LSI_INBOUND_SECRET`.
+   */
+  SUITE_LSI_INBOUND_SECRET?: string;
+  /** Optional previous inbound secret, accepted during a rotation. */
+  SUITE_LSI_INBOUND_SECRET_PREVIOUS?: string;
+  /**
+   * Secret. Older single secret. Used for a direction when that direction's secret is unset.
+   * At least 32 characters. Prefer the two secrets above, matching LSI.
    */
   SUITE_LSI_WEBHOOK_SECRET?: string;
   /** Daily Signed Audit Receipt cap per account. Unset uses 10. Integer 1 to 1000. The day starts at 00:00 UTC (11:00 in Sydney during AEDT). */

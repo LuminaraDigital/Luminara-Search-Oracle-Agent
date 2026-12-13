@@ -1,171 +1,279 @@
 /**
- * Suite <-> LSI event contract, version 1.
- * The JSON Schema is docs/contracts/suite-lsi-events.v1.json. Parse at the boundary and pass the typed event inward.
+ * Suite and LSI event envelope. The bytes live in docs/contracts/suite-lsi-events.v1.json,
+ * copied from LuminaraDigital/lsi-super-intelligence.
  */
-import { safePublicHostname } from '../security/publicHostname';
+export const SUITE_EVENT_SPEC = 'suite-lsi-events.v1';
 
-export type SuiteSiteChecked = {
-  v: 1;
+const EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{7,79}$/;
+const ORG_ID = /^org_[a-z0-9-]{3,40}$/;
+const WORKSPACE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{2,80}$/;
+const LISTING_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$/;
+const ISO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+const VERDICTS = ['measured', 'estimated', 'not_measured'] as const;
+const INTENTS = ['buyer', 'seller', 'landlord', 'tenant', 'unknown'] as const;
+
+export type SiteVerdict = (typeof VERDICTS)[number];
+export type LeadIntent = (typeof INTENTS)[number];
+
+export type SuiteOrgRef = {
+  lsiOrgId?: string;
+  suiteWorkspaceId?: string;
+};
+
+export type SiteCheckedEvent = {
+  spec: typeof SUITE_EVENT_SPEC;
+  id: string;
   type: 'suite.site_checked';
-  id: string;
-  at: string;
-  accountId: string;
-  domain: string;
-  outcome: 'baseline' | 'no_change' | 'changed' | 'changed_llm_blocked';
-  changedSignalIds: string[];
+  occurredAt: string;
+  org?: SuiteOrgRef;
+  data: { siteUrl: string; verdict: SiteVerdict; summary: string; checkedAt: string };
 };
 
-export type SuiteLeadOpportunity = {
-  v: 1;
+export type LeadOpportunityEvent = {
+  spec: typeof SUITE_EVENT_SPEC;
+  id: string;
   type: 'suite.lead_opportunity';
-  id: string;
-  at: string;
-  domain: string;
-  source: 'free_check';
-  accountId: string | null;
+  occurredAt: string;
+  org?: SuiteOrgRef;
+  data: {
+    contactName: string;
+    intent: LeadIntent;
+    summary: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    siteUrl?: string;
+    suburb?: string;
+    source?: string;
+  };
 };
 
-export type LsiListingCreated = {
-  v: 1;
+export type ListingCreatedEvent = {
+  spec: typeof SUITE_EVENT_SPEC;
+  id: string;
   type: 'lsi.listing_created';
-  id: string;
-  at: string;
-  accountId: string;
-  listingId: string;
-  address: string;
+  occurredAt: string;
+  org: { lsiOrgId: string; suiteWorkspaceId?: string };
+  data: { listingId: string; address: string; suburb?: string; priceGuide?: string; listingUrl?: string };
 };
 
-export type SuiteLsiEvent = SuiteSiteChecked | SuiteLeadOpportunity | LsiListingCreated;
-
-const ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
-const ACCOUNT_RE = /^[A-Za-z0-9:_-]{1,128}$/;
-const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-const SIGNAL_RE = /^[a-z0-9_]{1,64}$/;
-const LISTING_RE = /^[A-Za-z0-9_-]{1,80}$/;
-const OUTCOMES = ['baseline', 'no_change', 'changed', 'changed_llm_blocked'] as const;
+export type SuiteLsiEvent = SiteCheckedEvent | LeadOpportunityEvent | ListingCreatedEvent;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  const seen = Object.keys(value);
-  return seen.length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(value, key));
+function hasControl(value: string): boolean {
+  return /\p{Cc}|\p{Cf}/u.test(value);
 }
 
-function readId(value: unknown): string | null {
-  return typeof value === 'string' && ID_RE.test(value) ? value : null;
+function plain(value: unknown, max: number): string | null {
+  if (typeof value !== 'string' || hasControl(value)) return null;
+  const text = value.trim();
+  return text.length > 0 && text.length <= max ? text : null;
 }
 
-function readAt(value: unknown): string | null {
-  if (typeof value !== 'string' || !AT_RE.test(value) || Number.isNaN(Date.parse(value))) return null;
-  return value;
-}
-
-function readAccount(value: unknown): string | null {
-  return typeof value === 'string' && ACCOUNT_RE.test(value) ? value : null;
-}
-
-function readDomain(value: unknown): string | null {
+function iso(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  return safePublicHostname(value);
+  const text = value.trim();
+  const match = ISO_TIMESTAMP.exec(text);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? '0');
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+  const offsetHours = Number(match[8] ?? 0);
+  const offsetMinutes = Number(match[9] ?? 0);
+  if (offsetHours > 14 || offsetMinutes > 59 || (offsetHours === 14 && offsetMinutes > 0)) return null;
+  return Number.isFinite(Date.parse(text)) ? text : null;
 }
 
-function isOutcome(value: string): value is SuiteSiteChecked['outcome'] {
-  return (OUTCOMES as readonly string[]).includes(value);
+function httpsUrl(value: unknown): string | null {
+  const text = plain(value, 500);
+  if (!text) return null;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
 }
 
-export function eventTime(ms: number): string {
-  return new Date(ms).toISOString();
+function unexpected(input: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(input).some((key) => !allowed.includes(key));
+}
+
+function readOrg(value: unknown): SuiteOrgRef | null | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || unexpected(value, ['lsiOrgId', 'suiteWorkspaceId'])) return null;
+  const ref: SuiteOrgRef = {};
+  if ('lsiOrgId' in value) {
+    if (typeof value.lsiOrgId !== 'string' || !ORG_ID.test(value.lsiOrgId)) return null;
+    ref.lsiOrgId = value.lsiOrgId;
+  }
+  if ('suiteWorkspaceId' in value) {
+    if (typeof value.suiteWorkspaceId !== 'string' || !WORKSPACE_ID.test(value.suiteWorkspaceId)) return null;
+    ref.suiteWorkspaceId = value.suiteWorkspaceId;
+  }
+  if (!ref.lsiOrgId && !ref.suiteWorkspaceId) return null;
+  return ref;
 }
 
 export function parseSuiteLsiEvent(value: unknown): SuiteLsiEvent | null {
-  if (!isRecord(value) || value.v !== 1 || typeof value.type !== 'string') return null;
-  if (value.type === 'suite.site_checked') return parseSiteChecked(value);
-  if (value.type === 'suite.lead_opportunity') return parseLead(value);
-  if (value.type === 'lsi.listing_created') return parseListing(value);
+  if (!isRecord(value) || unexpected(value, ['spec', 'id', 'type', 'occurredAt', 'org', 'data'])) return null;
+  if (value.spec !== SUITE_EVENT_SPEC) return null;
+  if (typeof value.id !== 'string' || !EVENT_ID.test(value.id)) return null;
+  const occurredAt = iso(value.occurredAt);
+  if (!occurredAt) return null;
+  const org = readOrg(value.org);
+  if (org === null) return null;
+  if (!isRecord(value.data)) return null;
+  if (value.type === 'suite.site_checked') return parseSite(value.id, occurredAt, org, value.data);
+  if (value.type === 'suite.lead_opportunity') return parseLead(value.id, occurredAt, org, value.data);
+  if (value.type === 'lsi.listing_created') return parseListing(value.id, occurredAt, org, value.data);
   return null;
 }
 
-function parseSiteChecked(value: Record<string, unknown>): SuiteSiteChecked | null {
-  if (!exactKeys(value, ['v', 'type', 'id', 'at', 'accountId', 'domain', 'outcome', 'changedSignalIds'])) return null;
-  const id = readId(value.id);
-  const at = readAt(value.at);
-  const accountId = readAccount(value.accountId);
-  const domain = readDomain(value.domain);
-  if (!id || !at || !accountId || !domain || typeof value.outcome !== 'string' || !isOutcome(value.outcome)) return null;
-  if (!Array.isArray(value.changedSignalIds) || value.changedSignalIds.length > 32) return null;
-  const changedSignalIds: string[] = [];
-  for (const item of value.changedSignalIds) {
-    if (typeof item !== 'string' || !SIGNAL_RE.test(item)) return null;
-    changedSignalIds.push(item);
-  }
-  return { v: 1, type: 'suite.site_checked', id, at, accountId, domain, outcome: value.outcome, changedSignalIds };
+function parseSite(id: string, occurredAt: string, org: SuiteOrgRef | undefined, data: Record<string, unknown>): SiteCheckedEvent | null {
+  if (unexpected(data, ['siteUrl', 'verdict', 'summary', 'checkedAt'])) return null;
+  const siteUrl = httpsUrl(data.siteUrl);
+  const summary = plain(data.summary, 2000);
+  const checkedAt = iso(data.checkedAt);
+  if (!siteUrl || !summary || !checkedAt || typeof data.verdict !== 'string' || !(VERDICTS as readonly string[]).includes(data.verdict)) return null;
+  const event: SiteCheckedEvent = {
+    spec: SUITE_EVENT_SPEC,
+    id,
+    type: 'suite.site_checked',
+    occurredAt,
+    data: { siteUrl, verdict: data.verdict as SiteVerdict, summary, checkedAt },
+  };
+  if (org) event.org = org;
+  return event;
 }
 
-function parseLead(value: Record<string, unknown>): SuiteLeadOpportunity | null {
-  if (!exactKeys(value, ['v', 'type', 'id', 'at', 'domain', 'source', 'accountId'])) return null;
-  const id = readId(value.id);
-  const at = readAt(value.at);
-  const domain = readDomain(value.domain);
-  if (!id || !at || !domain || value.source !== 'free_check') return null;
-  if (value.accountId !== null && readAccount(value.accountId) === null) return null;
-  const accountId = value.accountId === null ? null : readAccount(value.accountId);
-  if (accountId === null && value.accountId !== null) return null;
-  return { v: 1, type: 'suite.lead_opportunity', id, at, domain, source: 'free_check', accountId };
+function parseLead(id: string, occurredAt: string, org: SuiteOrgRef | undefined, data: Record<string, unknown>): LeadOpportunityEvent | null {
+  if (unexpected(data, ['contactName', 'intent', 'summary', 'contactEmail', 'contactPhone', 'siteUrl', 'suburb', 'source'])) return null;
+  const contactName = plain(data.contactName, 120);
+  const summary = plain(data.summary, 2000);
+  if (!contactName || !summary || typeof data.intent !== 'string' || !(INTENTS as readonly string[]).includes(data.intent)) return null;
+  const event: LeadOpportunityEvent = {
+    spec: SUITE_EVENT_SPEC,
+    id,
+    type: 'suite.lead_opportunity',
+    occurredAt,
+    data: { contactName, intent: data.intent as LeadIntent, summary },
+  };
+  if ('contactEmail' in data) {
+    const email = plain(data.contactEmail, 254);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+    event.data.contactEmail = email.toLowerCase();
+  }
+  if ('contactPhone' in data) {
+    const phone = plain(data.contactPhone, 40);
+    if (!phone || !/^[0-9+(). -]{6,40}$/.test(phone)) return null;
+    event.data.contactPhone = phone;
+  }
+  if ('siteUrl' in data) {
+    const siteUrl = httpsUrl(data.siteUrl);
+    if (!siteUrl) return null;
+    event.data.siteUrl = siteUrl;
+  }
+  if ('suburb' in data) {
+    const suburb = plain(data.suburb, 80);
+    if (!suburb) return null;
+    event.data.suburb = suburb;
+  }
+  if ('source' in data) {
+    const source = plain(data.source, 80);
+    if (!source) return null;
+    event.data.source = source;
+  }
+  if (org) event.org = org;
+  return event;
 }
 
-function parseListing(value: Record<string, unknown>): LsiListingCreated | null {
-  if (!exactKeys(value, ['v', 'type', 'id', 'at', 'accountId', 'listingId', 'address'])) return null;
-  const id = readId(value.id);
-  const at = readAt(value.at);
-  const accountId = readAccount(value.accountId);
-  if (!id || !at || !accountId) return null;
-  if (typeof value.listingId !== 'string' || !LISTING_RE.test(value.listingId)) return null;
-  if (typeof value.address !== 'string') return null;
-  let address = '';
-  for (const char of value.address) {
-    const code = char.charCodeAt(0);
-    address += code < 32 || code === 127 ? ' ' : char;
+function parseListing(id: string, occurredAt: string, org: SuiteOrgRef | undefined, data: Record<string, unknown>): ListingCreatedEvent | null {
+  if (!org?.lsiOrgId) return null;
+  if (unexpected(data, ['listingId', 'address', 'suburb', 'priceGuide', 'listingUrl'])) return null;
+  const listingId = plain(data.listingId, 81);
+  const address = plain(data.address, 200);
+  if (!listingId || !LISTING_ID.test(listingId) || !address) return null;
+  const event: ListingCreatedEvent = {
+    spec: SUITE_EVENT_SPEC,
+    id,
+    type: 'lsi.listing_created',
+    occurredAt,
+    org: { lsiOrgId: org.lsiOrgId, ...(org.suiteWorkspaceId ? { suiteWorkspaceId: org.suiteWorkspaceId } : {}) },
+    data: { listingId, address },
+  };
+  if ('suburb' in data) {
+    const suburb = plain(data.suburb, 80);
+    if (!suburb) return null;
+    event.data.suburb = suburb;
   }
-  address = address.replace(/\s+/g, ' ').trim();
-  if (!address || address.length > 200) return null;
-  return { v: 1, type: 'lsi.listing_created', id, at, accountId, listingId: value.listingId, address };
+  if ('priceGuide' in data) {
+    const priceGuide = plain(data.priceGuide, 80);
+    if (!priceGuide) return null;
+    event.data.priceGuide = priceGuide;
+  }
+  if ('listingUrl' in data) {
+    const listingUrl = httpsUrl(data.listingUrl);
+    if (!listingUrl) return null;
+    event.data.listingUrl = listingUrl;
+  }
+  return event;
 }
 
 export function suiteSiteChecked(input: {
   id: string;
-  at: string;
-  accountId: string;
-  domain: string;
-  outcome: SuiteSiteChecked['outcome'];
-  changedSignalIds: readonly string[];
-}): SuiteSiteChecked | null {
-  return parseSiteChecked({
-    v: 1,
-    type: 'suite.site_checked',
-    id: input.id,
-    at: input.at,
-    accountId: input.accountId,
-    domain: input.domain,
-    outcome: input.outcome,
-    changedSignalIds: [...input.changedSignalIds],
+  occurredAt: string;
+  suiteWorkspaceId: string;
+  siteUrl: string;
+  summary: string;
+  checkedAt: string;
+  verdict?: SiteVerdict;
+  lsiOrgId?: string;
+}): SiteCheckedEvent | null {
+  const org = readOrg({
+    suiteWorkspaceId: input.suiteWorkspaceId,
+    ...(input.lsiOrgId ? { lsiOrgId: input.lsiOrgId } : {}),
+  });
+  if (!org) return null;
+  return parseSite(input.id, input.occurredAt, org, {
+    siteUrl: input.siteUrl,
+    verdict: input.verdict ?? 'measured',
+    summary: input.summary,
+    checkedAt: input.checkedAt,
   });
 }
 
 export function suiteLeadOpportunity(input: {
   id: string;
-  at: string;
-  domain: string;
-  accountId: string | null;
-}): SuiteLeadOpportunity | null {
-  return parseLead({
-    v: 1,
-    type: 'suite.lead_opportunity',
-    id: input.id,
-    at: input.at,
-    domain: input.domain,
-    source: 'free_check',
-    accountId: input.accountId,
+  occurredAt: string;
+  contactName: string;
+  summary: string;
+  intent?: LeadIntent;
+  suiteWorkspaceId?: string;
+  siteUrl?: string;
+  source?: string;
+}): LeadOpportunityEvent | null {
+  const org = input.suiteWorkspaceId ? readOrg({ suiteWorkspaceId: input.suiteWorkspaceId }) : undefined;
+  if (org === null) return null;
+  return parseLead(input.id, input.occurredAt, org, {
+    contactName: input.contactName,
+    intent: input.intent ?? 'unknown',
+    summary: input.summary,
+    ...(input.siteUrl ? { siteUrl: input.siteUrl } : {}),
+    ...(input.source ? { source: input.source } : {}),
   });
+}
+
+export function eventTime(ms: number): string {
+  return new Date(ms).toISOString();
 }
