@@ -25,6 +25,8 @@ export const TEAMMATES: readonly Teammate[] = [
   { id: 'coach', name: 'Coach', job: "Picks this week's one move and checks later whether it worked." },
 ];
 
+export const TEAMMATE_NAMES = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;
+
 export const CREW_STATE_WORDS: Record<CrewState, string> = {
   resting: 'resting',
   working: 'working',
@@ -71,12 +73,16 @@ export interface WorkLine {
   text: string;
   evidence?: string;
   failed: boolean;
+  /** The audit step (0 to 3) the run had reached when this line arrived. */
+  step: number;
 }
 
 /** Work panel lines, oldest first. A message repeated by the same teammate shows once. */
 export function workLines(events: readonly AgentActivityEvent[]): WorkLine[] {
   const out: WorkLine[] = [];
+  let step = 0;
   for (const e of events) {
+    step = advanceAuditStep(step, e.message);
     const teammate = teammateForRole(e.agentRole);
     const text = e.message.trim();
     if (!text) continue;
@@ -89,6 +95,7 @@ export function workLines(events: readonly AgentActivityEvent[]): WorkLine[] {
       text,
       evidence: e.evidenceSnippet?.trim() || undefined,
       failed: e.status === 'failed',
+      step,
     });
   }
   return out;

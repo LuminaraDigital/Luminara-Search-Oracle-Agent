@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------------------------------------
    Orbit stage (Track TM1.5). Scoped to .ob-app--stage (Worker flag ORBIT_STAGE), so with the flag
    off the shell is exactly TM1. Motion is CSS transforms and opacity only. The one infinite loop
-   is the resting breath; it pauses while the tab is hidden. Calm mode (.ob-app--calm) and
+   is Auditor's resting breath on the stage; it pauses while the tab is hidden. Calm mode (.ob-app--calm) and
    prefers-reduced-motion still everything. Black and gold only; gold gradient border stays on
    the one card that needs the owner (orbit.css .ob-card--needs).
    --------------------------------------------------------------------------------------------- */
@@ -42,11 +42,12 @@
 .ob-crew { position: relative; }
 .ob-crew-count { position: absolute; top: -6px; right: -10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ob-gold); color: #000; font-size: 0.75rem; font-weight: 600; display: grid; place-items: center; }
 
-/* Characters: motion by state. Resting breathes (the only endless loop); needs bobs three times
+/* Characters: motion by state. Auditor at rest on the stage breathes: the only endless loop, and one
+   element, so no screen ever has more than one. Every other mark is still at rest. Needs bobs three times
    then rests on its still gold ring and count; working plays its character's gesture a few times;
    done glows twice and stays lit. */
 .ob-app--stage .ob-crew svg { transform-origin: 50% 60%; filter: none; }
-.ob-app--stage .ob-crew--resting svg { animation: ob-breathe 6s ease-in-out infinite; }
+.ob-app--stage .ob-stage-cell--auditor .ob-crew--resting svg { animation: ob-breathe 6s ease-in-out infinite; }
 .ob-app--stage .ob-crew--needs, .ob-app--stage .ob-crew--working { opacity: 1; }
 .ob-app--stage .ob-crew--needs svg { animation: ob-bob 0.9s ease-in-out 3; }
 .ob-app--stage .ob-crew--working.ob-crew--auditor .ob-lens-ring { transform-box: fill-box; transform-origin: center; animation: ob-sweep 2.2s linear 3; }
@@ -85,7 +86,30 @@
 /* A settled audit's card is scrolled to the top of the page area (orbitLayout.ts, showResult). */
 .ob-app--stage .ob-result .ob-card { scroll-margin-top: 12px; }
 
-/* Live panel */
+/* Live panel. The ledger is four chapters, one per audit step: a still dot for how the step stands,
+   one sentence, one relative time, and the raw lines behind "Show detail". Nothing here moves. */
+.ob-chapters { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; }
+.ob-chapter { position: relative; padding: 0 0 18px 22px; border-left: 1px solid var(--ob-rule); margin-left: 5px; }
+.ob-chapter:last-child { padding-bottom: 0; border-left-color: transparent; }
+.ob-chapter::before { content: ''; position: absolute; left: -6px; top: 0.3em; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--ob-rule-strong); background: var(--ob-paper); }
+.ob-chapter--done::before { background: var(--ob-gold); border-color: var(--ob-gold); }
+.ob-chapter--now::before { border-color: var(--ob-gold-hi); box-shadow: 0 0 0 3px rgba(191, 149, 63, 0.25); }
+.ob-chapter--stopped::before { border-color: var(--ob-gold-hi); }
+.ob-chapter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ob-chapter-title { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--ob-ink); }
+.ob-chapter--todo .ob-chapter-title, .ob-chapter--todo .ob-chapter-sum { color: var(--ob-ink-2); font-weight: 400; }
+.ob-chapter-time { flex: none; color: var(--ob-ink-2); font-size: 0.75rem; }
+.ob-chapter-sum { margin: 4px 0 0; font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ob-chapter-detail summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 0.8rem; color: var(--ob-gold-hi); }
+.ob-chapter-detail .ob-when-open, .ob-chapter-detail[open] .ob-when-closed { display: none; }
+.ob-chapter-detail[open] .ob-when-open { display: inline; }
+.ob-chapter-detail .ob-ledger { margin-top: 0; }
+.ob-chapter-detail .ob-line { grid-template-columns: 8px minmax(0, 1fr); }
+/* Who sent a line: a small still mark (Auditor a dot, Fixer a diamond, Coach a ring). The name is in the text. */
+.ob-line-mark { width: 8px; height: 8px; margin-top: 0.45em; border-radius: 50%; background: var(--ob-gold); }
+.ob-line-mark--fixer { border-radius: 1px; transform: rotate(45deg); }
+.ob-line-mark--coach { background: transparent; border: 1px solid var(--ob-gold); }
+
 .ob-app--stage .ob-numeral { font-size: 4rem; line-height: 1; }
 .ob-typed { margin: 12px 0 0; min-height: 1.5em; color: var(--ob-ink); overflow-wrap: anywhere; }
 .ob-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: var(--ob-gold-hi); animation: ob-blink 1s steps(1) 6; }
