@@ -29,7 +29,7 @@ function ev(agentRole: AgentActivityEvent['agentRole'], message: string): AgentA
 }
 
 const REPORT: InstantAuditOutcome = {
-  kind: 'report', url: 'acme.com', markdownText: '# Report', sources: [], pagesRead: 3, checkedAt: '2026-12-01T10:00:00.000Z',
+  kind: 'report', url: 'acme.com', markdownText: '# Report', sources: [], pagesRead: 3, checkedAt: '2026-12-01T10:00:00.000Z', findings: [], measured: [], crawlerChecks: [],
 };
 
 async function renderHome(opts: { stage: boolean; phase: Exclude<AuditPhase, 'idle'>; outcome?: InstantAuditOutcome | null }) {
@@ -44,7 +44,7 @@ async function renderHome(opts: { stage: boolean; phase: Exclude<AuditPhase, 'id
     inTelegram: false,
     reportShown: false,
     stage: opts.stage ? { animate: false, tiles: weekTiles({ audits: [], board: {}, now: Date.now() }), sync: 'ready' } : undefined,
-    onShowMe: () => {}, onStart: () => {}, onShowReport: () => {}, onReset: () => {}, onInbox: () => {},
+    onShowMe: () => {}, onStart: () => {}, onShowReport: () => {}, onReset: () => {}, onInbox: () => {}, onWatch: () => {},
   }));
 }
 

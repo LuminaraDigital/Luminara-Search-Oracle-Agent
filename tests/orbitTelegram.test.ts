@@ -282,12 +282,19 @@ describe('Stars only: nothing in Orbit leads to an external payment page', () =>
     }
   });
 
-  it('the only external link in Orbit is the receipt\'s public report, opened through the SDK in Telegram', () => {
+  it('the only external links in Orbit are the receipt\'s public report and the audit\'s own sources, opened through the SDK in Telegram', () => {
     const anchors = orbitSources.flatMap(({ f, src }) => (src.match(/<a\b[^>]*href=\{?[^>]*>/g) ?? []).map((a) => `${f}: ${a.replace(/\s+/g, ' ')}`));
-    expect(anchors.filter((a) => !a.includes('href="#ob-main"'))).toHaveLength(1);
+    const external = anchors.filter((a) => !a.includes('href="#ob-main"'));
+    expect(external).toHaveLength(2);
+    expect(external.map((a) => a.split(':')[0]).sort()).toEqual(['ReceiptCard.tsx', 'ReportView.tsx']);
     const receipt = read('components/orbit/ReceiptCard.tsx');
     expect(receipt).toContain('openExternalLink(link.url)');
     expect(receipt).toContain('inTelegram');
+    // The report screen lists the sources the audit cited: the same rule, and no other link.
+    const report = read('components/orbit/ReportView.tsx');
+    expect(report).toContain('href={source.uri}');
+    expect(report).toContain('openExternalLink(source.uri)');
+    expect(report).toContain('inTelegram');
     expect(read('services/telegram/tma.ts')).toMatch(/export function openExternalLink[\s\S]*openLink\(url\)/);
   });
 

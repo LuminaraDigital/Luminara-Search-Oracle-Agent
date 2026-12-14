@@ -95,7 +95,20 @@ interface InstantAuditViewProps {
 
 /** How a run ended, for a caller that shows its own result (Orbit's receipt). */
 export type InstantAuditOutcome =
-  | { kind: 'report'; url: string; markdownText: string; sources: Array<{ uri: string; title: string }>; pagesRead: number; checkedAt: string }
+  | {
+      kind: 'report';
+      url: string;
+      markdownText: string;
+      sources: Array<{ uri: string; title: string }>;
+      pagesRead: number;
+      checkedAt: string;
+      /** The findings this run put on the board. Empty when it recorded none or the board could not be read. */
+      findings: import('../../services/audit/findingBoardService').BoardFinding[];
+      /** What this run measured, as the scout card states it. A badge that was not measured says so and has no value. */
+      measured: GuestScoutSummary['badges'];
+      /** The AI crawler file checks from this run: the classic report draws its crawler fixes from these. */
+      crawlerChecks: GuestScoutSummary['crawlerChecks'];
+    }
   | { kind: 'no_report'; reason?: string };
 
 export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
@@ -369,12 +382,13 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       }
 
       // A run that did not measure the site must not feed the findings board or the Weekly Decision card.
+      let boarded: import('../../services/audit/findingBoardService').BoardFinding[] = [];
       if (degraded) {
         setBoardFindings([]);
       } else {
         try {
           const { ingestCrewFindings } = await import('../../services/audit/findingBoardService');
-          const boarded = await ingestCrewFindings({
+          boarded = await ingestCrewFindings({
             domain: formattedUrl,
             findings: crewResult.findings || [],
             auditRunId: `crew_${Date.now().toString(36)}`,
@@ -427,6 +441,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         sources: storedReport.sources ?? [],
         pagesRead: crewResult.scrapedPages.length,
         checkedAt: new Date().toISOString(),
+        findings: boarded,
+        measured: summary.badges,
+        crawlerChecks: summary.crawlerChecks,
       };
       publishReportHash(formattedUrl);
       draftPersistenceService.clearDraft(DRAFT_KEYS.AUDIT_URL);

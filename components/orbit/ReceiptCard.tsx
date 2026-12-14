@@ -18,6 +18,9 @@ export interface ReceiptData {
   checkedAt: string;
 }
 
+/** The receipt button that opens the report: focus comes back to it when the Orbit report closes. */
+export const READ_REPORT_ID = 'ob-read-report';
+
 type LinkState =
   | { kind: 'none' }
   | { kind: 'making' }
@@ -92,7 +95,8 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         <button type="button" className="ob-btn ob-btn--gold" onClick={() => void makeLink()} disabled={link.kind === 'making'}>
           {link.kind === 'making' ? 'Making the link…' : link.kind === 'made' ? 'Make a new link' : 'Share the receipt'}
         </button>
-        <button type="button" className="ob-btn" onClick={onShowReport} aria-expanded={reportShown}>
+        {/* With the stage the report is its own screen, so there is nothing to expand here. */}
+        <button type="button" id={READ_REPORT_ID} className="ob-btn" onClick={onShowReport} aria-expanded={stage ? undefined : reportShown}>
           {reportShown ? 'Hide the full report' : 'Read the full report'}
         </button>
       </div>

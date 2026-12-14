@@ -23,3 +23,11 @@ export function useNarrow(enabled: boolean): boolean {
   }, [enabled]);
   return narrow;
 }
+
+/**
+ * Whether the classic audit engine's wrapper is hidden. With the stage on it always is: Orbit draws
+ * the result itself (ReportView.tsx). Without the stage it shows on Home when the report is asked for.
+ */
+export function engineHidden(stage: boolean, onHome: boolean, reportShown: boolean): boolean {
+  return stage || !(onHome && reportShown);
+}
