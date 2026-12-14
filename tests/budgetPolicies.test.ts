@@ -14,12 +14,15 @@ import {
   BUDGET_OVERRIDE_TOOL,
   approveBudgetResume,
   budgetWindowFor,
+  calculateTokenCostMicrocents,
+  checkPlanMonthlyCap,
   countWindowSpend,
   getBudgetPolicy,
   getBudgetStatus,
   isBudgetHalted,
   recordBudgetIncident,
   recordCostEvent,
+  recordTokenUsageCost,
   reserveBudgetForCall,
   settleBudgetReservation,
   upsertBudgetPolicy,
@@ -711,5 +714,106 @@ describe('budget routes', () => {
       ctx,
     );
     expect(res.status).toBe(401);
+  });
+
+  it('calculateTokenCostMicrocents and recordTokenUsageCost meter hosted vs BYOK calls', async () => {
+    expect(calculateTokenCostMicrocents('luminara', 'luminara-code', 1000, 500)).toBe(50);
+    expect(calculateTokenCostMicrocents('luminara', 'luminara-pro:v5', 1000, 500)).toBe(225);
+    expect(calculateTokenCostMicrocents('groq', 'llama', 0, 0)).toBe(0);
+
+    const db = createSqliteD1();
+    const env = { DB: db, BUDGET_ENFORCEMENT: 'hard' } as unknown as Env;
+    const hosted = await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    expect(hosted.microcents).toBe(450);
+    expect(hosted.billedCents).toBe(0);
+
+    // Three calls totaling 1350 microcents accumulate into 1 full cent in countWindowSpend.
+    await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    expect(await countWindowSpend(env, 'acc_meter_1', budgetWindowFor(Date.now()))).toBe(1);
+
+    const byok = await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+      byok: true,
+    });
+    expect(byok.billedCents).toBe(0);
+    expect(byok.microcents).toBe(0);
+  });
+
+  it('checkPlanMonthlyCap enforces Starter A$79/Growth A$229/Agency A$549 hosted caps and reports soft mode spend', async () => {
+    const db = createSqliteD1();
+    const now = Date.UTC(2026, 11, 5, 12);
+    const hardEnv = { DB: db, BUDGET_ENFORCEMENT: 'hard' } as unknown as Env;
+    await recordCostEvent(hardEnv, {
+      accountId: 'acc_cap_1',
+      toolName: 'chat_completions',
+      provider: 'luminara',
+      billedCents: 1500,
+      creditClass: 'paid',
+      credentialKind: 'api_key',
+      credentialId: 'apk_cap_1',
+      now,
+    });
+
+    const starterCap = await checkPlanMonthlyCap(hardEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'starter',
+      apiKeyId: 'apk_cap_1',
+      now,
+    });
+    expect(starterCap.ok).toBe(false);
+    if (!starterCap.ok) {
+      expect(starterCap.code).toBe('PLAN_BUDGET_CAP_REACHED');
+      expect(starterCap.capCents).toBe(1500);
+    }
+
+    const perKeyCap = await checkPlanMonthlyCap(hardEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'growth',
+      apiKeyId: 'apk_cap_1',
+      apiKeyMonthlyBudgetCents: 1000,
+      now,
+    });
+    expect(perKeyCap.ok).toBe(false);
+    if (!perKeyCap.ok) {
+      expect(perKeyCap.code).toBe('API_KEY_BUDGET_CAP_REACHED');
+    }
+
+    const softEnv = { DB: db, BUDGET_ENFORCEMENT: 'soft' } as unknown as Env;
+    const softStatus = await checkPlanMonthlyCap(softEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'starter',
+      apiKeyId: 'apk_cap_1',
+      now,
+    });
+    expect(softStatus.ok).toBe(true);
+    expect(softStatus.usedCents).toBe(1500);
+    expect(softStatus.remainingCents).toBe(0);
   });
 });

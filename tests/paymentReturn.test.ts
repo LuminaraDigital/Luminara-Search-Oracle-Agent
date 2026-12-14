@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   nextPaymentReturn,
   parsePaymentReturn,
+  parseStripeSessionId,
   paymentCredit,
   paymentReturnMessage,
   stripPaymentSearch,
@@ -59,5 +60,12 @@ describe('payment return', () => {
       now: until - 1,
       signedIn: false,
     })).toBe('Payment received. Sign in to see Agency on your dashboard.');
+  });
+
+  it('extracts valid Stripe session_id values and rejects malformed ones', () => {
+    expect(parseStripeSessionId('?payment=success&plan=growth&session_id=cs_test_a1B2c3D4')).toBe('cs_test_a1B2c3D4');
+    expect(parseStripeSessionId('?session_id=invalid_session')).toBeNull();
+    expect(parseStripeSessionId('?session_id=cs_1')).toBeNull();
+    expect(parseStripeSessionId('')).toBeNull();
   });
 });

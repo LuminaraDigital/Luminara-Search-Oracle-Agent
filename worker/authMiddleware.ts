@@ -119,6 +119,8 @@ export const PROTECTED_API_ROUTES: ProtectedRouteSpec[] = [
   { pattern: /^\/license\/activate$/, methods: ['POST'] },
   { pattern: /^\/ton\/(invoice|verify)$/, methods: ['POST'] },
   { pattern: /^\/stripe\/create-checkout-session$/, methods: ['POST'] },
+  { pattern: /^\/stripe\/session-status$/, methods: ['GET'] },
+  { pattern: /^\/billing\/summary$/, methods: ['GET'] },
   { pattern: /^\/agent\/attest$/, methods: ['POST'] },
   { pattern: /^\/proof\/anchor$/, methods: ['POST'] },
   { pattern: /^\/sentinel\/(register|status)$/ },
@@ -167,6 +169,7 @@ export const PROTECTED_API_ROUTES: ProtectedRouteSpec[] = [
   { pattern: /^\/crm\/(status|activate|launch-token|briefing|enquiries\/[^/]+\/promote|approvals\/\d+\/decide)$/ },
   // /mcp auth is resolveMcpUser (session, lm_live_*, or mcp_* OAuth); not standard identify-only.
   // /oauth/mcp/authorize checks identity itself: a signed-out owner must reach sign-in, not a 401.
+  { pattern: /^\/oauth\/device\/(lookup|approve)$/, methods: ['GET', 'POST'] },
 ];
 
 /**

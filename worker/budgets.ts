@@ -28,6 +28,7 @@
  */
 import type { UserStoreEnv } from './userStore';
 import { redactSensitive } from './logRedaction';
+import { entitlementsFor, normalizePlanId } from '../services/plans/planEntitlements';
 
 export const BUDGET_MIGRATION = 'migrations/0012_budget_policies.sql';
 
@@ -325,21 +326,33 @@ export async function recordCostEvent(
   return { id };
 }
 
-/** SUM of billed_cents for the account inside [windowStart, windowEnd). */
+/** SUM of billed spend (in integer cents) inside [windowStart, windowEnd), honoring sub-cent microcents. */
 export async function countWindowSpend(
   env: UserStoreEnv,
   accountId: string,
   window: BudgetWindow,
 ): Promise<number> {
   if (!env.DB) return 0;
-  const row = await env.DB.prepare(
-    `SELECT COALESCE(SUM(billed_cents), 0) AS spent
-     FROM cost_events
-     WHERE account_id = ? AND created_at >= ? AND created_at < ?`,
-  )
-    .bind(accountId, window.startMs, window.endMs ?? Number.MAX_SAFE_INTEGER)
-    .first<{ spent: number }>();
-  return Number(row?.spent ?? 0);
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(COALESCE(microcents_billed, billed_cents * 1000)), 0) AS microcents
+       FROM cost_events
+       WHERE account_id = ? AND created_at >= ? AND created_at < ?`,
+    )
+      .bind(accountId, window.startMs, window.endMs ?? Number.MAX_SAFE_INTEGER)
+      .first<{ microcents: number }>();
+    return Math.floor(Number(row?.microcents ?? 0) / 1000);
+  } catch (err) {
+    if (!/no such column/i.test(errorText(err))) throw err;
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(billed_cents), 0) AS spent
+       FROM cost_events
+       WHERE account_id = ? AND created_at >= ? AND created_at < ?`,
+    )
+      .bind(accountId, window.startMs, window.endMs ?? Number.MAX_SAFE_INTEGER)
+      .first<{ spent: number }>();
+    return Number(row?.spent ?? 0);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -609,38 +622,58 @@ export async function reserveBudgetForCall(
   }
 
   const id = crypto.randomUUID();
+  const bindArgs = [
+    id,
+    params.accountId,
+    params.projectId ?? null,
+    params.toolName ?? 'unknown',
+    params.provider ?? 'dataforseo',
+    estimated,
+    params.creditClass ?? 'paid',
+    params.source ?? 'rate_card',
+    params.runId ?? null,
+    params.credentialKind ?? null,
+    params.credentialId ?? null,
+    at,
+    params.accountId,
+    window.startMs,
+    windowEnd,
+    estimated,
+    policy.amount_cents,
+  ];
   try {
-    const inserted = await env.DB.prepare(
-      `INSERT INTO cost_events
-         (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
-          credential_kind, credential_id, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (
-         SELECT COALESCE(SUM(billed_cents), 0)
-         FROM cost_events
-         WHERE account_id = ? AND created_at >= ? AND created_at < ?
-       ) + ? <= ?`,
-    )
-      .bind(
-        id,
-        params.accountId,
-        params.projectId ?? null,
-        params.toolName ?? 'unknown',
-        params.provider ?? 'dataforseo',
-        estimated,
-        params.creditClass ?? 'paid',
-        params.source ?? 'rate_card',
-        params.runId ?? null,
-        params.credentialKind ?? null,
-        params.credentialId ?? null,
-        at,
-        params.accountId,
-        window.startMs,
-        windowEnd,
-        estimated,
-        policy.amount_cents,
+    let inserted: D1Result<unknown>;
+    try {
+      inserted = await env.DB.prepare(
+        `INSERT INTO cost_events
+           (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+            credential_kind, credential_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COALESCE(SUM(COALESCE(microcents_billed, billed_cents * 1000)), 0)
+           FROM cost_events
+           WHERE account_id = ? AND created_at >= ? AND created_at < ?
+         ) + (? * 1000) <= (? * 1000)`,
       )
-      .run();
+        .bind(...bindArgs)
+        .run();
+    } catch (colErr) {
+      const msg = errorText(colErr);
+      if (!/no such column/i.test(msg)) throw colErr;
+      inserted = await env.DB.prepare(
+        `INSERT INTO cost_events
+           (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+            credential_kind, credential_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COALESCE(SUM(billed_cents), 0)
+           FROM cost_events
+           WHERE account_id = ? AND created_at >= ? AND created_at < ?
+         ) + ? <= ?`,
+      )
+        .bind(...bindArgs)
+        .run();
+    }
     if (inserted.meta?.changes === 1) {
       return { ok: true, reservationId: id };
     }
@@ -750,4 +783,277 @@ export async function evaluateSoftAlerts(
     console.error('[Budgets] evaluateSoftAlerts failed (alert only, not blocking):', errorText(err));
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Token + tool rate card & plan monthly cap enforcement (Phase 1 metering)
+// ---------------------------------------------------------------------------
+
+/** Microcents (1/1000th of 1 cent USD = 1e-5 USD) per 1K tokens by hosted engine. */
+export const MODEL_RATE_CARD_MICROCENTS_PER_1K: Record<
+  string,
+  { input: number; output: number }
+> = {
+  luminara: { input: 20, output: 60 },
+  'luminara:pro': { input: 90, output: 270 },
+  groq: { input: 15, output: 30 },
+  nim: { input: 45, output: 135 },
+  openrouter: { input: 120, output: 360 },
+  ollama: { input: 25, output: 75 },
+  gemini: { input: 20, output: 80 },
+  workers_ai: { input: 12, output: 24 },
+};
+
+/** Deterministic microcent calculation from prompt & completion token counts. */
+export function calculateTokenCostMicrocents(
+  provider: string,
+  modelId: string | null | undefined,
+  promptTokens: number,
+  completionTokens: number,
+): number {
+  const p = Math.max(0, Math.floor(Number(promptTokens) || 0));
+  const c = Math.max(0, Math.floor(Number(completionTokens) || 0));
+  if (p === 0 && c === 0) return 0;
+  const provKey = String(provider || '').toLowerCase();
+  const modelLow = String(modelId || '').toLowerCase();
+  const rate =
+    provKey === 'luminara' && modelLow.includes('pro')
+      ? MODEL_RATE_CARD_MICROCENTS_PER_1K['luminara:pro']
+      : MODEL_RATE_CARD_MICROCENTS_PER_1K[provKey] ?? { input: 30, output: 90 };
+  return Math.max(1, Math.round((p * rate.input + c * rate.output) / 1000));
+}
+
+export type TokenUsageCostInput = {
+  accountId: string;
+  provider: string;
+  modelId?: string | null;
+  promptTokens: number;
+  completionTokens: number;
+  toolName?: string;
+  apiKeyId?: string | null;
+  projectId?: string | null;
+  runId?: string | null;
+  byok?: boolean;
+  now?: number;
+};
+
+/** Persist metered token usage (writes billed_cents = 0 when BYOK is active). */
+export async function recordTokenUsageCost(
+  env: UserStoreEnv,
+  input: TokenUsageCostInput,
+): Promise<{ id: string | null; billedCents: number; microcents: number }> {
+  const p = Math.max(0, Math.floor(Number(input.promptTokens) || 0));
+  const c = Math.max(0, Math.floor(Number(input.completionTokens) || 0));
+  const microcents = input.byok ? 0 : calculateTokenCostMicrocents(input.provider, input.modelId, p, c);
+  const billedCents = input.byok || microcents === 0 ? 0 : Math.floor(microcents / 1000);
+  if (!env.DB) return { id: null, billedCents, microcents };
+
+  const now = input.now ?? Date.now();
+  const id = crypto.randomUUID();
+  const credKind = input.apiKeyId ? 'api_key' : 'session';
+  const credId = input.apiKeyId ?? null;
+  const creditClass = input.byok || input.provider === 'groq' ? 'free' : 'paid';
+
+  try {
+    await env.DB.prepare(
+      `INSERT INTO cost_events
+         (id, account_id, project_id, tool_name, provider, billed_cents, credit_class, source, run_id,
+          credential_kind, credential_id, prompt_tokens, completion_tokens, model_id, microcents_billed, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'token_meter', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        input.accountId,
+        input.projectId ?? null,
+        input.toolName ?? 'chat_completions',
+        input.provider,
+        billedCents,
+        creditClass,
+        input.runId ?? null,
+        credKind,
+        credId,
+        p,
+        c,
+        input.modelId ? String(input.modelId).slice(0, 120) : null,
+        microcents,
+        now,
+      )
+      .run();
+  } catch (err) {
+    if (!/no such column/i.test(errorText(err))) throw err;
+    await recordCostEvent(env, {
+      accountId: input.accountId,
+      projectId: input.projectId,
+      toolName: input.toolName ?? 'chat_completions',
+      provider: input.provider,
+      billedCents,
+      creditClass,
+      source: 'token_meter',
+      runId: input.runId,
+      credentialKind: credKind,
+      credentialId: credId,
+      now,
+    });
+  }
+  return { id, billedCents, microcents };
+}
+
+export async function countApiKeyWindowSpend(
+  env: UserStoreEnv,
+  apiKeyId: string,
+  window: BudgetWindow,
+): Promise<number> {
+  if (!env.DB || !apiKeyId) return 0;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(COALESCE(microcents_billed, billed_cents * 1000)), 0) AS microcents
+       FROM cost_events
+       WHERE credential_kind = 'api_key' AND credential_id = ? AND created_at >= ? AND created_at < ?`,
+    )
+      .bind(apiKeyId, window.startMs, window.endMs ?? Number.MAX_SAFE_INTEGER)
+      .first<{ microcents: number }>();
+    return Math.floor(Number(row?.microcents ?? 0) / 1000);
+  } catch (err) {
+    if (!/no such column/i.test(errorText(err))) throw err;
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(billed_cents), 0) AS spent
+       FROM cost_events
+       WHERE credential_kind = 'api_key' AND credential_id = ? AND created_at >= ? AND created_at < ?`,
+    )
+      .bind(apiKeyId, window.startMs, window.endMs ?? Number.MAX_SAFE_INTEGER)
+      .first<{ spent: number }>();
+    return Number(row?.spent ?? 0);
+  }
+}
+
+export type PlanMonthlyCapResult =
+  | {
+      ok: true;
+      plan: string;
+      capCents: number;
+      usedCents: number;
+      remainingCents: number | null;
+      resetAt: number | null;
+    }
+  | {
+      ok: false;
+      code: 'PLAN_BUDGET_CAP_REACHED' | 'API_KEY_BUDGET_CAP_REACHED';
+      plan: string;
+      capCents: number;
+      usedCents: number;
+      remainingCents: 0;
+      resetAt: number | null;
+    };
+
+/**
+ * Enforce tier monthly hosted cost caps (Starter USD 15 / Growth USD 50 / Agency USD 150) plus
+ * optional per-key monthly_budget_cents ceilings, mapping exhaustion to HTTP 402 at the caller.
+ */
+export async function checkPlanMonthlyCap(
+  env: UserStoreEnv,
+  opts: {
+    accountId: string;
+    plan?: string | null;
+    apiKeyId?: string | null;
+    apiKeyMonthlyBudgetCents?: number | null;
+    now?: number;
+    failClosedOnMissingDb?: boolean;
+  },
+): Promise<PlanMonthlyCapResult> {
+  const at = opts.now ?? Date.now();
+  const planId = normalizePlanId(opts.plan);
+  const ent = entitlementsFor(planId);
+  const planCap = ent.monthlyHostedCapCents;
+  const keyCap = typeof opts.apiKeyMonthlyBudgetCents === 'number' && opts.apiKeyMonthlyBudgetCents > 0
+    ? opts.apiKeyMonthlyBudgetCents
+    : null;
+  const window = budgetWindowFor(at);
+
+  const mode = budgetEnforcementMode(env);
+  if (!env.DB) {
+    const envName = String((env as { ENVIRONMENT?: unknown }).ENVIRONMENT || '').toLowerCase();
+    if (opts.failClosedOnMissingDb && mode === 'hard' && envName === 'production' && (planCap > 0 || keyCap !== null)) {
+      return {
+        ok: false,
+        code: keyCap !== null ? 'API_KEY_BUDGET_CAP_REACHED' : 'PLAN_BUDGET_CAP_REACHED',
+        plan: planId,
+        capCents: keyCap ?? planCap,
+        usedCents: 0,
+        remainingCents: 0,
+        resetAt: window.endMs,
+      };
+    }
+    return {
+      ok: true,
+      plan: planId,
+      capCents: planCap,
+      usedCents: 0,
+      remainingCents: planCap > 0 ? planCap : null,
+      resetAt: window.endMs,
+    };
+  }
+
+  let usedCents = 0;
+  try {
+    usedCents = await countWindowSpend(env, opts.accountId, window);
+  } catch (err) {
+    if (isBudgetSchemaMissingError(err)) {
+      return {
+        ok: true,
+        plan: planId,
+        capCents: planCap,
+        usedCents: 0,
+        remainingCents: planCap > 0 ? planCap : null,
+        resetAt: window.endMs,
+      };
+    }
+    throw err;
+  }
+
+  if (mode === 'off' || mode === 'soft') {
+    return {
+      ok: true,
+      plan: planId,
+      capCents: planCap,
+      usedCents,
+      remainingCents: planCap > 0 ? Math.max(0, planCap - usedCents) : null,
+      resetAt: window.endMs,
+    };
+  }
+
+  if (keyCap !== null && opts.apiKeyId) {
+    const keySpent = await countApiKeyWindowSpend(env, opts.apiKeyId, window);
+    if (keySpent >= keyCap && !(await hasBudgetOverride(env, opts.accountId, at))) {
+      return {
+        ok: false,
+        code: 'API_KEY_BUDGET_CAP_REACHED',
+        plan: planId,
+        capCents: keyCap,
+        usedCents: keySpent,
+        remainingCents: 0,
+        resetAt: window.endMs,
+      };
+    }
+  }
+
+  if (planCap > 0 && usedCents >= planCap && !(await hasBudgetOverride(env, opts.accountId, at))) {
+    return {
+      ok: false,
+      code: 'PLAN_BUDGET_CAP_REACHED',
+      plan: planId,
+      capCents: planCap,
+      usedCents,
+      remainingCents: 0,
+      resetAt: window.endMs,
+    };
+  }
+
+  return {
+    ok: true,
+    plan: planId,
+    capCents: planCap,
+    usedCents,
+    remainingCents: planCap > 0 ? Math.max(0, planCap - usedCents) : null,
+    resetAt: window.endMs,
+  };
 }
