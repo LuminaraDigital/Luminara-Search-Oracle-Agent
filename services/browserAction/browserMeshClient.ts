@@ -25,6 +25,8 @@ export interface BrowserMeshStatus {
   lastSeenAt?: number | null;
   browserMeshUrl: string;
   downloadUrl: string;
+  source?: 'paired_node' | 'hosted_api' | 'none';
+  fallbackLabel?: string;
 }
 
 export interface BrowserMeshPairStart {
@@ -70,6 +72,8 @@ export async function fetchBrowserMeshStatus(): Promise<BrowserMeshStatus> {
     lastSeenAt: data.lastSeenAt ?? null,
     browserMeshUrl: data.browserMeshUrl || 'https://browser.luminarasuite.com',
     downloadUrl: data.downloadUrl || 'https://github.com/LuminaraDigital/Luminara-Browser/releases/latest',
+    source: data.source,
+    fallbackLabel: data.fallbackLabel,
   };
 }
 

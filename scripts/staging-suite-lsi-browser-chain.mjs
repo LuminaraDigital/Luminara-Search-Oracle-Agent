@@ -1,6 +1,6 @@
 /**
  * Staging chain for the Suite and LSI link. Prints status codes only, never secret values.
- * Exit 2 when a required name is missing. The hosted browser step is added by the next PR.
+ * Exit 2 when a required name is missing. The rendered audit step needs the hosted browser flag and key on staging.
  *
  * Required names:
  * STAGING_SUITE_ORIGIN
@@ -95,6 +95,14 @@ const expectMac = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new T
 const got = receiptHeader.split(',').find((part) => part.trim().startsWith('v1='))?.split('=')[1];
 console.log(`receipt ${got === expectMac ? 'verified' : 'mismatch'}`);
 if (got !== expectMac) process.exit(1);
+const audit = await fetch(`${origin}/api/browser/rendered-audit`, {
+  method: 'POST',
+  headers: { authorization: session, 'content-type': 'application/json' },
+  body: JSON.stringify({ url: 'https://example.com/' }),
+});
+const auditJson = await audit.json().catch(() => ({}));
+console.log(`hosted_audit ${audit.status} ${auditJson.source || auditJson.code || 'no_source'}`);
+if (audit.status !== 200 || auditJson.source !== 'hosted_api') process.exit(1);
 const unlinked = await step(
   'unlink',
   await fetch(`${origin}/api/lsi/links/${createdBody.id}/unlink`, { method: 'POST', headers: { authorization: session } }),

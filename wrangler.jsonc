@@ -152,6 +152,7 @@
     "VISIBILITY_CREW_ENABLED": "false",
     "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
+    "LUMINARA_BROWSER_RUNS_ENABLED": "false",
     "DOMAIN_VERIFY_ENABLED": "false",
     // Signed Audit Receipt minting. Owner and operator revoke stay available. Public verify stays on.
     // HMAC key is a secret (wrangler secret put AUDIT_RECEIPT_ACCOUNT_HMAC_KEY), not a var.
@@ -339,6 +340,7 @@
         "VISIBILITY_CREW_ENABLED": "false",
         "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
+    "LUMINARA_BROWSER_RUNS_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         // REPLACE with your funded TON testnet merchant (kQ/0Q) before staging soak.
@@ -493,6 +495,7 @@
         "VISIBILITY_CREW_ENABLED": "false",
         "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
+    "LUMINARA_BROWSER_RUNS_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         "TON_RECEIVING_ADDRESS": "UQC2rrXgl2W5GhkSJ7lpoUAUXsBsDLNI4CXXUDqEdtCZ176T",

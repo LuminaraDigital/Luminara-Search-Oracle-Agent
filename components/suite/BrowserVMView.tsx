@@ -253,6 +253,15 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
             No port forwarding or cloud VM bills. Your local Luminara Browser connects outbound over TLS WebSockets to
             Cloudflare Durable Objects (`browser.luminarasuite.com`).
           </p>
+          {status?.fallbackLabel ? (
+            <p role="status" className="text-xs text-ink-2 leading-relaxed">
+              {status.fallbackLabel}
+            </p>
+          ) : (
+            <p className="text-xs text-ink-2 leading-relaxed">
+              Pair a Windows node to browse on your machine. When no node is paired, reads can use the hosted Luminara Browser API. The status line names which one is in use.
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="primary" size="sm" disabled={pairBusy} onClick={() => void handleStartPair()} className="min-h-11 font-mono text-xs">

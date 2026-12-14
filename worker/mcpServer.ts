@@ -6,6 +6,7 @@ import type { Env } from './env';
 import type { HostedIdentity, McpCredential } from './userTypes';
 import { SESSION_MCP_CREDENTIAL, credentialAllowsResearch } from './userTypes';
 import { spendLsiLinkCall } from './suiteLsiLink';
+import { hostedBrowserConfigured } from '../services/browserAction/hostedBrowser';
 import { billingId, json } from './workerUtils';
 import {
   checkHostedQuota,
@@ -549,7 +550,14 @@ const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.n
 export function isToolListedFor(name: string, ctx: Pick<McpToolContext, 'env' | 'credential'>): boolean {
   if (ctx.credential.kind === 'lsi_link') return (ctx.credential.scopes || []).includes(name);
   if (ctx.credential.kind === 'oauth' && OAUTH_REFUSED_TOOLS.has(name)) return false;
-  if (BROWSER_TOOL_NAMES.has(name) && !(ctx.env.PATCHRIGHT_URL || '').trim() && !isBrowserMeshConfigured(ctx.env)) return false;
+  if (
+    BROWSER_TOOL_NAMES.has(name) &&
+    !(ctx.env.PATCHRIGHT_URL || '').trim() &&
+    !isBrowserMeshConfigured(ctx.env) &&
+    !hostedBrowserConfigured(ctx.env)
+  ) {
+    return false;
+  }
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) return false;
   return true;
 }

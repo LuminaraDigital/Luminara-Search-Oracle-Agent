@@ -349,6 +349,15 @@ export interface Env extends DataPlaneEnv {
   /** Shared Worker-to-Worker secret for LUMINARA_BROWSER Service Binding (wrangler secret put). */
   LUMINARA_MESH_SECRET?: string;
   /**
+   * "true" lets rendered audits, browse_observe and crew read-back use the hosted
+   * Luminara Browser /v1 API when no desktop node is paired. Default "false".
+   */
+  LUMINARA_BROWSER_RUNS_ENABLED?: string;
+  /** Secret. Bearer token for the hosted browser API. `wrangler secret put LUMINARA_BROWSER_API_KEY`. */
+  LUMINARA_BROWSER_API_KEY?: string;
+  /** Optional https origin. Unset uses https://browser.luminarasuite.com. */
+  LUMINARA_BROWSER_API_URL?: string;
+  /**
    * Search Console OAuth. Off until Google verifies the read-only scope.
    * Absent and "false" both stay off. Do not set this true in production before verification.
    */

@@ -5,6 +5,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { CREW_ROLES } from '../services/visibilityCrew/roles';
 import { runFixerLoop, type PublishPlatform, type SitePublisher } from '../services/visibilityCrew/fixerLoop';
+import { hostedBrowserConfigured, readHostedPage } from '../services/browserAction/hostedBrowser';
 import { gscAdapter, gbpAdapter } from '../services/visibilityCrew/adapters';
 import { flagEnabled } from './preprodFlags';
 import { MAX_SMALL_BODY_BYTES, readBody, safePublicUrl } from './security';
@@ -14,6 +15,9 @@ import type { VisibilityWatchEnv } from './visibilityWatch';
 
 export type VisibilityCrewEnv = VisibilityWatchEnv & {
   VISIBILITY_CREW_ENABLED?: string;
+  LUMINARA_BROWSER_RUNS_ENABLED?: string;
+  LUMINARA_BROWSER_API_KEY?: string;
+  LUMINARA_BROWSER_API_URL?: string;
   GSC_OAUTH_ENABLED?: string;
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
@@ -165,12 +169,22 @@ async function runFix(
   const repo = typeof raw.repo === 'string' ? raw.repo : '';
   const used = publisher ?? fetchPublisher(fetch, { endpoint, token, repo });
   let publishCalls = 0;
+  let readSource: string | null = null;
   const guarded: SitePublisher = {
     async publish(job) {
       publishCalls += 1;
       return used.publish(job);
     },
-    readBack: (url) => used.readBack(url),
+    async readBack(url) {
+      if (hostedBrowserConfigured(env)) {
+        const page = await readHostedPage(env, url, fetch);
+        readSource = page.verdict === 'measured' ? 'hosted_api' : page.verdict;
+        if (page.verdict === 'measured') return { body: page.text };
+        if (page.verdict !== 'unavailable') return { body: '' };
+      }
+      readSource = readSource || 'direct';
+      return used.readBack(url);
+    },
   };
   const result = await runFixerLoop({
     status,
@@ -182,5 +196,11 @@ async function runFix(
   }
   await logAction(db, accountId, result.audit.role, result.audit.action, result.audit.detail);
   if (result.check) await logAction(db, accountId, result.check.role, result.check.action, result.check.detail);
-  return json({ ok: true, published: result.published, grade: result.grade, reason: result.reason });
+  return json({
+    ok: true,
+    published: result.published,
+    grade: result.grade,
+    reason: result.reason,
+    ...(readSource ? { readSource } : {}),
+  });
 }
