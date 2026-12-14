@@ -129,6 +129,9 @@ describe('a settled result comes into view', () => {
     expect(resultMove(false, { tagName: 'INPUT', value: '/audit other.com' })).toBe('wait');
     expect(resultMove(false, { tagName: 'TEXTAREA', value: 'x' })).toBe('wait');
     expect(resultMove(true, { tagName: 'INPUT', value: 'x' })).toBe('wait');
+    expect(resultMove(false, { tagName: 'INPUT', type: 'url', value: 'acme.com' })).toBe('wait');
+    // A checkbox always has a value and nobody types in it: it does not hold the result back.
+    expect(resultMove(false, { tagName: 'INPUT', type: 'checkbox', value: 'on' })).toBe('focus');
   });
 
   it('while someone is typing the page does not scroll and the result stays due; it shows once they leave the field', () => {

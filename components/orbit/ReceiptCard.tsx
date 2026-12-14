@@ -90,8 +90,8 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         {receipt.pagesRead > 0 && <div><dt>Pages read</dt><dd>{receipt.pagesRead}</dd></div>}
         {receipt.sources.length > 0 && <div><dt>Sources cited</dt><dd>{receipt.sources.length}</dd></div>}
       </dl>
-      {/* The stage's report screen shows what was measured and the findings, not the written report: the words say so. */}
-      <p className="ob-muted">{stage ? 'What was measured and what to fix are ready.' : 'The full report is ready.'}</p>
+      {/* The stage's report screen shows what was measured and found, not the written report: the words say so. */}
+      <p className="ob-muted">{stage ? 'What Auditor measured and found is ready.' : 'The full report is ready.'}</p>
       <div className="ob-actions">
         <button type="button" className="ob-btn ob-btn--gold" onClick={() => void makeLink()} disabled={link.kind === 'making'}>
           {link.kind === 'making' ? 'Making the link…' : link.kind === 'made' ? 'Make a new link' : 'Share the receipt'}

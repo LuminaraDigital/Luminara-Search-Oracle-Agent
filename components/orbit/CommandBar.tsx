@@ -20,12 +20,12 @@ export interface CommandBarProps {
   onWatch: () => void;
 }
 
+export const COMMAND_INPUT_ID = 'ob-command-input';
+
 /**
  * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
  * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
  */
-export const COMMAND_INPUT_ID = 'ob-command-input';
-
 export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, busyHost, onAudit, onFix, onPlan, onWatch }) => {
   const [text, setText] = useState(initialText ?? '');
   const [problem, setProblem] = useState<string | null>(null);

@@ -292,7 +292,7 @@ describe('the classic report is never shown inside Orbit with the stage on', () 
     // The button is named for the screen it opens ("What Auditor found on ..."). That screen does not draw
     // the written report, so nothing with the stage on promises a full report.
     expect(withReceipt(true)).toContain('<button type="button" id="ob-read-report" class="ob-btn">See what Auditor found</button>');
-    expect(withReceipt(true)).toContain('<p class="ob-muted">What was measured and what to fix are ready.</p>');
+    expect(withReceipt(true)).toContain('<p class="ob-muted">What Auditor measured and found is ready.</p>');
     expect(withReceipt(true)).not.toMatch(/full report/i);
     expect(await renderReport(REPORT)).not.toMatch(/full report/i);
     expect(await renderReport(REPORT)).toContain('What Auditor found on acme.com</h1>');

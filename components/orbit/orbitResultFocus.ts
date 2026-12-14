@@ -12,13 +12,17 @@ export function resultDue(shown: number | null, settledKey: number | null): sett
 
 export type ResultMove = 'wait' | 'scroll' | 'focus';
 
+const TEXT_INPUTS = new Set(['text', 'url', 'search', 'email', 'tel', '']);
+
 /**
  * What a settled result may do right now. A field with text in it is someone typing: nothing
  * moves until they leave it or send it. A focused empty field keeps its focus (on a phone, taking
  * it away drops the keyboard), and so does an open dialog: the result only scrolls into view.
  */
-export function resultMove(dialogOpen: boolean, active: { tagName: string; value?: unknown } | null): ResultMove {
-  const inField = active !== null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+export function resultMove(dialogOpen: boolean, active: { tagName: string; type?: unknown; value?: unknown } | null): ResultMove {
+  // A checkbox or a button is an INPUT too, and always has a value: only a field one types in counts.
+  const typed = active?.tagName === 'TEXTAREA' || (active?.tagName === 'INPUT' && TEXT_INPUTS.has(String(active.type ?? 'text')));
+  const inField = active !== null && typed;
   if (inField && Boolean(active.value)) return 'wait';
   return dialogOpen || inField ? 'scroll' : 'focus';
 }
@@ -53,7 +57,10 @@ export function useResultFocus(settledKey: number | null, dialogOpen: boolean): 
     if (shown.current === settledKey) return undefined;
     // Someone is typing: try again once they leave the field or send what they typed.
     let timer = 0;
-    const later = () => { timer = window.setTimeout(attempt, 0); };
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(attempt, 0);
+    };
     document.addEventListener('focusout', later);
     document.addEventListener('submit', later);
     return () => {
