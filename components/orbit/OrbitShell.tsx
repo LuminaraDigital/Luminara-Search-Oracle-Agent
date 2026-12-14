@@ -14,7 +14,8 @@ import { OrbitStageHome } from './OrbitStageHome';
 import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
 import { LiveStrip, WorkSheet } from './WorkSheet';
 import { AccountMenu } from './AccountMenu';
-import { mayTakeFocus, narrowNow, resultDue, showResult, useNarrow } from './orbitLayout';
+import { narrowNow, useNarrow } from './orbitLayout';
+import { useResultFocus } from './orbitResultFocus';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
 import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
@@ -84,7 +85,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
   useDesktopFocusAsk(focusAskInput);
 
-  // Every audit in this shell gets its own key, also after "Audit another site" cleared the last one.
+  // A new key for every audit, so each result is shown once even when the audit before it was cleared.
   const auditSeq = useRef(0);
   const startAudit = useCallback((url: string) => {
     auditSeq.current += 1;
@@ -117,14 +118,10 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
     if (launch === 'work') watchLive();
   }, [launch, watchLive]);
 
-  // Once per audit, when it settles with Home open: the result comes into view and its heading takes focus.
-  const shownResult = useRef<number | null>(null);
+  // The audit that has settled with Home open, if any: its result comes into view once.
   const settledKey = stage && place === 'home' && audit && audit.phase !== 'running' ? audit.key : null;
   const dialogOpen = workOpen || reviewing !== null;
-  useEffect(() => {
-    if (!resultDue(shownResult.current, settledKey)) return;
-    if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shownResult.current = settledKey;
-  }, [settledKey, dialogOpen]);
+  useResultFocus(settledKey, dialogOpen);
 
   const focus = inTelegram ? telegramMotionFocus(states) : null;
   // The same buttons sit in the side rail and in the phone's tab bar.

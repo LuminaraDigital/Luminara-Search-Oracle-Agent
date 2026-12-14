@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentActivityEvent } from '../services/agentCore/types';
 import type { InstantAuditOutcome } from '../components/audit/InstantAuditView';
-import { NARROW_QUERY, RESULT_TITLE, mayTakeFocus, resultDue, showResult } from '../components/orbit/orbitLayout';
+import { NARROW_QUERY } from '../components/orbit/orbitLayout';
+import { RESULT_TITLE, mayTakeFocus, resultDue, showResult } from '../components/orbit/orbitResultFocus';
 import { crewStates, type AuditPhase } from '../components/orbit/orbitActivity';
 import { weekTiles } from '../components/orbit/orbitStage';
 
@@ -137,8 +138,10 @@ describe('a settled result comes into view', () => {
   it('the shell does it only with the stage on and Home open, every audit has its own key, and the card keeps clear of the top edge', () => {
     const shell = read('components/orbit/OrbitShell.tsx');
     expect(shell).toContain("const settledKey = stage && place === 'home' && audit && audit.phase !== 'running' ? audit.key : null;");
-    expect(shell).toContain('if (!resultDue(shownResult.current, settledKey)) return;');
-    expect(shell).toContain('if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shownResult.current = settledKey;');
+    expect(shell).toContain('useResultFocus(settledKey, dialogOpen);');
+    const hook = read('components/orbit/orbitResultFocus.ts');
+    expect(hook).toContain('if (!resultDue(shown.current, settledKey)) return;');
+    expect(hook).toContain('if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shown.current = settledKey;');
     // "Audit another site" clears the audit: the next one must not get the same key again, or its result would never be shown.
     expect(shell).toContain('auditSeq.current += 1;');
     expect(shell).toContain('setAudit({ key: auditSeq.current, url, events: [], phase: \'running\', outcome: null });');

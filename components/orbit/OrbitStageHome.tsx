@@ -61,7 +61,7 @@ export const OrbitStageHome: React.FC<{
         <button type="button" className="ob-link" onClick={onInbox}>{cards.length - MAX_DECISIONS} more waiting in your Inbox</button>
       )}
       {children}
-      {/* The wrapper has no styles of its own: it marks the one place the tiles are drawn. */}
+      {/* No styles of its own: the wrapper names the one place the tiles are drawn, and the tests count it. */}
       <div className="ob-week-home"><WeekTiles tiles={tiles} sync={sync} /></div>
     </>
   );
