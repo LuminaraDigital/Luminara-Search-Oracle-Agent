@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import { CrewMark } from './Crew';
-import { CREW_STATE_WORDS, TEAMMATES, type CrewState, type TeammateId } from './orbitActivity';
+import { AUDIT_PROMISE, CREW_STATE_WORDS, TEAMMATES, type CrewState, type TeammateId } from './orbitActivity';
 
 const CrewRow: React.FC<{ states: Record<TeammateId, CrewState>; say?: Partial<Record<TeammateId, string>> }> = ({ states, say }) => (
   <ul className="ob-crew-row" aria-label="Your crew">
@@ -15,9 +16,46 @@ const CrewRow: React.FC<{ states: Record<TeammateId, CrewState>; say?: Partial<R
   </ul>
 );
 
+/** The audit form of the Home without the stage. With the stage on, the command bar takes the website. */
+export const StartForm: React.FC<{ initialUrl?: string; onStart: (url: string) => void }> = ({ initialUrl, onStart }) => {
+  const [site, setSite] = useState(initialUrl ?? '');
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const err = validateAuditTargetUrl(site.trim());
+    if (err) { setProblem(err); return; }
+    setProblem(null);
+    onStart(site.trim());
+  };
+
+  return (
+    <form className="ob-card ob-start" onSubmit={submit} aria-labelledby="ob-start-title" noValidate>
+      <h2 id="ob-start-title" className="ob-serif">Give Auditor your website</h2>
+      <p className="ob-muted">{AUDIT_PROMISE}</p>
+      <div className="ob-field">
+        <label htmlFor="ob-site" className="ob-sr">Your website</label>
+        <input
+          id="ob-site"
+          type="text"
+          inputMode="url"
+          autoComplete="url"
+          placeholder="yourbusiness.com"
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? 'ob-site-problem' : undefined}
+        />
+        <button type="submit" className="ob-btn ob-btn--gold">Start the audit</button>
+      </div>
+      {problem && <p id="ob-site-problem" className="ob-warn" role="alert">{problem}</p>}
+    </form>
+  );
+};
+
 /**
  * The Home without the stage (Worker flag ORBIT_STAGE off): the crew row, a "needs you" card when
- * requests wait, then whatever the shell puts after (the audit form and result).
+ * requests wait, then whatever the shell puts after (the audit form above and the result).
  */
 export const ClassicHome: React.FC<{
   states: Record<TeammateId, CrewState>;

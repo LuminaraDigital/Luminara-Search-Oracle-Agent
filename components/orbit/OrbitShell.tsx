@@ -4,11 +4,10 @@ import './orbitStage.css';
 import './orbitTelegram.css';
 import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAuditView';
 import { McpApprovalDialog } from '../settings/McpApprovalDialog';
-import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
-import { ClassicHome } from './ClassicHome';
+import { ClassicHome, StartForm } from './ClassicHome';
 import { CommandBar } from './CommandBar';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { OrbitStageHome } from './OrbitStageHome';
@@ -207,7 +206,8 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
         {stage && (
           <CommandBar
-            firstRun={!audit}
+            firstRun={!audit && place === 'home'}
+            initialText={initialAuditUrl}
             busyHost={audit?.phase === 'running' ? hostOf(audit.url) : null}
             onAudit={(url) => { setPlace('home'); startAudit(url); }}
             onFix={() => onOpenClassic('workspace')}
@@ -263,48 +263,18 @@ const Home: React.FC<{
   onReset: () => void;
   onInbox: () => void;
 }> = ({ audit, events, phase, states, inbox, dnaName, initialUrl, inTelegram, reportShown, stage, onShowMe, onStart, onShowReport, onReset, onInbox }) => {
-  const [site, setSite] = useState(initialUrl ?? '');
-  const [problem, setProblem] = useState<string | null>(null);
   const openCount = inbox.open.length;
   const lines = useMemo(() => workLines(events), [events]);
   const last = lines[lines.length - 1];
   const say: Partial<Record<TeammateId, string>> = phase === 'running' && last ? { [last.teammate]: last.text } : {};
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const err = validateAuditTargetUrl(site.trim());
-    if (err) { setProblem(err); return; }
-    setProblem(null);
-    onStart(site.trim());
-  };
-
   const receipt: ReceiptData | null = audit?.outcome?.kind === 'report' ? audit.outcome : null;
 
-  // The audit form and its result: the same on both Homes.
+  // The audit's result is the same on both Homes. Only the Home without the stage has its own
+  // audit form: with the stage on, the command bar is the one place a website goes.
   const body = (
     <>
-      {!audit && (
-        <form className="ob-card ob-start" onSubmit={submit} aria-labelledby="ob-start-title" noValidate>
-          <h2 id="ob-start-title" className="ob-serif">Give Auditor your website</h2>
-          <p className="ob-muted">Auditor reads it the way search and AI answer engines do, and shows you what stops them recommending you.</p>
-          <div className="ob-field">
-            <label htmlFor="ob-site" className="ob-sr">Your website</label>
-            <input
-              id="ob-site"
-              type="text"
-              inputMode="url"
-              autoComplete="url"
-              placeholder="yourbusiness.com"
-              value={site}
-              onChange={(e) => setSite(e.target.value)}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? 'ob-site-problem' : undefined}
-            />
-            <button type="submit" className="ob-btn ob-btn--gold">Start the audit</button>
-          </div>
-          {problem && <p id="ob-site-problem" className="ob-warn" role="alert">{problem}</p>}
-        </form>
-      )}
+      {!audit && !stage && <StartForm initialUrl={initialUrl} onStart={onStart} />}
 
       <div role="status" className="ob-result">
       {phase === 'running' && audit && (

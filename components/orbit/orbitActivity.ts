@@ -15,6 +15,9 @@ export interface Teammate {
   job: string;
 }
 
+/** What an audit does, said once wherever the website field is. */
+export const AUDIT_PROMISE = 'Auditor reads it the way search and AI answer engines do, and shows you what stops them recommending you.';
+
 /** The TM1 crew (plan section 4.2). Analyst and Prospector arrive in their own slices. */
 export const TEAMMATES: readonly Teammate[] = [
   { id: 'auditor', name: 'Auditor', job: 'Finds what stops AI and search from recommending you, and shows the proof.' },

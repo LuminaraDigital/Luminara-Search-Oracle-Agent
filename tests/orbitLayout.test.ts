@@ -26,7 +26,7 @@ function stubWidth(narrow: boolean) {
   });
 }
 
-async function renderShell(props: { stage?: boolean; inTelegram?: boolean } = {}) {
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean; initialAuditUrl?: string } = {}) {
   const { OrbitShell } = await import('../components/orbit/OrbitShell');
   return renderToStaticMarkup(createElement(OrbitShell, {
     dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
@@ -165,6 +165,57 @@ describe('command bar moves', () => {
   });
 
   it('the shell tells the bar whether an audit has started', () => {
-    expect(read('components/orbit/OrbitShell.tsx')).toContain('firstRun={!audit}');
+    expect(read('components/orbit/OrbitShell.tsx')).toContain("firstRun={!audit && place === 'home'}");
+  });
+});
+
+describe('one place for a website', () => {
+  const textInputs = (html: string) => html.match(/<input[^>]*type="text"[^>]*>/g) ?? [];
+
+  it('first run with the stage on: exactly one text input, and it is the command bar as the audit field', async () => {
+    const html = await renderShell({ stage: true });
+    expect(textInputs(html)).toHaveLength(1);
+    expect(textInputs(html)[0]).toContain('id="ob-command-input"');
+    expect(textInputs(html)[0]).toContain('placeholder="yourbusiness.com"');
+    expect(html).not.toContain('id="ob-site"');
+    expect(html).not.toContain('ob-start');
+    // A visible label, one primary button, and the words are said once.
+    expect(html).toContain('<label for="ob-command-input" class="ob-serif ob-command-label">Give Auditor your website</label>');
+    expect(html.match(/Give Auditor your website/g)).toHaveLength(1);
+    expect(html.match(/>Start the audit<\/button>/g)).toHaveLength(1);
+    // What the audit does is still said once, and the field points at it.
+    expect(html.match(/Auditor reads it the way search and AI answer engines do/g)).toHaveLength(1);
+    expect(textInputs(html)[0]).toContain('aria-describedby="ob-command-hint"');
+  });
+
+  it('with the stage off the Home form is still the one input (there is no command bar)', async () => {
+    const html = await renderShell({ stage: false });
+    expect(textInputs(html)).toHaveLength(1);
+    expect(textInputs(html)[0]).toContain('id="ob-site"');
+    expect(html).toContain('>Start the audit</button>');
+  });
+
+  it('a site carried by a bot link lands in whichever field is the audit field', async () => {
+    expect(textInputs(await renderShell({ stage: true, initialAuditUrl: 'acme.com' }))[0]).toContain('value="acme.com"');
+    expect(textInputs(await renderShell({ stage: false, initialAuditUrl: 'acme.com' }))[0]).toContain('value="acme.com"');
+  });
+
+  it('after the first audit the bar is the command bar again', async () => {
+    const { CommandBar } = await import('../components/orbit/CommandBar');
+    const html = renderToStaticMarkup(createElement(CommandBar, { firstRun: false, busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    expect(html).toContain('placeholder="Paste a website, or pick a move"');
+    expect(html).toContain('>Send</button>');
+    expect(html).toContain('<label for="ob-command-input" class="ob-sr">Tell Auditor what to do, or paste a website</label>');
+    expect(html).not.toContain('ob-command-hint');
+    // The moves come before the field here; at first run they follow it.
+    expect(html.indexOf('ob-chips')).toBeLessThan(html.indexOf('ob-pill'));
+    const first = renderToStaticMarkup(createElement(CommandBar, { firstRun: true, busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    expect(first.indexOf('ob-chips')).toBeGreaterThan(first.indexOf('ob-pill'));
+  });
+
+  it('one validation path: the shell no longer validates a website itself, and both fields use the same check', () => {
+    expect(read('components/orbit/OrbitShell.tsx')).not.toContain('validateAuditTargetUrl');
+    expect(read('components/orbit/orbitCommands.ts')).toContain('validateAuditTargetUrl(text)');
+    expect(read('components/orbit/ClassicHome.tsx')).toContain('validateAuditTargetUrl(site.trim())');
   });
 });

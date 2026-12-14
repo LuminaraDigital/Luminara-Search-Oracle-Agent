@@ -657,10 +657,12 @@ describe('typing, flight and flag-off cost', () => {
     expect(css).toMatch(/\.ob-command \{[^}]*background: #000;/);
     expect(css).toMatch(/\.ob-chips \{ flex-wrap: nowrap; overflow-x: auto/);
     expect(css).toContain('.ob-week-home');
-    // Phones: the stage is capped to about a third of the screen so the first-audit card and the bar fit under it.
+    // Phones: the stage is capped to about a third of the screen so the page and the bar fit under it.
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
     expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; height: min\(26dvh, 220px\)/);
-    expect(phone).toMatch(/\.ob-app--stage \.ob-start \{ padding: 16px; \}/);
+    // The stage has no first-audit card of its own any more: the command bar is the audit field, at a full-height target.
+    expect(css).not.toContain('.ob-start');
+    expect(phone).toMatch(/\.ob-command--first \.ob-pill input, \.ob-command--first \.ob-send \{ min-height: 48px; \}/);
     expect(phone).toMatch(/\.ob-app--stage \.ob-main \{ padding-bottom: 0; \}/);
     expect(readFileSync('components/orbit/orbit.css', 'utf8')).toContain('color-scheme: dark');
   });

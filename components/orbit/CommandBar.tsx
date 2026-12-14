@@ -1,11 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { CrewMark } from './Crew';
 import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand, type ChipId } from './orbitCommands';
-import { TEAMMATES, type CrewState } from './orbitActivity';
+import { AUDIT_PROMISE, TEAMMATES, type CrewState } from './orbitActivity';
 
 export interface CommandBarProps {
-  /** No audit yet: the moves stay on show. After that they show only while the bar has focus. */
+  /**
+   * No audit yet: the bar is the audit field (a visible label, a larger field, "Start the audit")
+   * with the moves on show under it. After that the moves sit above the field and show only
+   * while the bar has focus.
+   */
   firstRun: boolean;
+  /** A site to start with (a Telegram bot link carries one). */
+  initialText?: string;
   /** The host an audit is running on, or null: a new link waits for it. */
   busyHost: string | null;
   onAudit: (url: string) => void;
@@ -18,8 +24,8 @@ export interface CommandBarProps {
  * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
  * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
  */
-export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, busyHost, onAudit, onFix, onPlan, onWatch }) => {
-  const [text, setText] = useState('');
+export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, busyHost, onAudit, onFix, onPlan, onWatch }) => {
+  const [text, setText] = useState(initialText ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const teammate = TEAMMATES.find((t) => t.id === answeringTeammate(text)) ?? TEAMMATES[0];
@@ -51,34 +57,42 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, busyHost, onAu
     run(label.split(' ')[0]);
   };
 
+  const moves = (
+    <ul className="ob-chips" aria-label="Moves">
+      {CHIPS.map((c) => (
+        <li key={c.id}>
+          {/* Keeping focus in the bar keeps the moves on show until the press lands (Safari drops focus on a pressed button). */}
+          <button type="button" className="ob-chip" onMouseDown={(e) => e.preventDefault()} onClick={() => chip(c.id, c.label)}>{c.label}</button>
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <form className={`ob-command${firstRun ? ' ob-command--first' : ''}`} onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
-      <ul className="ob-chips" aria-label="Moves">
-        {CHIPS.map((c) => (
-          <li key={c.id}>
-            {/* Keeping focus in the bar keeps the moves on show until the press lands (Safari drops focus on a pressed button). */}
-            <button type="button" className="ob-chip" onMouseDown={(e) => e.preventDefault()} onClick={() => chip(c.id, c.label)}>{c.label}</button>
-          </li>
-        ))}
-      </ul>
+      <label htmlFor="ob-command-input" className={firstRun ? 'ob-serif ob-command-label' : 'ob-sr'}>
+        {firstRun ? 'Give Auditor your website' : `Tell ${teammate.name} what to do, or paste a website`}
+      </label>
+      {firstRun && <p id="ob-command-hint" className="ob-muted ob-command-hint">{AUDIT_PROMISE}</p>}
+      {!firstRun && moves}
       <div className="ob-pill">
         <CrewMark id={teammate.id} name={teammate.name} state={face} size={32} stage />
-        <label htmlFor="ob-command-input" className="ob-sr">Tell {teammate.name} what to do, or paste a website</label>
         <input
           id="ob-command-input"
           ref={input}
           type="text"
           inputMode="url"
           autoComplete="off"
-          placeholder="Paste a website, or pick a move"
+          placeholder={firstRun ? 'yourbusiness.com' : 'Paste a website, or pick a move'}
           value={text}
           onChange={(e) => { setText(e.target.value); setProblem(null); }}
           aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? 'ob-command-problem' : undefined}
+          aria-describedby={problem ? 'ob-command-problem' : firstRun ? 'ob-command-hint' : undefined}
         />
-        <button type="submit" className="ob-btn ob-btn--gold ob-send">Send</button>
+        <button type="submit" className="ob-btn ob-btn--gold ob-send">{firstRun ? 'Start the audit' : 'Send'}</button>
       </div>
       {problem && <p id="ob-command-problem" className="ob-warn ob-command-problem" role="alert">{problem}</p>}
+      {firstRun && moves}
     </form>
   );
 };

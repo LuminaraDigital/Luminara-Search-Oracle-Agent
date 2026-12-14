@@ -8,6 +8,7 @@ the owner's release.
 ### Orbit clean-up (stage only, `ORBIT_STAGE`)
 
 - Phone and mid-width layout. Below 1280px the Work panel is no longer a row under the page: a one-line strip shows while an audit runs or has a result, and opens the panel as a bottom sheet on phones and a side drawer from 640px (Esc or "Close" closes it and focus returns to the strip). On phones the top bar is one row, with Calm mode, All tools, Switch to classic and Log out behind one "Account" button; Calm mode is still a switch. From 640px to 1023px the places sit in the top bar. The command bar's chips show before the first audit and after that only while the bar has focus. With the stage off nothing changes.
+- One place to type a website. With the stage on, Home no longer has its own "Give Auditor your website" form next to the command bar: before the first audit the command bar is the audit field, with that label shown, the example `yourbusiness.com`, a larger field and a "Start the audit" button. After the first audit it is the command bar again ("Send"). A site carried by a bot link lands in that field. With the stage off the Home form is unchanged.
 
 ### Scoped API keys, `luminara` Edge relay, Stripe verification, Device OAuth & opt-in flywheel
 
