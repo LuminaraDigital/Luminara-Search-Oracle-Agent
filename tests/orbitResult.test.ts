@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentActivityEvent } from '../services/agentCore/types';
 import type { InstantAuditOutcome } from '../components/audit/InstantAuditView';
 import { NARROW_QUERY } from '../components/orbit/orbitLayout';
-import { RESULT_TITLE, mayTakeFocus, resultDue, showResult } from '../components/orbit/orbitResultFocus';
+import { RESULT_TITLE, resultDue, resultMove, showResult, tryShowResult } from '../components/orbit/orbitResultFocus';
 import { crewStates, type AuditPhase } from '../components/orbit/orbitActivity';
 import { weekTiles } from '../components/orbit/orbitStage';
 
@@ -118,13 +118,40 @@ describe('a settled result comes into view', () => {
     expect(showResult({ querySelector: () => null } as unknown as Document, true)).toBe(false);
   });
 
-  it('focus is not taken out of a dialog or out of a field the owner is typing in', () => {
-    expect(mayTakeFocus(false, null)).toBe(true);
-    expect(mayTakeFocus(false, { tagName: 'BODY' })).toBe(true);
-    expect(mayTakeFocus(false, { tagName: 'INPUT', value: '' })).toBe(true);
-    expect(mayTakeFocus(false, { tagName: 'INPUT', value: '/audit other.com' })).toBe(false);
-    expect(mayTakeFocus(false, { tagName: 'TEXTAREA', value: 'x' })).toBe(false);
-    expect(mayTakeFocus(true, null)).toBe(false);
+  it('focus is not taken out of a dialog or a focused field, and nothing moves under someone typing', () => {
+    expect(resultMove(false, null)).toBe('focus');
+    expect(resultMove(false, { tagName: 'BODY' })).toBe('focus');
+    expect(resultMove(false, { tagName: 'BUTTON' })).toBe('focus');
+    // A focused empty field keeps its focus (and a phone its keyboard): the result only scrolls into view.
+    expect(resultMove(false, { tagName: 'INPUT', value: '' })).toBe('scroll');
+    expect(resultMove(true, null)).toBe('scroll');
+    // Text in the field is someone typing: no focus change and no scroll either.
+    expect(resultMove(false, { tagName: 'INPUT', value: '/audit other.com' })).toBe('wait');
+    expect(resultMove(false, { tagName: 'TEXTAREA', value: 'x' })).toBe('wait');
+    expect(resultMove(true, { tagName: 'INPUT', value: 'x' })).toBe('wait');
+  });
+
+  it('while someone is typing the page does not scroll and the result stays due; it shows once they leave the field', () => {
+    const calls: string[] = [];
+    const card = { scrollIntoView: () => calls.push('scroll') };
+    const title = { closest: () => card, focus: () => calls.push('focus') };
+    const doc = (activeElement: unknown) => ({ querySelector: () => title, activeElement }) as unknown as Document;
+    expect(tryShowResult(doc({ tagName: 'INPUT', value: '/audit other.com' }), false)).toBe(false);
+    expect(calls).toEqual([]);
+    // The field was sent and is empty again, still focused: the result scrolls into view, focus stays put.
+    expect(tryShowResult(doc({ tagName: 'INPUT', value: '' }), false)).toBe(true);
+    expect(calls).toEqual(['scroll']);
+    calls.length = 0;
+    // They left the field: the heading takes focus too.
+    expect(tryShowResult(doc({ tagName: 'BODY' }), false)).toBe(true);
+    expect(calls).toEqual(['scroll', 'focus']);
+    // The hook marks a result shown only when an attempt showed it, and tries again on blur or submit.
+    const hook = read('components/orbit/orbitResultFocus.ts');
+    expect(hook).toContain('if (shown.current !== settledKey && tryShowResult(document, dialogOpen)) shown.current = settledKey;');
+    expect(hook).toContain("document.addEventListener('focusout', later);");
+    expect(hook).toContain("document.addEventListener('submit', later);");
+    expect(hook).toContain("document.removeEventListener('focusout', later);");
+    expect(hook).toContain("document.removeEventListener('submit', later);");
   });
 
   it('a result is due once per audit key, and never while no settled audit is on Home', () => {
@@ -140,8 +167,7 @@ describe('a settled result comes into view', () => {
     expect(shell).toContain("const settledKey = stage && place === 'home' && audit && audit.phase !== 'running' ? audit.key : null;");
     expect(shell).toContain('useResultFocus(settledKey, dialogOpen);');
     const hook = read('components/orbit/orbitResultFocus.ts');
-    expect(hook).toContain('if (!resultDue(shown.current, settledKey)) return;');
-    expect(hook).toContain('if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shown.current = settledKey;');
+    expect(hook).toContain('if (!resultDue(shown.current, settledKey)) return undefined;');
     // "Audit another site" clears the audit: the next one must not get the same key again, or its result would never be shown.
     expect(shell).toContain('auditSeq.current += 1;');
     expect(shell).toContain('setAudit({ key: auditSeq.current, url, events: [], phase: \'running\', outcome: null });');

@@ -10,11 +10,17 @@ export function resultDue(shown: number | null, settledKey: number | null): sett
   return settledKey !== null && shown !== settledKey;
 }
 
-/** Settling may take focus unless a dialog holds it or the owner is part-way through typing something. */
-export function mayTakeFocus(dialogOpen: boolean, active: { tagName: string; value?: unknown } | null): boolean {
-  if (dialogOpen) return false;
-  const typing = active !== null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && Boolean(active.value);
-  return !typing;
+export type ResultMove = 'wait' | 'scroll' | 'focus';
+
+/**
+ * What a settled result may do right now. A field with text in it is someone typing: nothing
+ * moves until they leave it or send it. A focused empty field keeps its focus (on a phone, taking
+ * it away drops the keyboard), and so does an open dialog: the result only scrolls into view.
+ */
+export function resultMove(dialogOpen: boolean, active: { tagName: string; value?: unknown } | null): ResultMove {
+  const inField = active !== null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+  if (inField && Boolean(active.value)) return 'wait';
+  return dialogOpen || inField ? 'scroll' : 'focus';
 }
 
 /**
@@ -29,12 +35,32 @@ export function showResult(root: Pick<Document, 'querySelector'>, focus: boolean
   return true;
 }
 
-/** Once per settled audit: its result comes into view and its heading takes focus. */
+/** One attempt to show the settled result. False while it has to wait, or when it is not on screen. */
+export function tryShowResult(doc: Pick<Document, 'querySelector' | 'activeElement'>, dialogOpen: boolean): boolean {
+  const move = resultMove(dialogOpen, doc.activeElement);
+  return move !== 'wait' && showResult(doc, move === 'focus');
+}
+
+/** Once per settled audit: its result comes into view, and its heading takes focus when that is free. */
 export function useResultFocus(settledKey: number | null, dialogOpen: boolean): void {
   const shown = useRef<number | null>(null);
   useEffect(() => {
-    if (!resultDue(shown.current, settledKey)) return;
-    if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shown.current = settledKey;
+    if (!resultDue(shown.current, settledKey)) return undefined;
+    const attempt = () => {
+      if (shown.current !== settledKey && tryShowResult(document, dialogOpen)) shown.current = settledKey;
+    };
+    attempt();
+    if (shown.current === settledKey) return undefined;
+    // Someone is typing: try again once they leave the field or send what they typed.
+    let timer = 0;
+    const later = () => { timer = window.setTimeout(attempt, 0); };
+    document.addEventListener('focusout', later);
+    document.addEventListener('submit', later);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('focusout', later);
+      document.removeEventListener('submit', later);
+    };
   }, [settledKey, dialogOpen]);
 }
 
