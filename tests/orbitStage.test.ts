@@ -642,7 +642,7 @@ describe('typing, flight and flag-off cost', () => {
 
   it('the command bar only renders its alert when there is a problem', async () => {
     const { CommandBar } = await import('../components/orbit/CommandBar');
-    const html = renderToStaticMarkup(createElement(CommandBar, { busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    const html = renderToStaticMarkup(createElement(CommandBar, { firstRun: false, busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
     expect(html).toContain('ob-command');
     expect(html).not.toContain('ob-command-problem');
     expect(html).not.toContain('role="alert"');
@@ -708,7 +708,7 @@ describe('stage rendering', () => {
     const { WorkPanel } = await import('../components/orbit/WorkPanel');
     const events = [ev('scout', 'Reading your site')];
     const tiles = weekTiles({ audits: [], board: {}, now: Date.now() });
-    const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false, forced: false, tiles, sync: 'ready' } }));
+    const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false, tiles, sync: 'ready' } }));
     expect(on).toContain('This week, together');
     expect(on.match(/not measured/g)).toHaveLength(1);
     expect(on.match(/none yet/g)).toHaveLength(2);
@@ -717,15 +717,13 @@ describe('stage rendering', () => {
     expect(on).toContain('Reading your site');
     const withRows = renderToStaticMarkup(createElement(WorkPanel, {
       events, phase: 'running', url: 'acme.com',
-      stage: { animate: false, forced: true, tiles: [{ id: 'audits', label: 'Audits run', value: 4 }, { id: 'fixes', label: 'Fixes shipped', value: null }, { id: 'answers', label: 'AI answers checked', value: null }], sync: 'failed' },
+      stage: { animate: false, tiles: [{ id: 'audits', label: 'Audits run', value: 4 }, { id: 'fixes', label: 'Fixes shipped', value: null }, { id: 'answers', label: 'AI answers checked', value: null }], sync: 'failed' },
     }));
     expect(withRows).toContain('ob-tile-value">4<');
-    expect(withRows).toContain('ob-work--forced');
     expect(withRows).toContain('did not load');
     const off = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com' }));
     expect(off).not.toContain('This week, together');
     expect(off).not.toContain('ob-caret');
-    expect(off).not.toContain('ob-work--forced');
   });
 
   it('receipt: the seal draws once with its date and checks only on the stage', async () => {

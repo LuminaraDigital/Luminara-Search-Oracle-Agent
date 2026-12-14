@@ -11,18 +11,34 @@ import { WeekTiles, type WeekSync } from './WeekTiles';
  * line is an event the crew sent; nothing here is written for effect.
  *
  * With `stage` (TM1.5) the panel also types out the current step with a caret and shows the
- * week's tiles; `forced` keeps it open below wide screens when the owner asked to watch.
+ * week's tiles. Below wide screens the stage shows the same body in a sheet (WorkSheet.tsx).
  */
 export interface WorkStage {
   animate: boolean;
-  forced: boolean;
   tiles: readonly WeekTile[];
   sync: WeekSync;
 }
 
-export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase: AuditPhase; url: string | null; stage?: WorkStage }> = ({
-  events, phase, url, stage,
-}) => {
+interface WorkProps {
+  events: readonly AgentActivityEvent[];
+  phase: AuditPhase;
+  url: string | null;
+  stage?: WorkStage;
+}
+
+/** The panel docked beside the page. */
+export const WorkPanel: React.FC<WorkProps> = (props) => (
+  <aside
+    className={`ob-work ob-work--${props.phase}`}
+    aria-labelledby="ob-work-title"
+    {...(props.stage ? { id: 'ob-work', tabIndex: -1 } : {})}
+  >
+    <WorkBody {...props} />
+  </aside>
+);
+
+/** What the panel says, wherever it is drawn. */
+export const WorkBody: React.FC<WorkProps> = ({ events, phase, url, stage }) => {
   const lines = useMemo(() => workLines(events), [events]);
   const step = useMemo(() => stepReached(events), [events]);
   const names = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name]));
@@ -31,11 +47,7 @@ export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase:
   const current = phase === 'running' ? lines[lines.length - 1] : undefined;
 
   return (
-    <aside
-      className={`ob-work ob-work--${phase}${stage?.forced ? ' ob-work--forced' : ''}`}
-      aria-labelledby="ob-work-title"
-      {...(stage ? { id: 'ob-work', tabIndex: -1 } : {})}
-    >
+    <>
       <header className="ob-work-head">
         <p className="ob-eyebrow">Watch it work</p>
         <h2 id="ob-work-title" className="ob-serif">{url ? hostOf(url) : 'Nothing running'}</h2>
@@ -81,6 +93,6 @@ export const WorkPanel: React.FC<{ events: readonly AgentActivityEvent[]; phase:
         </ol>
       )}
       {stage && <WeekTiles tiles={stage.tiles} sync={stage.sync} />}
-    </aside>
+    </>
   );
 };

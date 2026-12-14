@@ -77,6 +77,8 @@
 .ob-pill:focus-within { box-shadow: 0 0 0 3px rgba(252, 246, 186, 0.35); }
 .ob-pill input::placeholder { color: var(--ob-ink-2); }
 .ob-command-problem { margin: 0 12px; }
+/* The moves stay on show before the first audit; after that only while the bar has focus. */
+.ob-command:not(.ob-command--first):not(:focus-within) .ob-chips { display: none; }
 .ob-week-home { display: none; }
 @media (max-width: 1279px) {
   .ob-week-home { display: block; }
@@ -94,9 +96,33 @@
 .ob-tile-none { color: var(--ob-ink-2); font-size: 0.8rem; min-height: 2.2rem; display: flex; align-items: flex-end; }
 .ob-tile-label { font-size: 0.75rem; color: var(--ob-ink-2); overflow-wrap: anywhere; }
 .ob-week-note { font-size: 0.8rem; margin: 10px 0 0; }
+
+/* Below wide screens the Work panel is not part of the page. A one-line strip stands in for it
+   while an audit runs or has a result, and opens the panel as a sheet (a side drawer from 640px). */
 @media (max-width: 1279px) {
-  .ob-app--stage .ob-work--idle.ob-work--forced { display: block; }
+  .ob-app--stage { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'rail strip' 'rail main'; }
 }
+.ob-strip { grid-area: strip; flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--ob-rule); background: var(--ob-paper-2); color: var(--ob-ink); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; }
+.ob-strip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-strip-go { flex: none; color: var(--ob-gold-hi); text-decoration: underline; text-decoration-color: var(--ob-rule-strong); text-underline-offset: 3px; }
+.ob-sheet { position: fixed; inset: auto 0 0 0; box-sizing: border-box; width: 100%; max-width: none; max-height: 86dvh; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--ob-rule-strong); border-radius: var(--ob-r-xl) var(--ob-r-xl) 0 0; background: var(--ob-paper-2); color: var(--ob-ink); overflow: hidden; }
+.ob-sheet:not([open]) { display: none; }
+.ob-sheet[open] { display: flex; flex-direction: column; animation: ob-sheet-up 0.22s ease-out 1 both; }
+.ob-sheet::backdrop { background: rgba(0, 0, 0, 0.62); }
+.ob-sheet-bar { flex: none; display: flex; justify-content: flex-end; padding: 10px 12px 0; }
+.ob-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+/* Position only: a sheet whose animation has not run yet is still readable. */
+@keyframes ob-sheet-up { from { transform: translateY(24px); } to { transform: translateY(0); } }
+@keyframes ob-sheet-side { from { transform: translateX(24px); } to { transform: translateX(0); } }
+/* Inside Telegram it stays a bottom sheet at every width (orbitTelegram.css clears Telegram's bars). */
+@media (min-width: 640px) {
+  .ob-app--stage:not(.ob-app--tg) .ob-sheet { inset: 0 0 0 auto; width: min(420px, 88vw); height: 100dvh; max-height: none; border-top: 0; border-left: 1px solid var(--ob-rule-strong); border-radius: 0; }
+  .ob-app--stage:not(.ob-app--tg) .ob-sheet[open] { animation-name: ob-sheet-side; }
+}
+
+/* Account actions: listed in the side rail; behind one button in the top bar (see the phone rules below). */
+.ob-account-menu, .ob-account-actions { display: contents; }
+.ob-account-btn { display: none; }
 
 /* Decision cards */
 .ob-decision { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
@@ -133,11 +159,23 @@
   .ob-stage { min-height: 320px; padding-inline: 6px; }
   .ob-stage-numeral { font-size: 2.8rem; }
   .ob-command { padding-bottom: 8px; }
-  /* The extra Calm switch wraps the top bar to two rows: the bar keeps its height instead of shrinking over the page. */
-  .ob-app--stage .ob-rail { flex: none; }
+  /* The top bar is one row: the brand, and the account actions behind one button. */
+  .ob-app--stage .ob-rail { flex: none; flex-wrap: nowrap; min-height: 48px; padding: 2px 12px; }
+  .ob-account-menu { display: block; position: relative; }
+  .ob-account-btn { display: inline-flex; align-items: center; }
+  .ob-account-actions { display: none; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 220px; flex-direction: column; gap: 4px; padding: 10px 16px; border: 1px solid var(--ob-rule-strong); border-radius: var(--ob-r-md); background: var(--ob-paper-2); }
+  .ob-account-actions--open { display: flex; }
+  .ob-account-actions .ob-link { min-height: 44px; }
   /* Phones: the moves are one row you can slide, never a second row of the bar. */
   .ob-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
   .ob-chips li { flex: none; }
+}
+/* Between phone and desktop widths the places sit in the top bar, so the page gets the tab bar's
+   room. Not inside Telegram, where the tab bar is what clears the home indicator. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .ob-app--stage:not(.ob-app--tg) .ob-rail .ob-nav { display: flex; flex-direction: row; margin-inline: auto; }
+  .ob-app--stage:not(.ob-app--tg) .ob-tabbar { display: none; }
+  .ob-app--stage:not(.ob-app--tg) .ob-main { padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 /* Phones: the stage is about a third of the screen so the first-audit card and the command bar fit
    below it. Crew, one speech line each and the horizon stay; the horizon text is a single line. */

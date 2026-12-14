@@ -4,6 +4,8 @@ import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand, type ChipId } f
 import { TEAMMATES, type CrewState } from './orbitActivity';
 
 export interface CommandBarProps {
+  /** No audit yet: the moves stay on show. After that they show only while the bar has focus. */
+  firstRun: boolean;
   /** The host an audit is running on, or null: a new link waits for it. */
   busyHost: string | null;
   onAudit: (url: string) => void;
@@ -16,7 +18,7 @@ export interface CommandBarProps {
  * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
  * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
  */
-export const CommandBar: React.FC<CommandBarProps> = ({ busyHost, onAudit, onFix, onPlan, onWatch }) => {
+export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, busyHost, onAudit, onFix, onPlan, onWatch }) => {
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -50,11 +52,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({ busyHost, onAudit, onFix
   };
 
   return (
-    <form className="ob-command" onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
+    <form className={`ob-command${firstRun ? ' ob-command--first' : ''}`} onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
       <ul className="ob-chips" aria-label="Moves">
         {CHIPS.map((c) => (
           <li key={c.id}>
-            <button type="button" className="ob-chip" onClick={() => chip(c.id, c.label)}>{c.label}</button>
+            {/* Keeping focus in the bar keeps the moves on show until the press lands (Safari drops focus on a pressed button). */}
+            <button type="button" className="ob-chip" onMouseDown={(e) => e.preventDefault()} onClick={() => chip(c.id, c.label)}>{c.label}</button>
           </li>
         ))}
       </ul>

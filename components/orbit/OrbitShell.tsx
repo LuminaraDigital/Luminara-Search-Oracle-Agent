@@ -12,9 +12,12 @@ import { ClassicHome } from './ClassicHome';
 import { CommandBar } from './CommandBar';
 import { ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { OrbitStageHome } from './OrbitStageHome';
-import { WorkPanel } from './WorkPanel';
+import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
+import { LiveStrip, WorkSheet } from './WorkSheet';
+import { AccountMenu } from './AccountMenu';
+import { narrowNow, useNarrow } from './orbitLayout';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
-import { stageCrewStates, type WeekTile } from './orbitStage';
+import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
 import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
@@ -72,6 +75,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   const inbox = useActionRequests(true);
   const motion = useOrbitMotion(stage);
   const week = useWeekTiles(stage);
+  const narrow = useNarrow(stage);
   const [workOpen, setWorkOpen] = useState(false);
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
   useDesktopFocusAsk(focusAskInput);
@@ -94,14 +98,12 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   const states = stage ? stageCrewStates(auditStates, openCount) : auditStates;
 
   const watchLive = useCallback(() => {
-    setWorkOpen(true);
-    // The panel may only just have been shown: focus it after it paints.
-    window.requestAnimationFrame(() => {
-      const panel = document.getElementById('ob-work');
-      panel?.scrollIntoView?.({ block: 'nearest' });
-      panel?.focus();
-    });
-  }, []);
+    // Below wide screens the panel is a sheet: opening it moves focus into it.
+    if (stage && narrowNow()) { setWorkOpen(true); return; }
+    const panel = document.getElementById('ob-work');
+    panel?.scrollIntoView?.({ block: 'nearest' });
+    panel?.focus();
+  }, [stage]);
 
   // A bot's "Watch" button opens the Work panel once, after the first paint.
   useEffect(() => {
@@ -116,6 +118,20 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       {p.id === 'inbox' && openCount > 0 && <span className="ob-count">{openCount}<span className="ob-sr"> waiting</span></span>}
     </button>
   ));
+  // Listed in the side rail; behind the Account button in the stage's top bar.
+  const accountActions = (
+    <>
+      {stage && (
+        <button type="button" role="switch" aria-checked={motion.calm} className="ob-link ob-calm" onClick={() => motion.setCalm(!motion.calm)}>
+          Calm mode: {motion.calm ? 'on' : 'off'}
+        </button>
+      )}
+      <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
+      <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
+      <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
+    </>
+  );
+  const workStage: WorkStage | undefined = stage ? { animate: motion.animate, tiles: week.tiles, sync: week.sync } : undefined;
 
   return (
     <div
@@ -133,16 +149,13 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         </nav>
         <div className="ob-rail-foot">
           {accountLabel && <p className="ob-muted ob-account">{accountLabel}</p>}
-          {stage && (
-            <button type="button" role="switch" aria-checked={motion.calm} className="ob-link ob-calm" onClick={() => motion.setCalm(!motion.calm)}>
-              Calm mode: {motion.calm ? 'on' : 'off'}
-            </button>
-          )}
-          <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
-          <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
-          <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
+          {stage ? <AccountMenu>{accountActions}</AccountMenu> : accountActions}
         </div>
       </aside>
+
+      {narrow && audit && phase !== 'idle' && (
+        <LiveStrip phase={phase} host={hostOf(audit.url)} stepsDone={stepsDone(events, phase)} open={workOpen} onOpen={() => setWorkOpen(true)} />
+      )}
 
       <main id="ob-main" className="ob-main" tabIndex={-1}>
         {place === 'home' && (
@@ -189,6 +202,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
         {stage && (
           <CommandBar
+            firstRun={!audit}
             busyHost={audit?.phase === 'running' ? hostOf(audit.url) : null}
             onAudit={(url) => { setPlace('home'); startAudit(url); }}
             onFix={() => onOpenClassic('workspace')}
@@ -198,12 +212,13 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         )}
       </main>
 
-      <WorkPanel
-        events={events}
-        phase={phase}
-        url={audit?.url ?? null}
-        stage={stage ? { animate: motion.animate, forced: workOpen, tiles: week.tiles, sync: week.sync } : undefined}
-      />
+      {narrow ? (
+        <WorkSheet open={workOpen} onClose={() => setWorkOpen(false)}>
+          <WorkBody events={events} phase={phase} url={audit?.url ?? null} stage={workStage} />
+        </WorkSheet>
+      ) : (
+        <WorkPanel events={events} phase={phase} url={audit?.url ?? null} stage={workStage} />
+      )}
 
       <nav className="ob-tabbar" aria-label="Places">
         {placeButtons}

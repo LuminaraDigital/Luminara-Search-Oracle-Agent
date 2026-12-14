@@ -5,6 +5,10 @@ the owner's release.
 
 ## Unreleased (staging)
 
+### Orbit clean-up (stage only, `ORBIT_STAGE`)
+
+- Phone and mid-width layout. Below 1280px the Work panel is no longer a row under the page: a one-line strip shows while an audit runs or has a result, and opens the panel as a bottom sheet on phones and a side drawer from 640px (Esc or "Close" closes it and focus returns to the strip). On phones the top bar is one row, with Calm mode, All tools, Switch to classic and Log out behind one "Account" button; Calm mode is still a switch. From 640px to 1023px the places sit in the top bar. The command bar's chips show before the first audit and after that only while the bar has focus. With the stage off nothing changes.
+
 ### Scoped API keys, `luminara` Edge relay, Stripe verification, Device OAuth & opt-in flywheel
 
 - **Scoped `lm_live_*` API keys & free/paid tier quotas (`migrations/0062_api_keys_scopes_and_usage.sql`):**

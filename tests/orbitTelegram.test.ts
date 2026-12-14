@@ -260,10 +260,13 @@ describe('safe areas, theme and motion in the Mini App', () => {
     expect(css).toContain('.ob-crew--resting svg');
   });
 
-  it('Calm mode stays one tap away in the top bar on a phone', async () => {
-    expect(await renderShell({ stage: true, inTelegram: true })).toContain('Calm mode: off');
-    // The rail foot (where the switch is) is the phone's top bar and is not hidden in Telegram.
-    expect(css).not.toMatch(/ob-rail-foot[^}]*display:\s*none/);
+  it('Calm mode stays in the top bar on a phone: a real switch behind the Account button', async () => {
+    const html = await renderShell({ stage: true, inTelegram: true });
+    const actions = html.slice(html.indexOf('id="ob-account-actions"'), html.indexOf('</aside>'));
+    expect(actions).toMatch(/role="switch" aria-checked="false"[^>]*>Calm mode: off</);
+    expect(html).toContain('aria-controls="ob-account-actions">Account</button>');
+    // The rail foot (where the button and its list are) is the phone's top bar and is not hidden in Telegram.
+    expect(css).not.toMatch(/ob-(rail-foot|account-menu|account-btn)[^}]*display:\s*none/);
     expect(read('components/orbit/orbit.css')).toMatch(/\.ob-rail-foot \{ margin: 0 0 0 auto; flex-direction: row/);
   });
 });

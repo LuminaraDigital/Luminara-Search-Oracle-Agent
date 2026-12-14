@@ -11,7 +11,7 @@ Plan: `docs/plans/teammate-redesign.md` (draft PR #474), sections 4, 5, 7.6 and 
 | Receipt | Date checked, pages read and sources cited (each hidden when not measured); "Share the receipt" makes the public `/share/<token>` report; "Read the full report" shows the classic report | `components/orbit/ReceiptCard.tsx` |
 | Teammates | Auditor ("Audit a site"), Fixer and Coach ("Ask in chat" opens the classic chat) | `components/orbit/OrbitShell.tsx` (Teammates) |
 | Inbox | Open agent action requests; "Review" opens the existing approve-or-decline dialog | `components/orbit/OrbitShell.tsx` (Inbox), `useActionRequests.ts` |
-| Account links | "All tools" (classic workspace, with "Back to Orbit"), "Switch to classic" (off on this device), "Log out" | rail or phone top bar |
+| Account links | "All tools" (classic workspace, with "Back to Orbit"), "Switch to classic" (off on this device), "Log out" | rail or phone top bar (with the stage on: behind the "Account" button in the top bar, see Layout below) |
 
 ## Who gets it
 
@@ -56,9 +56,10 @@ Worker var `ORBIT_STAGE` (`"true"`/`"false"`). Staging: on. Top level and produc
 |---|---|---|
 | Stage | Planet horizon, crew in orbit, one speech line per teammate from real audit events or open requests (Coach has no source, so no line), the progress numeral | `Stage.tsx`, `orbitStage.ts` |
 | Comet | Plays once when the audit's events move from Auditor to Fixer; nothing else triggers it; not drawn in Calm mode | `Stage.tsx` (`Comet`), `liveHandoff` |
-| Command bar | Pill with the answering teammate's face; chips `/audit a competitor` (audits the pasted site), `/fix the top issue` (All tools), `/plan my week` (classic chat), `/watch live` (opens and focuses the Work panel). No voice (D6), no `@teammate` (no threads yet) | `CommandBar.tsx`, `orbitCommands.ts` |
+| Command bar | Pill with the answering teammate's face; chips `/audit a competitor` (audits the pasted site), `/fix the top issue` (All tools), `/plan my week` (classic chat), `/watch live` (opens and focuses the Work panel). The chips show before the first audit, and after that only while the bar has focus. No voice (D6), no `@teammate` (no threads yet) | `CommandBar.tsx`, `orbitCommands.ts` |
 | Live panel | Big numeral, the current step typed with a caret, "This week, together" tiles: fixes marked done (ticked in this browser only), audits run and AI answers checked in the last seven days, from the audit history and findings board already on the account. No rows: "not measured"; with the history synced and no audit this week, audits and answers say "none yet". Below 1280px the tiles show on Home too | `WorkPanel.tsx`, `WeekTiles.tsx` |
-| Motion | Resting breathes; working gestures; needs you bobs 3 times then a still ring and count; done glows twice. Calm mode switch in the rail (stored in `lx_orbit_calm`); `prefers-reduced-motion` does the same | `orbitStage.css`, `orbitMotion.ts` |
+| Motion | Resting breathes; working gestures; needs you bobs 3 times then a still ring and count; done glows twice. Calm mode switch in the rail, or behind "Account" in the top bar (stored in `lx_orbit_calm`); `prefers-reduced-motion` does the same | `orbitStage.css`, `orbitMotion.ts` |
+| Layout below 1280px | The Work panel is not part of the page. While an audit runs or has a result, a one-line strip under the top bar says how it stands ("Auditing acme.com · 2 of 4 steps") and opens the panel: a bottom sheet on phones, a side drawer from 640px (always a bottom sheet inside Telegram). Esc, "Close" or a press outside closes it and focus returns to the strip. Below 1024px the top bar is one row: the brand and an "Account" button that lists Calm mode (a switch), All tools, Switch to classic and Log out. From 640px to 1023px the places sit in the top bar and there is no tab bar (not inside Telegram). From 1280px the panel is docked beside the page and the account actions are listed in the rail | `WorkSheet.tsx`, `AccountMenu.tsx`, `orbitLayout.ts`, `orbitStage.css` |
 | Seal | Draws once on the receipt: the day and the checks (pages read plus sources cited), only when measured | `ReceiptCard.tsx` |
 | Decision cards | Open requests on Home. Details load first (the Worker's own wording, the site and the details the agent sent, in a bounded scrollable block); "Ship it" is disabled until they are on screen and for a request too long to show in full (Show me first or Not this one only); "Ship it" approves, "Show me first" opens the approval dialog, "Not this one" denies. Publish, spend, send, delete and anything that acts on a site: a button naming the target, then a confirm step. No swipe. The confirm step is its own block that takes focus and ignores taps for 600 ms, so a double tap cannot skip it. A decided card stays until "Got it" | `DecisionCard.tsx`, `orbitDecisions.ts` |
 
@@ -67,10 +68,12 @@ Steps (staging, signed in with Orbit on):
 1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.stage` is `true`. On production it is `false`.
 2. Home shows the stage with Auditor saying "Give me your website and I will start." Start an audit from the command bar (paste a site, press Send): the numeral counts and the current step types in the Work panel. When the events move to Fixer, one comet crosses.
 3. The Work panel's tiles read "not measured" on a fresh account, and numbers once audits or done fixes exist.
-4. Press "Calm mode" in the rail: nothing moves. Reload: it is still on. With the OS "reduce motion" on, nothing moves either.
+4. Press "Calm mode" in the rail (below 1024px: "Account", then "Calm mode"): nothing moves. Reload: it is still on. With the OS "reduce motion" on, nothing moves either.
 5. When the report is ready the seal on the receipt draws once and shows the day.
 6. With an open agent request, Fixer shows "needs you" with the count and a card appears. "Ship it" is disabled until the details load. For a site-changing tool it asks again naming the site. A failed send shows the error and keeps the buttons.
-7. Set `ORBIT_STAGE` to `"false"` (or open production): Home is the TM1 crew row, no command bar, no tiles.
+7. Phone width (375 by 812): the top bar is one row. Start an audit: a one-line strip appears under the top bar and the page keeps most of the screen (measured in a local build with no network: 597 of 812 px, 74%). Press the strip: the Work panel opens as a bottom sheet; Esc or "Close" closes it and focus is back on the strip. The command bar's chips are hidden until you focus the bar.
+8. About 650px wide: Home, Teammates and Inbox are in the top bar, there is no tab bar, and the strip opens the panel as a drawer from the right. At 1100px the rail is back on the left and the strip sits above the page. From 1280px the panel is docked and there is no strip.
+9. Set `ORBIT_STAGE` to `"false"` (or open production): Home is the TM1 crew row, no command bar, no tiles, and the layout is the TM1 layout at every width.
 
 Notes:
 
@@ -90,9 +93,9 @@ Worker var `ORBIT_TELEGRAM` (`"true"`/`"false"`). Top level and production: `"fa
 | Piece | What it does | Where |
 |---|---|---|
 | Orbit in the Mini App | The Orbit phone layout (top bar, page, tab bar). The classic header and `TelegramBottomNav` do not render inside Orbit; outside Orbit nothing changes | `App.tsx` (Orbit branch), `services/orbit/orbitFlag.ts` |
-| Safe areas | Top, sides and bottom use Telegram's `--tg-viewport-safe-area-inset-*` plus `--tg-viewport-content-safe-area-inset-*`, falling back to `env()`; the tab bar (and so the command bar above it) clears the home indicator | `components/orbit/orbitTelegram.css` |
+| Safe areas | Top, sides and bottom use Telegram's `--tg-viewport-safe-area-inset-*` plus `--tg-viewport-content-safe-area-inset-*`, falling back to `env()`; the tab bar (and so the command bar above it) clears the home indicator. The Work panel sheet is drawn above the page, so it clears Telegram's bars and the home indicator with the same insets | `components/orbit/orbitTelegram.css` |
 | Colours | Header, background and bottom bar colours come from `TELEGRAM_THEME_FALLBACK` (shared tokens). Orbit stays black and gold whatever the Telegram theme is | `services/telegram/tma.ts` |
-| Motion | At most one character moves: the one working, else the one that needs you; the rest are still. Calm mode (in the top bar) stills that one too | `orbitTelegram.ts`, `orbitTelegram.css` |
+| Motion | At most one character moves: the one working, else the one that needs you; the rest are still. Calm mode (behind "Account" in the top bar) stills that one too | `orbitTelegram.ts`, `orbitTelegram.css` |
 | Stars only | Upgrade prompts open the same paywall as the classic Mini App (Stars, no card or TON tab); the receipt's public report link opens through the SDK's link API; no Orbit file links to a checkout | `App.tsx`, `ReceiptCard.tsx`, `tma.ts` |
 | Bot buttons | `?orbit_open=work` (Watch) opens the Work panel; `inbox` and `home` open those places; `classic` opens the classic workspace (with `startapp=dashboard`). `?mcp_approval=<id>` opens the approval view as before | `useOrbitShell.ts`, `orbitTelegram.ts` |
 | Switch to classic | Turns Orbit off on this device and returns to today's Mini App with its bottom nav; `?orbit=1` brings Orbit back | `OrbitShell.tsx` |
@@ -111,7 +114,7 @@ Steps (staging, a Telegram test account you own; none of this was run in a real 
 
 1. `curl -s "https://staging.luminarasuite.com/api/health?cb=$(date +%s)"`: `orbit.telegram` is `true`; on production `false`.
 2. Open the staging bot's Mini App, signed in. You get Orbit's phone layout: no classic bottom nav, no classic header; the tab bar clears the home indicator. In fullscreen the top bar clears Telegram's own header.
-3. Start an audit from Home. At most one character moves. Press "Calm mode" in the top bar: nothing moves.
+3. Start an audit from Home. At most one character moves. Press "Account" in the top bar, then "Calm mode": nothing moves. Press the strip under the top bar: the Work panel sheet stays clear of Telegram's header and the home indicator.
 4. Finish an audit and press "Share the receipt": the link opens through Telegram's link API. There is no checkout, card or TON link anywhere in Orbit; hit a free-plan limit and "See plans" opens the Stars paywall.
 5. "Switch to classic": today's Mini App with its bottom nav. Open the app with `?orbit=1` to return.
 6. In the bot send `/home`: your open requests, running audit and latest finished audit as cards (or "Nothing needs you right now"). "Show me" on a request opens the approval view in the Mini App; approve or decline there.

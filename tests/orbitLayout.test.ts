@@ -1,0 +1,150 @@
+/**
+ * Orbit below wide screens (stage only): the Work panel is a one-line strip that opens a sheet,
+ * the account actions sit behind one button, and the command bar's moves hide until wanted.
+ * With the stage flag off the shell keeps the TM1 layout.
+ */
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NARROW_QUERY, stripWords } from '../components/orbit/orbitLayout';
+
+vi.mock('../components/orbit/useActionRequests', () => ({
+  useActionRequests: () => ({ open: [], state: 'ready', refresh: async () => {} }),
+  isOpen: () => true,
+}));
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const stageCss = read('components/orbit/orbitStage.css');
+
+/** A browser window whose width is on one side of the Work panel breakpoint. */
+function stubWidth(narrow: boolean) {
+  vi.stubGlobal('window', {
+    matchMedia: (query: string) => ({ matches: query === NARROW_QUERY && narrow, addEventListener() {}, removeEventListener() {} }),
+  });
+}
+
+async function renderShell(props: { stage?: boolean; inTelegram?: boolean } = {}) {
+  const { OrbitShell } = await import('../components/orbit/OrbitShell');
+  return renderToStaticMarkup(createElement(OrbitShell, {
+    dna: null, accountLabel: null, onOpenClassic: () => {}, onLeaveOrbit: () => {}, onSignOut: () => {}, ...props,
+  }));
+}
+
+describe('the Work panel below wide screens', () => {
+  it('is a sheet, not a docked row, and no strip shows while nothing runs', async () => {
+    stubWidth(true);
+    const html = await renderShell({ stage: true });
+    expect(html).toContain('<dialog id="ob-work-sheet" class="ob-sheet"');
+    expect(html).not.toContain('<aside class="ob-work');
+    expect(html).not.toContain('ob-strip');
+    // The sheet holds the panel's own words and a way out.
+    const sheet = html.slice(html.indexOf('<dialog'), html.indexOf('</dialog>'));
+    expect(sheet).toContain('Watch it work');
+    expect(sheet).toContain('>Close</button>');
+    expect(sheet).toContain('aria-labelledby="ob-work-title"');
+  });
+
+  it('stays docked beside the page on a wide screen', async () => {
+    stubWidth(false);
+    const html = await renderShell({ stage: true });
+    expect(html).toContain('<aside class="ob-work ob-work--idle"');
+    expect(html).not.toContain('<dialog');
+  });
+
+  it('with the stage flag off the panel is the TM1 panel at every width', async () => {
+    stubWidth(true);
+    const html = await renderShell({ stage: false });
+    expect(html).toContain('<aside class="ob-work ob-work--idle"');
+    for (const piece of ['<dialog', 'ob-strip', 'ob-account-btn']) expect(html, piece).not.toContain(piece);
+  });
+
+  it('the strip says how the run stands in one line and opens the sheet', async () => {
+    expect(stripWords('running', 'acme.com', 2)).toEqual({ text: 'Auditing acme.com', detail: '2 of 4 steps', action: 'Watch' });
+    expect(stripWords('report', 'acme.com', 4)).toEqual({ text: 'Report ready for acme.com', detail: null, action: 'See the work' });
+    expect(stripWords('no_report', 'acme.com', 1).text).toBe('No report for acme.com this time');
+    const { LiveStrip } = await import('../components/orbit/WorkSheet');
+    const html = renderToStaticMarkup(createElement(LiveStrip, { phase: 'running', host: 'acme.com', stepsDone: 2, open: false, onOpen: () => {} }));
+    expect(html).toMatch(/^<button type="button" class="ob-strip" aria-haspopup="dialog" aria-expanded="false" aria-controls="ob-work-sheet">/);
+    expect(html).toContain('Auditing acme.com');
+    expect(html).toContain('2 of 4 steps');
+    // The mark on the strip is a still one: it carries no character class for the motion rules to match.
+    expect(html).not.toMatch(/ob-crew--(auditor|fixer|coach)/);
+  });
+
+  it('the shell shows the strip only for an audit that is running or has ended', () => {
+    const shell = read('components/orbit/OrbitShell.tsx');
+    expect(shell).toContain("{narrow && audit && phase !== 'idle' && (");
+    expect(shell).toContain('useNarrow(stage)');
+  });
+
+  it('layout rules: one strip row above the page, a sheet on phones, a side drawer from 640px, no docked row', () => {
+    expect(NARROW_QUERY).toBe('(max-width: 1279px)');
+    expect(stageCss).toMatch(/@media \(max-width: 1279px\) \{\s*\.ob-app--stage \{[^}]*grid-template-areas: 'rail strip' 'rail main';/);
+    expect(stageCss).toMatch(/\.ob-strip \{[^}]*min-height: 48px;/);
+    expect(stageCss).toMatch(/\.ob-sheet \{[^}]*position: fixed; inset: auto 0 0 0;/);
+    expect(stageCss).toMatch(/@media \(min-width: 640px\) \{\s*\.ob-app--stage:not\(\.ob-app--tg\) \.ob-sheet \{ inset: 0 0 0 auto;/);
+    // A closed sheet is never drawn, with or without the browser's own dialog rule.
+    expect(stageCss).toContain('.ob-sheet:not([open]) { display: none; }');
+    expect(stageCss).not.toContain('ob-work--forced');
+  });
+
+  it('Esc closes the sheet through the shell state, and its animation moves it without hiding it', () => {
+    // The browser's own close event can arrive a frame late; the shell must not be left thinking the sheet is open.
+    expect(read('components/orbit/WorkSheet.tsx')).toContain('onCancel={(e) => { e.preventDefault(); onClose(); }}');
+    for (const name of ['ob-sheet-up', 'ob-sheet-side']) {
+      expect(stageCss.match(new RegExp(`@keyframes ${name} \\{[^@]*`))?.[0], name).not.toContain('opacity');
+    }
+  });
+
+  it('inside Telegram the sheet clears the bars and the home indicator', () => {
+    const tg = read('components/orbit/orbitTelegram.css');
+    expect(tg).toMatch(/\.ob-app--tg \.ob-sheet-body \{\s*padding-bottom: calc\(24px \+ var\(--tg-viewport-safe-area-inset-bottom/);
+    expect(tg).toMatch(/\.ob-app--tg \.ob-sheet \{\s*max-height: calc\(86dvh - var\(--tg-viewport-safe-area-inset-top/);
+  });
+});
+
+describe('the top bar is one row', () => {
+  it('the account actions sit behind one Account button, and Calm mode is still a real switch', async () => {
+    const html = await renderShell({ stage: true });
+    expect(html.match(/class="ob-btn ob-account-btn"/g)).toHaveLength(1);
+    expect(html).toContain('aria-expanded="false" aria-controls="ob-account-actions">Account</button>');
+    const actions = html.slice(html.indexOf('id="ob-account-actions"'), html.indexOf('</aside>'));
+    expect(actions).toMatch(/<button type="button" role="switch" aria-checked="false" class="ob-link ob-calm">Calm mode: off<\/button>/);
+    for (const label of ['All tools', 'Switch to classic', 'Log out']) expect(actions, label).toContain(`>${label}</button>`);
+    // Closed is the starting state: nothing marks the list as open.
+    expect(html).not.toContain('ob-account-actions--open');
+  });
+
+  it('on a phone the bar does not wrap and the list shows only when opened; in the side rail it is simply listed', () => {
+    const phone = stageCss.slice(stageCss.indexOf('@media (max-width: 1023px)'));
+    expect(phone).toMatch(/\.ob-app--stage \.ob-rail \{[^}]*flex-wrap: nowrap; min-height: 48px;/);
+    expect(phone).toMatch(/\.ob-account-actions \{ display: none;/);
+    expect(phone).toContain('.ob-account-actions--open { display: flex; }');
+    expect(stageCss).toContain('.ob-account-menu, .ob-account-actions { display: contents; }');
+    expect(stageCss).toContain('.ob-account-btn { display: none; }');
+  });
+
+  it('between phone and desktop the places move into the top bar, except inside Telegram', () => {
+    expect(stageCss).toMatch(/@media \(min-width: 640px\) and \(max-width: 1023px\) \{\s*\.ob-app--stage:not\(\.ob-app--tg\) \.ob-rail \.ob-nav \{ display: flex;/);
+    expect(stageCss).toContain('.ob-app--stage:not(.ob-app--tg) .ob-tabbar { display: none; }');
+  });
+});
+
+describe('command bar moves', () => {
+  const bar = async (firstRun: boolean) => {
+    const { CommandBar } = await import('../components/orbit/CommandBar');
+    return renderToStaticMarkup(createElement(CommandBar, { firstRun, busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+  };
+
+  it('stay on show before the first audit, and after it only while the bar has focus', async () => {
+    expect(await bar(true)).toContain('class="ob-command ob-command--first"');
+    expect(await bar(false)).toContain('class="ob-command"');
+    expect(stageCss).toContain('.ob-command:not(.ob-command--first):not(:focus-within) .ob-chips { display: none; }');
+  });
+
+  it('the shell tells the bar whether an audit has started', () => {
+    expect(read('components/orbit/OrbitShell.tsx')).toContain('firstRun={!audit}');
+  });
+});
