@@ -1,6 +1,6 @@
 # Memory Trust Tiers (Track MT)
 
-**Status:** v0.6. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2, MT3a, MT4 and the MT5 harness are on staging (#521 and #530, 2026-12-11) with both switches on there and off in production; see section 12. MT3-0 ran on 2026-12-11 and found a same-text race, so MT3b is next. The planted-fact run, the soak and production are still to do.  
+**Status:** v0.7. MT0 and MT1 shipped on 2026-12-10 (#504 and #505, released to production in #508). MT2, MT3a, MT4 and the MT5 harness (#521 and #530) are released with both switches on in staging and off in production (#534, 2026-12-11); see section 12. MT3-0 found a same-text race on 2026-12-11; MT3b (#533) fixes it and is on staging since 2026-12-15, where the MT3-0 rerun passed. The planted-fact run, the soak and switching on in production are still to do.  
 **Date:** 2026-12-10  
 **Owner:** Luminara Digital  
 **Baseline:** `origin/staging` at `4070e8ae` for the audit in section 1  
@@ -492,7 +492,11 @@ The finding-by-finding tables for rounds 1 and 2 cite code locations of open ite
 - **MT3-0**, 50 tries through the deployed staging Worker on remote D1, each try sending two same-text saves and then two replaces of one fact at the same moment:
   - Replaces: passed. Every replaced fact has exactly one active successor; the second replace is refused with `SUPERSEDE_TARGET_NOT_ACTIVE`; none was left without a successor.
   - Same-text saves: a race. In 19 of 50 tries both saves created a row (38 duplicate rows). The duplicate check and the insert are separate statements, and nothing in the schema stops a second active row with the same content.
-  - Result: MT3b is next (a conditional insert, per MT3-8). The test rows were removed afterwards.
+  - Result: MT3b is built (a conditional insert, per MT3-8). The test rows were removed afterwards.
+
+**2026-12-15, MT3b on staging (#533).** The duplicate check sits inside each INSERT, with one retry; no migration.
+- MT3-0 rerun, same 50 tries through the deployed Worker: no duplicate row in any try (19 before), one active successor for every replaced fact, no errors. Staging D1 held exactly the 150 rows expected.
+- The unique index in MT3-8 is not needed.
 
 Decisions taken while building (each is reversible):
 - O1, O3 and O5 follow this plan's recommended answers; both switches stay off in production until O6 and O7.
