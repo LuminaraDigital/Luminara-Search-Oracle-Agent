@@ -50,8 +50,10 @@ import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
+import com.luminarasuite.app.core.designsystem.MeasurementStatusBadge
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.model.BrowserMeshStatus
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.hostedPlanCopy
@@ -287,8 +289,10 @@ class SettingsViewModel(
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    browserStatus: BrowserMeshStatus? = null,
     onOpenProfile: () -> Unit = {},
     onOpenEnquiries: () -> Unit = {},
+    onOpenBrowserVm: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -323,6 +327,7 @@ fun SettingsScreen(
         AccountSection(state = state, viewModel = viewModel)
         if (state.vault.isSignedIn) {
             BusinessSection(onOpenProfile = onOpenProfile, onOpenEnquiries = onOpenEnquiries)
+            BrowserMeshSection(status = browserStatus, onOpenBrowserVm = onOpenBrowserVm)
         }
         ReminderSection()
         PrivacyAndLegalSection(state = state, viewModel = viewModel, context = context)
@@ -352,6 +357,41 @@ private fun BusinessSection(
             modifier = Modifier.fillMaxWidth().testTag("open_enquiries_button"),
         ) {
             Text("Enquiry Desk")
+        }
+    }
+}
+
+@Composable
+private fun BrowserMeshSection(
+    status: BrowserMeshStatus?,
+    onOpenBrowserVm: () -> Unit,
+) {
+    val badge =
+        when {
+            status?.online == true -> "online"
+            status?.paired == true -> "offline"
+            else -> "not_paired"
+        }
+    WorkbenchCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EyebrowKicker("Cloudflare Browser Mesh")
+            MeasurementStatusBadge(badge)
+        }
+        Text(
+            text = status?.nodeId?.let { "Paired node: $it" }
+                ?: "Pair your Luminara Browser node for live rendered checks.",
+            style = LuminaraTextStyles.Body,
+        )
+        OutlinedButton(
+            onClick = onOpenBrowserVm,
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier.fillMaxWidth().testTag("open_browser_vm_button"),
+        ) {
+            Text("Open Browser VM")
         }
     }
 }

@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 internal enum class OrbitPlace { HOME, TEAMMATES, INBOX }
 
 /** Screens that open full screen over a place, each with a way back. */
-internal enum class OrbitTool { AUDIT, ASK, SETTINGS, PROFILE, ENQUIRIES, MEMORY, SHARED }
+internal enum class OrbitTool { AUDIT, ASK, SETTINGS, PROFILE, ENQUIRIES, MEMORY, SHARED, BROWSER_VM }
 
 /** Where the person is: on a place, or in a tool opened over it. */
 internal sealed interface Destination {
@@ -30,6 +30,7 @@ internal class OrbitNavigator(
     place: OrbitPlace = OrbitPlace.HOME,
     tool: OrbitTool? = null,
     askSeed: String? = null,
+    browserSeed: String? = null,
 ) {
     var place by mutableStateOf(place)
         private set
@@ -38,6 +39,10 @@ internal class OrbitNavigator(
 
     /** The question Ask opens with, until Ask has taken it. */
     var askSeed by mutableStateOf(askSeed)
+        private set
+
+    /** The initial URL Browser VM opens with, until consumed. */
+    var browserSeed by mutableStateOf(browserSeed)
         private set
 
     val destination: Destination
@@ -68,6 +73,16 @@ internal class OrbitNavigator(
         askSeed = null
     }
 
+    /** Opens the remote Browser VM view, seeding [url] when non-blank. */
+    fun openBrowserVm(url: String? = null) {
+        if (!url.isNullOrBlank()) browserSeed = url
+        tool = OrbitTool.BROWSER_VM
+    }
+
+    fun browserSeedTaken() {
+        browserSeed = null
+    }
+
     /** A shared report link opens the existing shared report screen. */
     fun openShared() = open(OrbitTool.SHARED)
 
@@ -82,12 +97,13 @@ internal class OrbitNavigator(
     companion object {
         val Saver =
             listSaver<OrbitNavigator, String?>(
-                save = { listOf(it.place.name, it.tool?.name, it.askSeed) },
+                save = { listOf(it.place.name, it.tool?.name, it.askSeed, it.browserSeed) },
                 restore = {
                     OrbitNavigator(
                         place = OrbitPlace.valueOf(requireNotNull(it[0])),
                         tool = it[1]?.let(OrbitTool::valueOf),
                         askSeed = it[2],
+                        browserSeed = it.getOrNull(3),
                     )
                 },
             )
