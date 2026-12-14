@@ -266,7 +266,14 @@ describe('the classic report is never shown inside Orbit with the stage on', () 
     const withReceipt = (on: boolean) => renderToStaticMarkup(createElement(Home, {
       ...base, audit: { key: 1, url: 'acme.com', events: [], phase: 'report', outcome: REPORT }, phase: 'report', states: crewStates([], 'report'), stage: on ? stage : undefined,
     }));
-    expect(withReceipt(true)).toContain('<button type="button" id="ob-read-report" class="ob-btn">Read the full report</button>');
+    // The button is named for the screen it opens ("What Auditor found on ..."). That screen does not draw
+    // the written report, so nothing with the stage on promises a full report.
+    expect(withReceipt(true)).toContain('<button type="button" id="ob-read-report" class="ob-btn">See what Auditor found</button>');
+    expect(withReceipt(true)).toContain('<p class="ob-muted">What was measured and what to fix are ready.</p>');
+    expect(withReceipt(true)).not.toMatch(/full report/i);
+    expect(await renderReport(REPORT)).not.toMatch(/full report/i);
+    expect(await renderReport(REPORT)).toContain('What Auditor found on acme.com</h1>');
+    expect(withReceipt(false)).toContain('<p class="ob-muted">The full report is ready.</p>');
     expect(withReceipt(false)).toContain('<button type="button" id="ob-read-report" class="ob-btn" aria-expanded="false">Read the full report</button>');
     const noReport = (on: boolean) => renderToStaticMarkup(createElement(Home, {
       ...base, audit: { key: 1, url: 'acme.com', events: [], phase: 'no_report', outcome: { kind: 'no_report' } }, phase: 'no_report', states: crewStates([], 'no_report'), stage: on ? stage : undefined,
