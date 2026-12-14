@@ -108,8 +108,9 @@ export const ReportView: React.FC<{
           <p className="ob-muted">Sources: {NOT_MEASURED}. No source naming this site was listed.</p>
         ) : (
           <ul className="ob-sources" role="list">
-            {model.sources.map((source) => (
-              <li key={source.uri}>
+            {model.sources.map((source, index) => (
+              // The same address can be listed twice.
+              <li key={`${index}-${source.uri}`}>
                 <a
                   href={source.uri}
                   target="_blank"

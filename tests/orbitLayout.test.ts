@@ -115,6 +115,20 @@ describe('the Work panel below wide screens', () => {
     expect(read('components/orbit/CommandBar.tsx')).toContain('id={COMMAND_INPUT_ID}');
   });
 
+  it('only a press on the dimmed page closes the sheet: its own padding is still the sheet', async () => {
+    const { outsideBox } = await import('../components/orbit/WorkSheet');
+    const box = { left: 0, right: 375, top: 200, bottom: 812 };
+    expect(outsideBox({ clientX: 180, clientY: 100 }, box)).toBe(true);
+    // Telegram's safe-area padding at the sheet's left edge is inside the box.
+    expect(outsideBox({ clientX: 4, clientY: 500 }, box)).toBe(false);
+    expect(outsideBox({ clientX: 371, clientY: 805 }, box)).toBe(false);
+    const drawer = { left: 955, right: 1375, top: 0, bottom: 800 };
+    expect(outsideBox({ clientX: 300, clientY: 400 }, drawer)).toBe(true);
+    const sheet = read('components/orbit/WorkSheet.tsx');
+    expect(sheet).toContain('onPointerDown={(e) => { pressedOutside.current = e.target === e.currentTarget && outsideBox(e, e.currentTarget.getBoundingClientRect()); }}');
+    expect(sheet).toContain('onClick={(e) => { if (pressedOutside.current && e.target === e.currentTarget && outsideBox(e, e.currentTarget.getBoundingClientRect())) onClose(); }}');
+  });
+
   it('layout rules: one strip row above the page, a sheet on phones, a side drawer from 640px, no docked row', () => {
     expect(NARROW_QUERY).toBe('(max-width: 1279px)');
     expect(stageCss).toMatch(/@media \(max-width: 1279px\) \{\s*\.ob-app--stage \{[^}]*grid-template-areas: 'rail strip' 'rail main';/);

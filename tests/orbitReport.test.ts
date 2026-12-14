@@ -86,6 +86,16 @@ describe('what the report says comes only from what the audit handed over', () =
     expect(reportModel({ ...REPORT, findings: [finding('a', { evidence: undefined })] }).findings[0]).toMatchObject({ why: 'Fix for a.', evidenceSource: null });
   });
 
+  it('a source listed twice is drawn twice, each with its own key', async () => {
+    const twice = [{ uri: 'https://www.acme.com/about', title: 'About Acme' }, { uri: 'https://www.acme.com/about', title: 'About Acme, again' }];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const html = await renderReport({ ...REPORT, sources: twice });
+    expect(html.match(/href="https:\/\/www\.acme\.com\/about"/g)).toHaveLength(2);
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([]);
+    errors.mockRestore();
+    expect(read('components/orbit/ReportView.tsx')).toContain('<li key={`${index}-${source.uri}`}>');
+  });
+
   it('a finding the owner set aside is listed last with its own tag, never as a priority or the next fix', async () => {
     const findings = [finding('aside', { severity: 'critical', status: 'wont_fix' }), finding('open-low', { severity: 'low' })];
     const model = reportModel({ ...REPORT, findings });

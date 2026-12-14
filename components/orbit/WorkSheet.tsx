@@ -53,6 +53,11 @@ export function focusBackTarget(candidates: ReadonlyArray<FocusBack | null | und
   return candidates.find((el): el is FocusBack => Boolean(el && el.isConnected && el.getClientRects().length > 0)) ?? null;
 }
 
+/** Whether a press landed outside the sheet's own box, on the dimmed page. The sheet's padding is still the sheet. */
+export function outsideBox(point: { clientX: number; clientY: number }, box: { left: number; right: number; top: number; bottom: number }): boolean {
+  return point.clientX < box.left || point.clientX > box.right || point.clientY < box.top || point.clientY > box.bottom;
+}
+
 /**
  * The Work panel as a sheet (phones) or a side drawer (from 640px). A modal dialog, so the
  * browser keeps focus inside it and closes it on Esc. Its body is drawn only while it is open.
@@ -93,10 +98,11 @@ export const WorkSheet: React.FC<{
       // Esc: close through our own state at once. The browser's close event can wait for the next frame.
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClose={onClose}
-      // A press on the dimmed page behind the sheet lands on the dialog itself. One that began
-      // inside (selecting text, a drag) and only ended out there does not close it.
-      onPointerDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (pressedOutside.current && e.target === e.currentTarget) onClose(); }}
+      // A press on the dimmed page behind the sheet lands on the dialog itself, outside its box. One
+      // on the sheet's own padding (Telegram's safe areas) is inside it, and one that began inside
+      // (selecting text, a drag) and only ended out there does not close it either.
+      onPointerDown={(e) => { pressedOutside.current = e.target === e.currentTarget && outsideBox(e, e.currentTarget.getBoundingClientRect()); }}
+      onClick={(e) => { if (pressedOutside.current && e.target === e.currentTarget && outsideBox(e, e.currentTarget.getBoundingClientRect())) onClose(); }}
     >
       <div className="ob-sheet-bar">
         <button type="button" className="ob-btn" onClick={onClose}>Close</button>
