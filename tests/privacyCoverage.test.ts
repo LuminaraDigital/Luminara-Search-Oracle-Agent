@@ -180,7 +180,19 @@ describe('privacy coverage', () => {
       }
     }
     expect(skipped).toEqual({});
-    await eraseAccountRows({ DB: db } as unknown as Env, 'acct');
+    const deletedR2: string[] = [];
+    await eraseAccountRows(
+      {
+        DB: db,
+        TRAINING_TRACES_R2: {
+          delete: async (k: string) => {
+            deletedR2.push(k);
+          },
+        },
+      } as unknown as Env,
+      'acct',
+    );
+    expect(deletedR2.length).toBeGreaterThanOrEqual(1);
     for (const table of filled) {
       const rows = db.sqlite.prepare(`SELECT account_id FROM "${table}"`).all() as Array<{ account_id: string }>;
       expect(rows.map((row) => row.account_id), table).toEqual(['other']);

@@ -32,7 +32,12 @@ production: `MEMORY_TRUST_WRITES` (MT3a) and `MEMORY_TRUST_LABELS` (MT4). Migrat
      duplicates are matched within one scope. If Google sign-in on staging fails with
      `auth/permission-denied-on-the-service`, the live staging build was uploaded outside CI;
      the next CI staging deploy restores it.
-5. Before production: count rows still `trust_tier = 'unknown'` (read-only) and re-run the guarded backfill statements of 0072 if any appear; both need the owner's go.
+5. MT3-0 on staging (2026-12-11): 50 tries through the deployed Worker, each sending two same-text
+   saves and then two replaces of one fact at once (`/api/memory/unified/remember`, 30 a minute per
+   account, so pace a try every 12.5 s). Count active duplicates by `content_sha256` and replaced
+   facts with other than one active successor. Replaces passed; same-text saves made two rows in
+   19 tries, fixed by MT3b (`tests/memoryAtomicDedupe.test.ts`). Rerun after MT3b reaches staging.
+6. Before production: count rows still `trust_tier = 'unknown'` (read-only) and re-run the guarded backfill statements of 0072 if any appear; both need the owner's go.
 
 ## Breaking it on purpose
 

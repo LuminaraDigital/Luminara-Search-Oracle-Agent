@@ -32,6 +32,9 @@ export type McpCredential = {
   domain?: string | null;
   /** Highest tool risk a habitat token may call. Destructive is never granted. */
   maxRisk?: 'read' | 'write' | null;
+  /** Optional per-key RPM / monthly spend ceilings for hosted api_key callers. */
+  rpmLimit?: number | null;
+  monthlyBudgetCents?: number | null;
 };
 
 /** Default credential for callers that predate credential plumbing (tests, cookie sessions). */
@@ -39,7 +42,11 @@ export const SESSION_MCP_CREDENTIAL: McpCredential = { kind: 'session', id: null
 
 /** True when the credential may run hosted paid research. */
 export function credentialAllowsResearch(credential: McpCredential): boolean {
-  return credential.scopes === null || credential.scopes.includes('mcp:research');
+  return (
+    credential.scopes === null ||
+    credential.scopes.includes('mcp:research') ||
+    credential.scopes.includes('seo:audit')
+  );
 }
 
 /** Enterprise Role-Based Access Control (RBAC) roles */

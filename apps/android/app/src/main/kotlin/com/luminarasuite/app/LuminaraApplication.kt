@@ -10,6 +10,8 @@ import com.luminarasuite.app.core.auth.installAppCheck
 import com.luminarasuite.app.core.database.LuminaraDatabase
 import com.luminarasuite.app.core.database.wipeLocalWorkspace
 import com.luminarasuite.app.core.network.AppCheckTokens
+import com.luminarasuite.app.core.network.BrowserMeshGateway
+import com.luminarasuite.app.core.network.DefaultBrowserMeshGateway
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
 import com.luminarasuite.app.core.network.DefaultOrbitRepository
 import com.luminarasuite.app.core.network.DefaultWorkspaceGateway
@@ -41,6 +43,9 @@ class LuminaraApplication : Application() {
     lateinit var workspace: WorkspaceGateway
         private set
 
+    lateinit var browserMesh: BrowserMeshGateway
+        private set
+
     lateinit var orbit: OrbitRepository
         private set
 
@@ -55,40 +60,8 @@ class LuminaraApplication : Application() {
         val database = LuminaraDatabase.build(this)
         val json = LuminaraWireJson
 
-        val authInterceptor =
-            Interceptor { chain ->
-                val token = runBlocking { vault.getSnapshot().idToken }
-                val reqBuilder =
-                    chain.request().newBuilder()
-                        .header("Accept", "application/json")
-                if (token.isNotBlank()) {
-                    reqBuilder.header("Authorization", "Bearer $token")
-                }
-                appCheckHeaderValue(appCheckTokens.current())?.let { appCheck ->
-                    reqBuilder.header(FIREBASE_APP_CHECK_HEADER, appCheck)
-                }
-                chain.proceed(reqBuilder.build())
-            }
-
-        val okHttp =
-            OkHttpClient.Builder()
-                .addInterceptor(authInterceptor)
-                .authenticator(
-                    SessionAuthenticator(
-                        vault,
-                        onSessionCleared = { runBlocking { database.dao().wipeLocalWorkspace() } },
-                    ) { refreshToken ->
-                        chooseSessionRefresh(
-                            refreshToken,
-                            sdk = { runBlocking { firebase.forceRefresh() } },
-                            http = refreshOverHttp(BuildConfig.API_BASE_URL, json) { appCheckTokens.current() },
-                        )
-                    },
-                )
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build()
-
+        val authInterceptor = buildAuthInterceptor(vault, appCheckTokens)
+        val okHttp = buildOkHttpClient(authInterceptor, vault, database, firebase, json, appCheckTokens)
         val retrofit =
             Retrofit.Builder()
                 .baseUrl(BuildConfig.API_BASE_URL)
@@ -98,13 +71,73 @@ class LuminaraApplication : Application() {
         val api = retrofit.create(LuminaraApi::class.java)
         orbit = DefaultOrbitRepository(retrofit.create(OrbitApi::class.java))
 
+        val wsOkHttp =
+            okHttp.newBuilder()
+                .readTimeout(0, TimeUnit.SECONDS)
+                .pingInterval(25, TimeUnit.SECONDS)
+                .build()
+
         workspace = DefaultWorkspaceGateway(api)
+        browserMesh =
+            DefaultBrowserMeshGateway(
+                api = api,
+                wsClient = wsOkHttp,
+                apiBaseUrl = BuildConfig.API_BASE_URL,
+            )
         repository =
             DefaultLuminaraRepository(
                 api = api,
                 dao = database.dao(),
                 vault = vault,
                 firebase = firebase,
+                browserMesh = browserMesh,
             )
+    }
+
+    private fun buildAuthInterceptor(
+        vault: VaultStorage,
+        appCheckTokens: AppCheckTokens,
+    ): Interceptor =
+        Interceptor { chain ->
+            val token = runBlocking { vault.getSnapshot().idToken }
+            val reqBuilder = chain.request().newBuilder()
+            if (chain.request().header("Sec-WebSocket-Key") == null) {
+                reqBuilder.header("Accept", "application/json")
+            }
+            if (token.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            appCheckHeaderValue(appCheckTokens.current())?.let { appCheck ->
+                reqBuilder.header(FIREBASE_APP_CHECK_HEADER, appCheck)
+            }
+            chain.proceed(reqBuilder.build())
+        }
+
+    private fun buildOkHttpClient(
+        authInterceptor: Interceptor,
+        vault: VaultStorage,
+        database: LuminaraDatabase,
+        firebase: AndroidFirebaseAccount,
+        json: kotlinx.serialization.json.Json,
+        appCheckTokens: AppCheckTokens,
+    ): OkHttpClient {
+        val httpRefresh = refreshOverHttp(BuildConfig.API_BASE_URL, json) { appCheckTokens.current() }
+        return OkHttpClient.Builder()
+            .addInterceptor(authInterceptor)
+            .authenticator(
+                SessionAuthenticator(
+                    vault,
+                    onSessionCleared = { runBlocking { database.dao().wipeLocalWorkspace() } },
+                ) { refreshToken ->
+                    chooseSessionRefresh(
+                        refreshToken,
+                        sdk = { runBlocking { firebase.forceRefresh() } },
+                        http = httpRefresh,
+                    )
+                },
+            )
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
     }
 }

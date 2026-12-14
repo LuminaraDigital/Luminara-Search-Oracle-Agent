@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../worker/index';
 import {
   verifyStripeSignature,
+  STRIPE_API_VERSION,
   STRIPE_PLAN_CONFIG,
   STRIPE_CURRENCY,
   CARD_IN_TELEGRAM_ERROR,
@@ -1169,5 +1170,140 @@ describe('Plan rank (Track SW, SW0a-4): a lower plan never replaces a higher act
     expect(upgraded).toMatchObject({ plan: 'agency', expiresAt: expected });
     expect(upgraded.expiresAt).toBeLessThan(starterUntil + 30 * DAY_MS);
     expect((await ledger('cs_up'))!.prev_plan).toBe('starter');
+  });
+});
+
+describe('Stripe API version, session-status, and billing summary', () => {
+  it('sends pinned Stripe-Version, Idempotency-Key, invoice_creation, and allow_promotion_codes on checkout', async () => {
+    const { env } = makeEnv({ ...PRODUCTION, STRIPE_CHECKOUT_LIVE: 'true' });
+    const { cookie } = await signIn(env);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: 'cs_live_test_0001', url: 'https://checkout.stripe.com/c/pay/cs_live_test_0001' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await handleCreateStripeCheckoutSession(
+      checkoutRequest({ cookie, host: 'https://luminarasuite.com', origin: 'https://luminarasuite.com', body: { planId: 'growth' } }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers['Stripe-Version']).toBe(STRIPE_API_VERSION);
+    expect(headers['Idempotency-Key']).toBeTruthy();
+    const form = new URLSearchParams(String(init.body));
+    expect(form.get('invoice_creation[enabled]')).toBe('true');
+    expect(form.get('allow_promotion_codes')).toBe('true');
+    expect(form.get('client_reference_id')).toBe('fb:buyer1');
+    expect(form.get('payment_intent_data[metadata][planId]')).toBe('growth');
+  });
+
+  it('GET /api/stripe/session-status verifies ownership and returns credited invoice state', async () => {
+    const { env } = makeEnv({ ...PRODUCTION, STRIPE_CHECKOUT_LIVE: 'true' });
+    const { cookie } = await signIn(env);
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await deliver(env, paidSession({ sessionId: 'cs_live_owner_0001', userId: 'fb:buyer1', planId: 'starter', livemode: true }));
+
+    const bad = await worker.fetch(
+      new Request('https://luminarasuite.com/api/stripe/session-status?session_id=bad_id', {
+        headers: { cookie, 'cf-connecting-ip': '10.77.0.1' },
+      }),
+      env,
+      ctx,
+    );
+    expect(bad.status).toBe(400);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'cs_live_owner_0001',
+            status: 'complete',
+            payment_status: 'paid',
+            metadata: { accountId: 'fb:buyer1', userId: 'fb:buyer1', planId: 'starter' },
+            invoice: { hosted_invoice_url: 'https://invoice.stripe.com/i/acct_1/inv_1' },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const okRes = await worker.fetch(
+      new Request('https://luminarasuite.com/api/stripe/session-status?session_id=cs_live_owner_0001', {
+        headers: { cookie, 'cf-connecting-ip': '10.77.0.2' },
+      }),
+      env,
+      ctx,
+    );
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as {
+      ok: boolean;
+      credited: boolean;
+      planId: string;
+      invoiceUrl: string | null;
+    };
+    expect(okBody.ok).toBe(true);
+    expect(okBody.credited).toBe(true);
+    expect(okBody.planId).toBe('starter');
+    expect(okBody.invoiceUrl).toBe('https://invoice.stripe.com/i/acct_1/inv_1');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'cs_live_other_0001',
+            status: 'complete',
+            payment_status: 'paid',
+            metadata: { accountId: 'fb:someone_else', userId: 'fb:someone_else', planId: 'growth' },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const foreign = await worker.fetch(
+      new Request('https://luminarasuite.com/api/stripe/session-status?session_id=cs_live_other_0001', {
+        headers: { cookie, 'cf-connecting-ip': '10.77.0.3' },
+      }),
+      env,
+      ctx,
+    );
+    expect(foreign.status).toBe(403);
+  });
+
+  it('GET /api/billing/summary returns entitlements, budget runway, and payment history', async () => {
+    const { env } = makeEnv({ ...PRODUCTION, STRIPE_CHECKOUT_LIVE: 'true' });
+    const { cookie } = await signIn(env);
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await deliver(env, paidSession({ sessionId: 'cs_live_hist_0001', userId: 'fb:buyer1', planId: 'growth', livemode: true }));
+
+    const res = await worker.fetch(
+      new Request('https://luminarasuite.com/api/billing/summary', {
+        headers: { cookie, 'cf-connecting-ip': '10.77.0.4' },
+      }),
+      env,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      plan: string;
+      isPaid: boolean;
+      entitlements: { monthlyHostedCapCents: number; apiKeyRpmLimit: number };
+      budget: { capCents: number; usedCents: number; hardStopActive: boolean };
+      recentPayments: Array<{ sessionId: string; planId: string }>;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.plan).toBe('growth');
+    expect(body.isPaid).toBe(true);
+    expect(body.entitlements.monthlyHostedCapCents).toBe(5000);
+    expect(body.entitlements.apiKeyRpmLimit).toBe(180);
+    expect(body.budget.capCents).toBe(5000);
+    expect(body.budget.hardStopActive).toBe(false);
+    expect(body.recentPayments[0]?.sessionId).toBe('cs_live_hist_0001');
   });
 });
