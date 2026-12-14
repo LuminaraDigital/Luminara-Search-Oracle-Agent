@@ -188,6 +188,22 @@ describe('one place for a website', () => {
     expect(textInputs(html)[0]).toContain('aria-describedby="ob-command-hint"');
   });
 
+  it('with the stage off the website typed before is still in the box after "Audit another site"', async () => {
+    // The form leaves the screen while an audit is on it. What it holds belongs to Home, which stays.
+    const { StartForm } = await import('../components/orbit/ClassicHome');
+    const form = { site: 'acme.com', setSite: () => {}, problem: 'Enter a public website.', submit: () => {} };
+    const html = renderToStaticMarkup(createElement(StartForm, { form }));
+    expect(html).toMatch(/<input[^>]*id="ob-site"[^>]*value="acme\.com"/);
+    expect(html).toContain('<p id="ob-site-problem" class="ob-warn" role="alert">Enter a public website.</p>');
+    const home = read('components/orbit/ClassicHome.tsx');
+    const formSource = home.slice(home.indexOf('export const StartForm'), home.indexOf('export const ClassicHome'));
+    expect(formSource).not.toContain('useState');
+    const shell = read('components/orbit/OrbitShell.tsx');
+    const homeSource = shell.slice(shell.indexOf('export const Home'));
+    expect(homeSource).toContain('const startForm = useStartForm(initialUrl, onStart);');
+    expect(homeSource).toContain('{!audit && !stage && <StartForm form={startForm} />}');
+  });
+
   it('with the stage off the Home form is still the one input (there is no command bar)', async () => {
     const html = await renderShell({ stage: false });
     expect(textInputs(html)).toHaveLength(1);

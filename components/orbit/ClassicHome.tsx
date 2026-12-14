@@ -16,8 +16,18 @@ const CrewRow: React.FC<{ states: Record<TeammateId, CrewState>; say?: Partial<R
   </ul>
 );
 
-/** The audit form of the Home without the stage. With the stage on, the command bar takes the website. */
-export const StartForm: React.FC<{ initialUrl?: string; onStart: (url: string) => void }> = ({ initialUrl, onStart }) => {
+export interface StartFormState {
+  site: string;
+  setSite: (site: string) => void;
+  problem: string | null;
+  submit: (e: React.FormEvent) => void;
+}
+
+/**
+ * What the audit form holds. Home owns it, not the form: the form is not drawn while an audit is
+ * on screen, and the website typed before stays in the box when "Audit another site" brings it back.
+ */
+export function useStartForm(initialUrl: string | undefined, onStart: (url: string) => void): StartFormState {
   const [site, setSite] = useState(initialUrl ?? '');
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -28,7 +38,11 @@ export const StartForm: React.FC<{ initialUrl?: string; onStart: (url: string) =
     setProblem(null);
     onStart(site.trim());
   };
+  return { site, setSite, problem, submit };
+}
 
+/** The audit form of the Home without the stage. With the stage on, the command bar takes the website. */
+export const StartForm: React.FC<{ form: StartFormState }> = ({ form: { site, setSite, problem, submit } }) => {
   return (
     <form className="ob-card ob-start" onSubmit={submit} aria-labelledby="ob-start-title" noValidate>
       <h2 id="ob-start-title" className="ob-serif">Give Auditor your website</h2>

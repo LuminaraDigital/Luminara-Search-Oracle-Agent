@@ -7,7 +7,7 @@ import { McpApprovalDialog } from '../settings/McpApprovalDialog';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
-import { ClassicHome, StartForm } from './ClassicHome';
+import { ClassicHome, StartForm, useStartForm } from './ClassicHome';
 import { CommandBar } from './CommandBar';
 import { READ_REPORT_ID, ReceiptCard, type ReceiptData } from './ReceiptCard';
 import { ReportView } from './ReportView';
@@ -294,6 +294,7 @@ export const Home: React.FC<{
   /** Opens the Work panel: with the stage on, "See what happened" goes there. */
   onWatch: () => void;
 }> = ({ audit, events, phase, states, inbox, dnaName, initialUrl, inTelegram, reportShown, stage, onShowMe, onStart, onShowReport, onReset, onInbox, onWatch }) => {
+  const startForm = useStartForm(initialUrl, onStart);
   const openCount = inbox.open.length;
   const lines = useMemo(() => workLines(events), [events]);
   const last = lines[lines.length - 1];
@@ -305,7 +306,7 @@ export const Home: React.FC<{
   // audit form: with the stage on, the command bar is the one place a website goes.
   const body = (
     <>
-      {!audit && !stage && <StartForm initialUrl={initialUrl} onStart={onStart} />}
+      {!audit && !stage && <StartForm form={startForm} />}
 
       {/* With the stage on, the stage's own live line and the focused heading announce the result. */}
       <div role={stage ? undefined : 'status'} className="ob-result">
