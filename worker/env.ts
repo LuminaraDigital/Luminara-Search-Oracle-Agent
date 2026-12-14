@@ -249,6 +249,11 @@ export interface Env extends DataPlaneEnv {
    */
   SUITE_LSI_BRIDGE_ENABLED?: string;
   /**
+   * "true" opens the opt-in Suite workspace to LSI org link, the revocable MCP credential,
+   * and v2 handoff events. Absent and any other off value answer 404. Default "false".
+   */
+  SUITE_LSI_LINK_ENABLED?: string;
+  /**
    * Secret. HTTPS URL Suite posts signed events to. Set with `wrangler secret put SUITE_LSI_WEBHOOK_URL`.
    * Not a wrangler var. Query strings are refused.
    */

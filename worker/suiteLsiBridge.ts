@@ -8,6 +8,8 @@ import { flagEnabled } from './preprodFlags';
 import { readBody, safePublicUrl } from './security';
 import { cleanProposal } from '../services/visibilityWatch/changeCheck';
 import { parseSuiteLsiEvent, type ListingCreatedEvent, type SuiteLsiEvent } from '../services/suiteLsi/events';
+import type { SuiteEventV2 } from '../services/suiteLsi/eventsV2';
+import { acceptV2Event } from './suiteLsiLink';
 import { signSuiteEvent, SUITE_SIGNATURE_HEADER, verifySuiteSignature } from '../services/suiteLsi/signature';
 import { queueListingDraft } from './visibilityGrowth';
 import { json } from './workerUtils';
@@ -15,6 +17,7 @@ import { json } from './workerUtils';
 export type SuiteLsiEnv = {
   DB?: D1Database;
   SUITE_LSI_BRIDGE_ENABLED?: string;
+  SUITE_LSI_LINK_ENABLED?: string;
   SUITE_LSI_WEBHOOK_URL?: string;
   /** Signs posts to LSI. Same value as LSI SUITE_BRIDGE_INBOUND_SECRET. Falls back to SUITE_LSI_WEBHOOK_SECRET. */
   SUITE_LSI_OUTBOUND_SECRET?: string;
@@ -50,7 +53,7 @@ export type SendResult = { sent: true } | { sent: false; reason: 'disabled' | 'n
 
 export async function sendSuiteEvent(
   env: SuiteLsiEnv,
-  event: SuiteLsiEvent,
+  event: SuiteLsiEvent | SuiteEventV2,
   fetcher: typeof fetch = fetch,
 ): Promise<SendResult> {
   if (!suiteLsiBridgeEnabled(env)) return { sent: false, reason: 'disabled' };
@@ -109,7 +112,7 @@ export async function handleLsiInbound(request: Request, env: SuiteLsiEnv): Prom
   if (!ok) return json({ ok: false, error: 'Signature was rejected.', code: 'BAD_SIGNATURE' }, 401);
   const event = parseSuiteLsiEvent(body.value);
   if (!event || event.type !== 'lsi.listing_created') {
-    return json({ ok: false, error: 'This endpoint accepts lsi.listing_created.', code: 'BAD_EVENT' }, 400);
+    return acceptV2Event(env, body.text, body.value);
   }
   const accountId = event.org.suiteWorkspaceId ?? event.org.lsiOrgId;
   const known = await env.DB.prepare(`SELECT id FROM users WHERE account_id = ? LIMIT 1`).bind(accountId).first();

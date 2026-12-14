@@ -181,6 +181,7 @@ import { handleLaunchpadRoute } from './launchpadService';
 import { handleTrustReceiptsRoute, isTrustReceiptsEnabled, revokeGatewayIssuedReceipts, TrustReceiptsTableMissing } from './trustReceipts';
 import { handleCitationWatchRoute, runCitationWatchTick } from './citationWatch';
 import { handleLsiInbound } from './suiteLsiBridge';
+import { handleSuiteLsiLinkRoute } from './suiteLsiLink';
 import { handleVisibilityWatchRoute, runVisibilityWatchTick, visibilityApiEnabled } from './visibilityWatch';
 import { handleVisibilityCrewRoute, visibilityCrewEnabled } from './visibilityCrew';
 import { handlePublicScorecard, handleVisibilityGrowthRoute, visibilityGrowthEnabled } from './visibilityGrowth';
@@ -2029,6 +2030,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const hit = limited('lsi_inbound', 60);
     if (hit) return hit;
     return withCors(handleLsiInbound(request, env));
+  }
+  if (path === '/lsi/links' || path.startsWith('/lsi/links/')) {
+    const hit = limited('lsi_link', 30);
+    if (hit) return hit;
+    if (path === '/lsi/links/redeem') return withCors(handleSuiteLsiLinkRoute(request, env, null, path));
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleSuiteLsiLinkRoute(request, env, who.user, path));
   }
 
   if (path === '/citation-watches' || path.startsWith('/citation-watches/')) {

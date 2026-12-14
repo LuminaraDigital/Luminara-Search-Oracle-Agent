@@ -114,6 +114,17 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   { key: 'visibilityReferralSignups', table: 'visibility_referral_signups' },
   { key: 'visibilityAgentTemplates', table: 'visibility_agent_templates' },
   { key: 'visibilityListingDrafts', table: 'visibility_listing_drafts' },
+  {
+    key: 'suiteLsiLinks',
+    table: 'suite_lsi_links',
+    columns: 'id, lsi_org_id, status, consented_at, revoked_at, monthly_cap, created_at',
+  },
+  {
+    key: 'suiteLsiCredentials',
+    table: 'suite_lsi_credentials',
+    columns: 'id, link_id, lsi_org_id, scopes, monthly_cap, calls_used, period_key, revoked_at, created_at',
+  },
+  { key: 'suiteLsiReceipts', table: 'suite_lsi_receipts', columns: 'id, event_id, direction, event_type, created_at' },
   { key: 'trainingConsent', table: 'training_consent', columns: 'opt_in, updated_at' },
   {
     key: 'trainingTraceRefs',
@@ -184,6 +195,9 @@ export const ERASED_TABLES = [
   'visibility_watch_spend',
   'visibility_watches',
   'lsi_inbound_events',
+  'suite_lsi_receipts',
+  'suite_lsi_credentials',
+  'suite_lsi_links',
   'visibility_briefings',
   'visibility_crew_log',
   'visibility_listing_drafts',
