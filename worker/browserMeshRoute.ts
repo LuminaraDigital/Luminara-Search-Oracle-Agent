@@ -24,7 +24,9 @@ const ALLOWED_RPC_METHODS = new Set([
   'assist',
   'screenshot',
   'rendered_audit',
+  'fetch_spill',
   'bot_screens',
+  'select_bot',
   'takeover',
   'resume_from_takeover',
   'approve_mutation',
@@ -244,7 +246,11 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
   }
 
   if (path === '/browser/rendered-audit' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as { url?: string; keep_open?: boolean };
+    const body = (await request.json().catch(() => ({}))) as {
+      url?: string;
+      keep_open?: boolean;
+      include_screenshot?: boolean;
+    };
     const rawUrl = String(body.url || '').trim();
     const host = safePublicHostname(rawUrl);
     if (!host) {
@@ -253,7 +259,14 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
     const normalizedUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://') ? rawUrl : `https://${host}`;
     const res = await meshFetch(env, accountId, `/mesh/node/${encodeURIComponent(rec.nodeId)}/rpc`, {
       method: 'POST',
-      body: JSON.stringify({ method: 'rendered_audit', params: { url: normalizedUrl, keep_open: Boolean(body.keep_open) } }),
+      body: JSON.stringify({
+        method: 'rendered_audit',
+        params: {
+          url: normalizedUrl,
+          keep_open: Boolean(body.keep_open),
+          include_screenshot: body.include_screenshot !== false,
+        },
+      }),
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     return json(data, res.status);
