@@ -39,11 +39,18 @@ describe('the Work panel below wide screens', () => {
     expect(html).toContain('<dialog id="ob-work-sheet" class="ob-sheet"');
     expect(html).not.toContain('<aside class="ob-work');
     expect(html).not.toContain('ob-strip');
-    // The sheet holds the panel's own words and a way out.
+    // Closed, the sheet holds only its way out: the panel's words are drawn when it opens.
     const sheet = html.slice(html.indexOf('<dialog'), html.indexOf('</dialog>'));
-    expect(sheet).toContain('Watch it work');
     expect(sheet).toContain('>Close</button>');
     expect(sheet).toContain('aria-labelledby="ob-work-title"');
+    expect(sheet).not.toContain('Watch it work');
+  });
+
+  it('the sheet draws its body only while open, so nothing in a closed sheet types or announces', async () => {
+    const { WorkSheet } = await import('../components/orbit/WorkSheet');
+    const sheet = (open: boolean) => renderToStaticMarkup(createElement(WorkSheet, { open, onClose: () => {}, opener: { current: null } }, 'the panel body'));
+    expect(sheet(true)).toContain('<div class="ob-sheet-body">the panel body</div>');
+    expect(sheet(false)).toContain('<div class="ob-sheet-body"></div>');
   });
 
   it('stays docked beside the page on a wide screen', async () => {
@@ -65,10 +72,12 @@ describe('the Work panel below wide screens', () => {
     expect(stripWords('report', 'acme.com', 4)).toEqual({ text: 'Report ready for acme.com', detail: null, action: 'See the work' });
     expect(stripWords('no_report', 'acme.com', 1).text).toBe('No report for acme.com this time');
     const { LiveStrip } = await import('../components/orbit/WorkSheet');
-    const html = renderToStaticMarkup(createElement(LiveStrip, { phase: 'running', host: 'acme.com', stepsDone: 2, open: false, onOpen: () => {} }));
+    const html = renderToStaticMarkup(createElement(LiveStrip, { phase: 'running', host: 'acme.com', stepsDone: 2, open: false, onOpen: () => {}, buttonRef: null }));
     expect(html).toMatch(/^<button type="button" class="ob-strip" aria-haspopup="dialog" aria-expanded="false" aria-controls="ob-work-sheet">/);
     expect(html).toContain('Auditing acme.com');
     expect(html).toContain('2 of 4 steps');
+    // With the panel out of the page, the strip's line is the one a screen reader hears change.
+    expect(html).toContain('<span class="ob-strip-text" aria-live="polite">');
     // The mark on the strip is a still one: it carries no character class for the motion rules to match.
     expect(html).not.toMatch(/ob-crew--(auditor|fixer|coach)/);
   });
@@ -77,6 +86,13 @@ describe('the Work panel below wide screens', () => {
     const shell = read('components/orbit/OrbitShell.tsx');
     expect(shell).toContain("{narrow && audit && phase !== 'idle' && (");
     expect(shell).toContain('useNarrow(stage)');
+    // Back on a wide screen the sheet state is cleared, so it cannot reopen by itself on the next resize.
+    expect(shell).toMatch(/useEffect\(\(\) => \{\s*if \(!narrow\) setWorkOpen\(false\);\s*\}, \[narrow\]\);/);
+    // Focus goes back to the strip on close, also where a pressed button never took focus.
+    const sheet = read('components/orbit/WorkSheet.tsx');
+    expect(sheet).toContain('opener.current?.focus();');
+    expect(shell).toContain('opener={strip}');
+    expect(shell).toContain('buttonRef={strip}');
   });
 
   it('layout rules: one strip row above the page, a sheet on phones, a side drawer from 640px, no docked row', () => {
@@ -102,6 +118,9 @@ describe('the Work panel below wide screens', () => {
     const tg = read('components/orbit/orbitTelegram.css');
     expect(tg).toMatch(/\.ob-app--tg \.ob-sheet-body \{\s*padding-bottom: calc\(24px \+ var\(--tg-viewport-safe-area-inset-bottom/);
     expect(tg).toMatch(/\.ob-app--tg \.ob-sheet \{\s*max-height: calc\(86dvh - var\(--tg-viewport-safe-area-inset-top/);
+    for (const side of ['left', 'right']) {
+      expect(tg, side).toMatch(new RegExp(`\\.ob-app--tg \\.ob-sheet \\{[^}]*padding-${side}: calc\\(var\\(--tg-viewport-safe-area-inset-${side}`));
+    }
   });
 });
 

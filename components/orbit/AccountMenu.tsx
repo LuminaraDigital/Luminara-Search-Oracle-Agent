@@ -29,7 +29,12 @@ export const AccountMenu: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [open]);
 
   return (
-    <div className="ob-account-menu" ref={root}>
+    <div
+      className="ob-account-menu"
+      ref={root}
+      // Tabbing on past the list closes it. A press that moves focus nowhere is left to the handler above.
+      onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+    >
       <button
         ref={button}
         type="button"

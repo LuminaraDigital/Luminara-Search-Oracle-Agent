@@ -15,12 +15,14 @@ export const LiveStrip: React.FC<{
   stepsDone: number;
   open: boolean;
   onOpen: () => void;
-}> = ({ phase, host, stepsDone, open, onOpen }) => {
+  buttonRef: React.Ref<HTMLButtonElement>;
+}> = ({ phase, host, stepsDone, open, onOpen, buttonRef }) => {
   const words = stripWords(phase, host, stepsDone);
   return (
-    <button type="button" className="ob-strip" aria-haspopup="dialog" aria-expanded={open} aria-controls={WORK_SHEET_ID} onClick={onOpen}>
+    <button ref={buttonRef} type="button" className="ob-strip" aria-haspopup="dialog" aria-expanded={open} aria-controls={WORK_SHEET_ID} onClick={onOpen}>
       <CrewMark id="auditor" name="Auditor" state={phase === 'running' ? 'working' : 'resting'} size={24} decorative />
-      <span className="ob-strip-text">
+      {/* The panel's own progress line is out of the page here, so the strip is what gets announced. */}
+      <span className="ob-strip-text" aria-live="polite">
         {words.text}
         {words.detail && <span className="ob-muted"> · {words.detail}</span>}
       </span>
@@ -31,10 +33,17 @@ export const LiveStrip: React.FC<{
 
 /**
  * The Work panel as a sheet (phones) or a side drawer (from 640px). A modal dialog, so the
- * browser keeps focus inside it, closes it on Esc and hands focus back to what opened it.
+ * browser keeps focus inside it and closes it on Esc. Its body is drawn only while it is open.
+ * `opener` is the strip: focus goes back to it on close, also where a pressed button never took focus.
  */
-export const WorkSheet: React.FC<{ open: boolean; onClose: () => void; children: React.ReactNode }> = ({ open, onClose, children }) => {
+export const WorkSheet: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  opener: React.RefObject<HTMLButtonElement | null>;
+  children: React.ReactNode;
+}> = ({ open, onClose, opener, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
   useEffect(() => {
     const el = ref.current;
     if (!el || Boolean(el.open) === open) return;
@@ -42,9 +51,12 @@ export const WorkSheet: React.FC<{ open: boolean; onClose: () => void; children:
     if (open) {
       if (typeof el.showModal === 'function') el.showModal();
       else el.setAttribute('open', '');
-    } else if (typeof el.close === 'function') el.close();
+      return;
+    }
+    if (typeof el.close === 'function') el.close();
     else el.removeAttribute('open');
-  }, [open]);
+    opener.current?.focus();
+  }, [open, opener]);
   return (
     <dialog
       ref={ref}
@@ -54,13 +66,15 @@ export const WorkSheet: React.FC<{ open: boolean; onClose: () => void; children:
       // Esc: close through our own state at once. The browser's close event can wait for the next frame.
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClose={onClose}
-      // A press on the dimmed page behind the sheet lands on the dialog itself.
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      // A press on the dimmed page behind the sheet lands on the dialog itself. One that began
+      // inside (selecting text, a drag) and only ended out there does not close it.
+      onPointerDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (pressedOutside.current && e.target === e.currentTarget) onClose(); }}
     >
       <div className="ob-sheet-bar">
         <button type="button" className="ob-btn" onClick={onClose}>Close</button>
       </div>
-      <div className="ob-sheet-body">{children}</div>
+      <div className="ob-sheet-body">{open && children}</div>
     </dialog>
   );
 };

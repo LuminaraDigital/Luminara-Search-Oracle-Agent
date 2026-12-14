@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './orbit.css';
 import './orbitStage.css';
 import './orbitTelegram.css';
@@ -77,6 +77,11 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   const week = useWeekTiles(stage);
   const narrow = useNarrow(stage);
   const [workOpen, setWorkOpen] = useState(false);
+  const strip = useRef<HTMLButtonElement>(null);
+  // Docked again on a wide screen: a later narrow layout must not reopen the sheet unasked.
+  useEffect(() => {
+    if (!narrow) setWorkOpen(false);
+  }, [narrow]);
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
   useDesktopFocusAsk(focusAskInput);
 
@@ -154,7 +159,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       </aside>
 
       {narrow && audit && phase !== 'idle' && (
-        <LiveStrip phase={phase} host={hostOf(audit.url)} stepsDone={stepsDone(events, phase)} open={workOpen} onOpen={() => setWorkOpen(true)} />
+        <LiveStrip phase={phase} host={hostOf(audit.url)} stepsDone={stepsDone(events, phase)} open={workOpen} onOpen={() => setWorkOpen(true)} buttonRef={strip} />
       )}
 
       <main id="ob-main" className="ob-main" tabIndex={-1}>
@@ -213,7 +218,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       </main>
 
       {narrow ? (
-        <WorkSheet open={workOpen} onClose={() => setWorkOpen(false)}>
+        <WorkSheet open={workOpen} onClose={() => setWorkOpen(false)} opener={strip}>
           <WorkBody events={events} phase={phase} url={audit?.url ?? null} stage={workStage} />
         </WorkSheet>
       ) : (
