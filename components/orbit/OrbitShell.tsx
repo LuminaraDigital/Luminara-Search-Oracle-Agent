@@ -16,7 +16,7 @@ import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
 import { LiveStrip, WorkSheet } from './WorkSheet';
 import { AccountMenu } from './AccountMenu';
 import { engineHidden, narrowNow, useNarrow } from './orbitLayout';
-import { useResultFocus } from './orbitResultFocus';
+import { useFocusReturn, useResultFocus } from './orbitResultFocus';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
 import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
@@ -127,15 +127,8 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
   // The Orbit report screen takes Home's place while it is open (stage only).
   const report = stage && place === 'home' && reportShown && audit?.outcome?.kind === 'report' ? audit.outcome : null;
-  const reportOpen = report !== null;
-  const reportWasOpen = useRef(false);
   // Closing the report puts focus back on the receipt button that opened it.
-  useEffect(() => {
-    if (reportOpen) { reportWasOpen.current = true; return; }
-    if (!reportWasOpen.current) return;
-    reportWasOpen.current = false;
-    document.getElementById(READ_REPORT_ID)?.focus();
-  }, [reportOpen]);
+  useFocusReturn(report !== null, READ_REPORT_ID);
 
   const focus = inTelegram ? telegramMotionFocus(states) : null;
   // The same buttons sit in the side rail and in the phone's tab bar.
@@ -222,7 +215,8 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         )}
 
         {/* The classic audit engine runs here for the whole run. With the stage on it is never shown:
-            Orbit draws the result itself. Without the stage it is shown only when asked for. */}
+            Orbit draws the result itself. Without the stage it is shown only when asked for.
+            data-classic has no styles: it names the engine's one mount point for the tests. */}
         {audit && (
           <div className="ob-classic-audit" data-classic="engine" hidden={engineHidden(stage, place === 'home', reportShown)}>
             <InstantAuditView

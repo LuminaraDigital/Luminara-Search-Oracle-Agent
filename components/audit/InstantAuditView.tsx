@@ -9,7 +9,7 @@ import { ReportDisplay } from './ReportDisplay';
 import { WeeklyDecisionCard } from './WeeklyDecisionCard';
 import { PageSpeedPanel } from './PageSpeedPanel';
 import { GscPanel } from './GscPanel';
-import { pickPrimaryFinding, readLastBoardDomain } from '../../services/audit/findingBoardService';
+import { pickPrimaryFinding, readLastBoardDomain, type BoardFinding } from '../../services/audit/findingBoardService';
 import { PastReports } from './PastReports';
 import { focusLabel, focusTip } from '../../services/audit/focusLabel';
 import { auditReportHash, publishReportHash } from '../../services/audit/auditReportUrl';
@@ -103,7 +103,7 @@ export type InstantAuditOutcome =
       pagesRead: number;
       checkedAt: string;
       /** The findings this run put on the board. Empty when it recorded none or the board could not be read. */
-      findings: import('../../services/audit/findingBoardService').BoardFinding[];
+      findings: BoardFinding[];
       /** What this run measured, as the scout card states it. A badge that was not measured says so and has no value. */
       measured: GuestScoutSummary['badges'];
       /** The AI crawler file checks from this run: the classic report draws its crawler fixes from these. */
@@ -382,7 +382,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       }
 
       // A run that did not measure the site must not feed the findings board or the Weekly Decision card.
-      let boarded: import('../../services/audit/findingBoardService').BoardFinding[] = [];
+      let boarded: BoardFinding[] = [];
       if (degraded) {
         setBoardFindings([]);
       } else {

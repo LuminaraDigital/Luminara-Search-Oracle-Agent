@@ -1,9 +1,9 @@
 /**
  * What the Orbit report screen says (ReportView.tsx), built only from what the audit handed over
  * when it settled: its measured badges, the findings it put on the board, its AI crawler file
- * checks, and its sources. The
- * wording helpers are the classic report's own, so a finding reads the same in both places. A
- * value the run did not measure reads "not measured"; nothing here is worked out or written for effect.
+ * checks, and its sources. The wording helpers are the classic report's own, so a finding reads
+ * the same in both places. A value the run did not measure reads "not measured"; nothing here is
+ * worked out or written for effect.
  */
 import type { InstantAuditOutcome } from '../audit/InstantAuditView';
 import { checkFixTitle, findingFix, findingWhy, isDowngradedFinding, pickPrimaryFinding, unmeasuredNote } from '../../services/audit/reportBlocks';

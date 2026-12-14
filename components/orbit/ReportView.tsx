@@ -3,13 +3,7 @@ import './orbitReport.css';
 import { openExternalLink } from '../../services/telegram/tma';
 import { NOT_MEASURED, TOP_FINDINGS, reportModel, type ReportModel, type ReportOutcome } from './orbitReport';
 
-/**
- * The finished audit as an Orbit screen (stage only). It takes Home's place while it is open, so
- * the classic report is never drawn inside Orbit: the classic engine stays mounted and hidden.
- * Order: what was measured, then the findings with their evidence and the AI crawler file fixes,
- * then the sources. Everything
- * comes from orbitReport.ts, which reads only what the audit handed over.
- */
+/** One fix in the list: a board finding with its evidence, or an AI crawler file fix. */
 const Finding: React.FC<{ finding: ReportModel['findings'][number] }> = ({ finding }) => (finding.kind === 'crawler' ? (
   <li className="ob-finding">
     <h3>
@@ -41,6 +35,12 @@ const Finding: React.FC<{ finding: ReportModel['findings'][number] }> = ({ findi
   </li>
 ));
 
+/**
+ * The finished audit as an Orbit screen (stage only). It takes Home's place while it is open, so
+ * the classic report is never drawn inside Orbit: the classic engine stays mounted and hidden.
+ * Order: what was measured, then the findings with their evidence and the AI crawler file fixes,
+ * then the sources. Everything comes from orbitReport.ts, which reads only what the audit handed over.
+ */
 export const ReportView: React.FC<{
   report: ReportOutcome;
   dnaName?: string;

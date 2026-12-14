@@ -37,3 +37,14 @@ export function useResultFocus(settledKey: number | null, dialogOpen: boolean): 
     if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shown.current = settledKey;
   }, [settledKey, dialogOpen]);
 }
+
+/** When `open` turns false again, focus goes back to the control that opened it. */
+export function useFocusReturn(open: boolean, openerId: string): void {
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    document.getElementById(openerId)?.focus();
+  }, [open, openerId]);
+}
