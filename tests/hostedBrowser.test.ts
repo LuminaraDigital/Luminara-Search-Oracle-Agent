@@ -3,12 +3,34 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { BrowserVMView } from '../components/suite/BrowserVMView';
 import { executeBrowserActionTool } from '../services/browserAction';
-import { robotsAllows } from '../services/browserAction/hostedBrowser';
+import { hostedApiBase, hostedBrowserConfigured, readHostedPage, robotsAllows } from '../services/browserAction/hostedBrowser';
 import { handleBrowserMeshRoute, resolveAccountBrowserMesh } from '../worker/browserMeshRoute';
 import { createTelegramSessionToken } from '../worker/telegramAuth';
 import type { Env } from '../worker/env';
 
 const KEY = 'hosted-browser-api-key';
+
+function contentsBody(title: string, text: string) {
+  return JSON.stringify({
+    requestId: 'req-test',
+    results: [{
+      id: 'https://acme.io/',
+      url: 'https://acme.io/',
+      title,
+      text,
+      citation_envelope: {
+        signature_scheme: 'LUM-SIG-V2',
+        digest: 'abc',
+        signature: 'lum-hmac256:key:abcd',
+        url: 'https://acme.io/',
+        content_sha256: 'hash',
+        trust_score: 0.7,
+        retrieved_at: '2026-12-14T00:00:00.000Z',
+      },
+    }],
+    statuses: [{ id: 'https://acme.io/', status: 'success' }],
+  });
+}
 
 function fetchMock(handler: (url: string, init?: RequestInit) => Response) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -58,7 +80,7 @@ describe('hosted Luminara Browser fallback', () => {
   it('uses the hosted API for browse_observe when no node is paired', async () => {
     const fetcher = fetchMock((url) => {
       if (url.endsWith('/robots.txt')) return new Response('missing', { status: 404 });
-      if (url.endsWith('/v1/contents')) return new Response(JSON.stringify({ title: 'Acme', text: 'Measured page text' }), { status: 200 });
+      if (url.endsWith('/v1/contents')) return new Response(contentsBody('Acme', 'Measured page text'), { status: 200 });
       return new Response('no', { status: 404 });
     });
     vi.stubGlobal('fetch', fetcher);
@@ -86,8 +108,10 @@ describe('hosted Luminara Browser fallback', () => {
     expect(result.structuredContent?.measurementStatus).toBe('measured');
     expect(result.structuredContent?.sessionId).toBe('hosted');
     const contents = fetcher.mock.calls.find((call) => String(call[0]).includes('/v1/contents'));
-    const headers = new Headers((contents?.[1] as RequestInit | undefined)?.headers);
+    const init = contents?.[1] as RequestInit | undefined;
+    const headers = new Headers(init?.headers);
     expect(headers.get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(JSON.parse(String(init?.body))).toEqual({ urls: ['https://acme.io/'] });
     vi.unstubAllGlobals();
   });
 
@@ -104,7 +128,7 @@ describe('hosted Luminara Browser fallback', () => {
     const headers = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };
     const fetcher = fetchMock((url) => {
       if (url.endsWith('/robots.txt')) return new Response('gone', { status: 404 });
-      if (url.endsWith('/v1/contents')) return new Response(JSON.stringify({ title: 'Example', text: 'Rendered hosted text' }), { status: 200 });
+      if (url.endsWith('/v1/contents')) return new Response(contentsBody('Example', 'Rendered hosted text'), { status: 200 });
       return new Response('no', { status: 404 });
     });
     vi.stubGlobal('fetch', fetcher);
@@ -127,11 +151,66 @@ describe('hosted Luminara Browser fallback', () => {
       env,
       '/browser/rendered-audit',
     );
-    const auditJson = (await audit.json()) as { source: string; measurementStatus: string; text_excerpt: string };
+    const auditJson = (await audit.json()) as { source: string; measurementStatus: string; text_excerpt: string; cited: boolean };
     expect(auditJson.source).toBe('hosted_api');
     expect(auditJson.measurementStatus).toBe('measured');
     expect(auditJson.text_excerpt).toContain('Rendered hosted text');
+    expect(auditJson.cited).toBe(true);
     vi.unstubAllGlobals();
+  });
+
+  it('reads title and text from results and keeps a LUM-SIG-V2 citation', async () => {
+    const fetcher = fetchMock((url, init) => {
+      if (url.endsWith('/robots.txt')) return new Response('missing', { status: 404 });
+      expect(JSON.parse(String(init?.body))).toEqual({ urls: ['https://acme.io/pricing'] });
+      return new Response(JSON.stringify({
+        title: 'Ignore top level',
+        text: 'Ignore top level',
+        results: [{
+          title: 'Pricing',
+          text: 'Measured page text',
+          citation_envelope: {
+            signature_scheme: 'LUM-SIG-V2',
+            signature: 'lum-hmac256:key:abcd',
+            url: 'https://acme.io/pricing',
+            content_sha256: 'page-hash',
+            retrieved_at: '2026-12-14T00:00:00.000Z',
+          },
+        }],
+      }), { status: 200 });
+    });
+    const page = await readHostedPage({
+      LUMINARA_BROWSER_RUNS_ENABLED: 'true',
+      LUMINARA_BROWSER_API_KEY: KEY,
+      LUMINARA_BROWSER_API_URL: 'https://browser.example',
+    }, 'https://acme.io/pricing', fetcher);
+    expect(page).toMatchObject({
+      verdict: 'measured',
+      title: 'Pricing',
+      text: 'Measured page text',
+      citation: {
+        scheme: 'LUM-SIG-V2',
+        url: 'https://acme.io/pricing',
+        contentSha256: 'page-hash',
+        retrievedAt: '2026-12-14T00:00:00.000Z',
+      },
+    });
+  });
+
+  it('refuses the production browser host when ENVIRONMENT is staging', () => {
+    const staging = {
+      ENVIRONMENT: 'staging',
+      LUMINARA_BROWSER_RUNS_ENABLED: 'true',
+      LUMINARA_BROWSER_API_KEY: KEY,
+    };
+    expect(hostedApiBase(staging)).toBeNull();
+    expect(hostedBrowserConfigured(staging)).toBe(false);
+    expect(hostedApiBase({ ...staging, LUMINARA_BROWSER_API_URL: 'https://browser.luminarasuite.com' })).toBeNull();
+    expect(hostedApiBase({ ...staging, LUMINARA_BROWSER_API_URL: 'https://browser.luminarasuite.com/v1' })).toBeNull();
+    expect(hostedApiBase({ ...staging, LUMINARA_BROWSER_API_URL: 'https://luminara-browser-staging.example.workers.dev' })).toBe(
+      'https://luminara-browser-staging.example.workers.dev',
+    );
+    expect(hostedApiBase({ LUMINARA_BROWSER_API_KEY: KEY })).toBe('https://browser.luminarasuite.com');
   });
 
   it('shows the hosted fallback sentence in the Browser VM screen', () => {

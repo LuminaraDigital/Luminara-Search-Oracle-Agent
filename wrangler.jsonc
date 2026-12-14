@@ -306,6 +306,8 @@
         "binding": "AI"
       },
       "services": [
+        // Still the production worker name. Browser staging is luminara-browser-staging and is deployed only on request.
+        // A binding to a worker that is not deployed fails the next staging deploy, so this name is unchanged.
         { "binding": "LUMINARA_BROWSER", "service": "luminara-browser" }
       ],
       "vars": {
@@ -400,6 +402,8 @@
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
+        // Mesh relay only. The hosted /v1 client does not read this. Staging must set LUMINARA_BROWSER_API_URL
+        // to a non-production origin before LUMINARA_BROWSER_RUNS_ENABLED is turned on.
         "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
       }
     },

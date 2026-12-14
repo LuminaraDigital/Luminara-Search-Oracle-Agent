@@ -355,7 +355,11 @@ export interface Env extends DataPlaneEnv {
   LUMINARA_BROWSER_RUNS_ENABLED?: string;
   /** Secret. Bearer token for the hosted browser API. `wrangler secret put LUMINARA_BROWSER_API_KEY`. */
   LUMINARA_BROWSER_API_KEY?: string;
-  /** Optional https origin. Unset uses https://browser.luminarasuite.com. */
+  /**
+   * Optional https origin for POST /v1/contents.
+   * Unset uses https://browser.luminarasuite.com, except when ENVIRONMENT is staging.
+   * Staging must set this to a non-production https origin. The production host is refused.
+   */
   LUMINARA_BROWSER_API_URL?: string;
   /**
    * Search Console OAuth. Off until Google verifies the read-only scope.

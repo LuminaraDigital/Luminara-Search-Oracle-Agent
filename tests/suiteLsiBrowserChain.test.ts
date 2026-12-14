@@ -93,11 +93,30 @@ describe('suite, lsi and hosted browser chain', () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/robots.txt')) return new Response('missing', { status: 404 });
-      if (url.endsWith('/v1/contents')) return new Response(JSON.stringify({ title: 'Acme', text: 'Hosted chain text' }), { status: 200 });
+      if (url.endsWith('/v1/contents')) {
+        return new Response(JSON.stringify({
+          results: [{
+            title: 'Acme',
+            text: 'Hosted chain text',
+            citation_envelope: {
+              signature_scheme: 'LUM-SIG-V2',
+              signature: 'lum-hmac256:key:abcd',
+              url: 'https://acme.io/',
+              content_sha256: 'chain-hash',
+              retrieved_at: '2026-12-14T00:00:00.000Z',
+            },
+          }],
+        }), { status: 200 });
+      }
       return new Response('no', { status: 404 });
     });
     const page = await readHostedPage(env, 'https://acme.io/', fetcher);
-    expect(page).toMatchObject({ source: 'hosted_api', verdict: 'measured', text: 'Hosted chain text' });
+    expect(page).toMatchObject({
+      source: 'hosted_api',
+      verdict: 'measured',
+      text: 'Hosted chain text',
+      citation: { contentSha256: 'chain-hash' },
+    });
 
     await handleSuiteLsiLinkRoute(
       new Request(`http://localhost/api/lsi/links/${createdBody.id}/unlink`, { method: 'POST' }),

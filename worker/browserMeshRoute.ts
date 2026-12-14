@@ -302,5 +302,9 @@ async function hostedRenderedAudit(request: Request, env: Env): Promise<Response
     url: normalizedUrl,
     title: page.title,
     text_excerpt: page.text.slice(0, 2000),
+    cited: Boolean(page.citation),
+    ...(page.citation
+      ? { citation: { url: page.citation.url, contentSha256: page.citation.contentSha256, retrievedAt: page.citation.retrievedAt } }
+      : {}),
   });
 }

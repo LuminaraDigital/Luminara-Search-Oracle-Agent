@@ -2,13 +2,26 @@
  * Hosted Luminara Browser /v1 client. Used only when no desktop node is paired
  * and LUMINARA_BROWSER_RUNS_ENABLED is on. robots.txt is checked first.
  * A disallow or an unreadable robots file does not call the API.
+ * POST /v1/contents sends { urls } (one page) and reads title and text from results[0].
+ * ENVIRONMENT=staging never uses https://browser.luminarasuite.com: set LUMINARA_BROWSER_API_URL to another https origin.
  */
 import { flagEnabled } from '../../worker/preprodFlags';
 
+const PROD_BROWSER_HOST = 'browser.luminarasuite.com';
+
 export type HostedEnv = {
+  ENVIRONMENT?: string;
   LUMINARA_BROWSER_RUNS_ENABLED?: string;
   LUMINARA_BROWSER_API_URL?: string;
   LUMINARA_BROWSER_API_KEY?: string;
+};
+
+/** Fields copied from Browser's citation_envelope. The signature stays on Browser: Suite has no citation secret. */
+export type HostedCitation = {
+  scheme: 'LUM-SIG-V2';
+  url: string;
+  contentSha256: string;
+  retrievedAt: string;
 };
 
 export type HostedPage = {
@@ -16,25 +29,34 @@ export type HostedPage = {
   verdict: 'measured' | 'disallow' | 'unread' | 'unavailable';
   title: string;
   text: string;
+  citation?: HostedCitation;
 };
 
 export function browserRunsEnabled(env: { LUMINARA_BROWSER_RUNS_ENABLED?: string }): boolean {
   return flagEnabled(env.LUMINARA_BROWSER_RUNS_ENABLED);
 }
 
-export function hostedBrowserConfigured(env: HostedEnv): boolean {
-  return browserRunsEnabled(env) && String(env.LUMINARA_BROWSER_API_KEY || '').trim().length >= 16;
+function isStaging(env: HostedEnv): boolean {
+  return String(env.ENVIRONMENT || '').trim().toLowerCase() === 'staging';
 }
 
 export function hostedApiBase(env: HostedEnv): string | null {
-  const raw = String(env.LUMINARA_BROWSER_API_URL || 'https://browser.luminarasuite.com').trim();
+  const configured = String(env.LUMINARA_BROWSER_API_URL || '').trim();
+  const raw = configured || (isStaging(env) ? '' : `https://${PROD_BROWSER_HOST}`);
+  if (!raw) return null;
   try {
     const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (isStaging(env) && host === PROD_BROWSER_HOST) return null;
     return url.origin;
   } catch {
     return null;
   }
+}
+
+export function hostedBrowserConfigured(env: HostedEnv): boolean {
+  return browserRunsEnabled(env) && String(env.LUMINARA_BROWSER_API_KEY || '').trim().length >= 16 && hostedApiBase(env) !== null;
 }
 
 /** True when no matching Disallow rule covers the path for * or LuminaraSuite. */
@@ -82,14 +104,38 @@ export async function readHostedPage(env: HostedEnv, pageUrl: string, fetcher: t
   const res = await fetcher(`${base}/v1/contents`, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ url: pageUrl }),
+    body: JSON.stringify({ urls: [pageUrl] }),
   }).catch(() => null);
   if (!res?.ok) return empty('unavailable');
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  const title = typeof data.title === 'string' ? data.title : '';
-  const text = typeof data.text === 'string' ? data.text : typeof data.content === 'string' ? data.content : typeof data.markdown === 'string' ? data.markdown : '';
-  if (!text) return { source: 'hosted_api', verdict: 'unavailable', title, text: '' };
-  return { source: 'hosted_api', verdict: 'measured', title, text };
+  const page = pageFromContents(await res.json().catch(() => null));
+  if (!page) return empty('unavailable');
+  return { source: 'hosted_api', verdict: 'measured', title: page.title, text: page.text, citation: page.citation };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Browser (hosted_api.js runContents) puts title, text and citation_envelope on results[], not the top level. */
+function pageFromContents(data: unknown): { title: string; text: string; citation?: HostedCitation } | null {
+  if (!isRecord(data) || !Array.isArray(data.results)) return null;
+  const row = data.results[0];
+  if (!isRecord(row) || typeof row.text !== 'string' || !row.text) return null;
+  return { title: typeof row.title === 'string' ? row.title : '', text: row.text, citation: citationOf(row) };
+}
+
+function citationOf(row: Record<string, unknown>): HostedCitation | undefined {
+  if (!isRecord(row.citation_envelope)) return undefined;
+  const envelope = row.citation_envelope;
+  const url = envelope.url;
+  const contentSha256 = envelope.content_sha256;
+  const retrievedAt = envelope.retrieved_at;
+  const signature = envelope.signature;
+  if (envelope.signature_scheme !== 'LUM-SIG-V2') return undefined;
+  if (typeof url !== 'string' || !url || typeof contentSha256 !== 'string' || !contentSha256) return undefined;
+  if (typeof retrievedAt !== 'string' || !retrievedAt) return undefined;
+  if (typeof signature !== 'string' || !signature.startsWith('lum-hmac256:')) return undefined;
+  return { scheme: 'LUM-SIG-V2', url, contentSha256, retrievedAt };
 }
 
 export function hostedMeshTransport(env: HostedEnv, fetcher: typeof fetch = fetch): {
