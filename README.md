@@ -165,6 +165,7 @@ How to check it by hand: [`docs/verify/orbit.md`](docs/verify/orbit.md). The sha
 ## Reliability and quality
 
 - **CI on every PR and push:** secrets scan, env schema validation, typecheck, ESLint, Vitest with coverage thresholds, `npm audit`, production build, bundle secret-leak guard, smoke dry-run, Wrangler staging/production dry-run.
+- **Scoped API keys & Device CLI:** Free (`20` RPM, daily quota) and paid (`60`/`180`/`600` RPM, monthly USD hosted caps) `lm_live_*` keys plus `npm run cli -- login` (`RFC 8628` `/device` approval UI) and opt-in clean-room telemetry (`opt_in` OFF by default). Verify recipe: [`docs/verify/unified-api-flywheel.md`](docs/verify/unified-api-flywheel.md).
 - **Protected `main`:** pull requests required; force pushes and branch deletion blocked; CI status check required.
 - **Hosted Worker:** staging and production deploy workflows with live verification; see `.github/workflows/deploy-cloudflare.yml`.
 - **Honesty gates:** Labs and simulated metrics are labeled in the UI; audits report `not measured` when evidence is missing.

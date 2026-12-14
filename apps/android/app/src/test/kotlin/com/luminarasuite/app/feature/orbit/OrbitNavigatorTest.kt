@@ -77,4 +77,21 @@ class OrbitNavigatorTest {
         nav.back()
         assertEquals(Destination.Tab(OrbitPlace.TEAMMATES), nav.destination)
     }
+
+    @Test
+    fun openingBrowserVmSeedsUrlAndGoesBackOut() {
+        nav.openBrowserVm("  ")
+        assertEquals(Destination.Tool(OrbitTool.BROWSER_VM), nav.destination)
+        assertNull(nav.browserSeed)
+
+        nav.openBrowserVm("https://luminarasuite.com")
+        assertEquals(Destination.Tool(OrbitTool.BROWSER_VM), nav.destination)
+        assertEquals("https://luminarasuite.com", nav.browserSeed)
+
+        nav.browserSeedTaken()
+        assertNull(nav.browserSeed)
+
+        nav.back()
+        assertNull(nav.tool)
+    }
 }
