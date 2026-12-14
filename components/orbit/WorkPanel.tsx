@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import { CrewMark } from './Crew';
-import { STEP_LABELS, TEAMMATE_NAMES, hostOf, stepReached, workLines, type AuditPhase } from './orbitActivity';
+import { STEP_LABELS, TEAMMATE_NAMES, hostOf, stepReached, workLines, type AuditPhase, type WorkLine } from './orbitActivity';
 import { stepsDone as countStepsDone } from './orbitStage';
 import { TypedLine } from './TypedLine';
 import { WorkStory } from './WorkStory';
@@ -57,38 +57,44 @@ export const WorkBody: React.FC<WorkProps> = ({ events, phase, url, stage }) => 
         )}
         {stage && current && <TypedLine text={current.text} animate={stage.animate} live />}
       </header>
-      {stage && phase !== 'idle' && <WorkStory events={events} phase={phase} />}
-      {!stage && phase !== 'idle' && (
-        <ol className="ob-steps" aria-label="Audit steps">
-          {STEP_LABELS.map((label, i) => {
-            const state = i < stepsDone ? 'done' : phase === 'running' && i === step ? 'now' : 'todo';
-            return (
-              <li key={label} className={`ob-step ob-step--${state}`}>
-                {label}
-                <span className="ob-sr"> ({state === 'done' ? 'done' : state === 'now' ? 'in progress' : 'not started'})</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
       {phase === 'idle' && <p className="ob-muted ob-work-empty">Give Auditor a website and every step shows here as it happens.</p>}
-      {!stage && phase !== 'idle' && lines.length === 0 && <p className="ob-muted ob-work-empty">Starting…</p>}
-      {!stage && lines.length > 0 && (
-        <ol className="ob-ledger" aria-label="What the crew did">
-          {lines.map((line) => (
-            <li key={line.id} className={line.failed ? 'ob-line ob-line--failed' : 'ob-line'}>
-              <CrewMark id={line.teammate} name={TEAMMATE_NAMES[line.teammate]} state="resting" size={20} decorative />
-              <span className="ob-line-body">
-                <b>{TEAMMATE_NAMES[line.teammate]}</b> {line.text}
-                {line.evidence && <q className="ob-evidence">{line.evidence}</q>}
-              </span>
-              <time className="ob-time" dateTime={new Date(line.at).toISOString()}>
-                {new Date(line.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-              </time>
-            </li>
-          ))}
-        </ol>
-      )}
+      {phase !== 'idle' && (stage
+        ? <WorkStory events={events} phase={phase} />
+        : <FlatLedger lines={lines} phase={phase} step={step} stepsDone={stepsDone} />)}
     </>
   );
 };
+
+/** The run without the stage: the four steps, then every line with its clock time. */
+const FlatLedger: React.FC<{ lines: readonly WorkLine[]; phase: AuditPhase; step: number; stepsDone: number }> = ({ lines, phase, step, stepsDone }) => (
+  <>
+    <ol className="ob-steps" aria-label="Audit steps">
+      {STEP_LABELS.map((label, i) => {
+        const state = i < stepsDone ? 'done' : phase === 'running' && i === step ? 'now' : 'todo';
+        return (
+          <li key={label} className={`ob-step ob-step--${state}`}>
+            {label}
+            <span className="ob-sr"> ({state === 'done' ? 'done' : state === 'now' ? 'in progress' : 'not started'})</span>
+          </li>
+        );
+      })}
+    </ol>
+    {lines.length === 0 && <p className="ob-muted ob-work-empty">Starting…</p>}
+    {lines.length > 0 && (
+      <ol className="ob-ledger" aria-label="What the crew did">
+        {lines.map((line) => (
+          <li key={line.id} className={line.failed ? 'ob-line ob-line--failed' : 'ob-line'}>
+            <CrewMark id={line.teammate} name={TEAMMATE_NAMES[line.teammate]} state="resting" size={20} decorative />
+            <span className="ob-line-body">
+              <b>{TEAMMATE_NAMES[line.teammate]}</b> {line.text}
+              {line.evidence && <q className="ob-evidence">{line.evidence}</q>}
+            </span>
+            <time className="ob-time" dateTime={new Date(line.at).toISOString()}>
+              {new Date(line.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </time>
+          </li>
+        ))}
+      </ol>
+    )}
+  </>
+);
