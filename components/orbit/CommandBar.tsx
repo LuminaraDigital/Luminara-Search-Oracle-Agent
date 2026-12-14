@@ -24,6 +24,8 @@ export interface CommandBarProps {
  * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
  * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
  */
+export const COMMAND_INPUT_ID = 'ob-command-input';
+
 export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, busyHost, onAudit, onFix, onPlan, onWatch }) => {
   const [text, setText] = useState(initialText ?? '');
   const [problem, setProblem] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
 
   return (
     <form className={`ob-command${firstRun ? ' ob-command--first' : ''}`} onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
-      <label htmlFor="ob-command-input" className={firstRun ? 'ob-serif ob-command-label' : 'ob-sr'}>
+      <label htmlFor={COMMAND_INPUT_ID} className={firstRun ? 'ob-serif ob-command-label' : 'ob-sr'}>
         {firstRun ? 'Give Auditor your website' : `Tell ${teammate.name} what to do, or paste a website`}
       </label>
       {firstRun && <p id="ob-command-hint" className="ob-muted ob-command-hint">{AUDIT_PROMISE}</p>}
@@ -78,7 +80,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
       <div className="ob-pill">
         <CrewMark id={teammate.id} name={teammate.name} state={face} size={32} stage />
         <input
-          id="ob-command-input"
+          id={COMMAND_INPUT_ID}
           ref={input}
           type="text"
           inputMode="url"

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { CrewMark } from './Crew';
+import { COMMAND_INPUT_ID } from './CommandBar';
 import { STEP_LABELS, type AuditPhase } from './orbitActivity';
 
 export const WORK_SHEET_ID = 'ob-work-sheet';
@@ -45,10 +46,19 @@ export const LiveStrip: React.FC<{
   );
 };
 
+type FocusBack = Pick<HTMLElement, 'isConnected' | 'getClientRects' | 'focus'>;
+
+/** The first of these that is on the page and showing: where focus can go back to when the sheet closes. */
+export function focusBackTarget(candidates: ReadonlyArray<FocusBack | null | undefined>): FocusBack | null {
+  return candidates.find((el): el is FocusBack => Boolean(el && el.isConnected && el.getClientRects().length > 0)) ?? null;
+}
+
 /**
  * The Work panel as a sheet (phones) or a side drawer (from 640px). A modal dialog, so the
  * browser keeps focus inside it and closes it on Esc. Its body is drawn only while it is open.
- * `opener` is the strip: focus goes back to it on close, also where a pressed button never took focus.
+ * On close, focus goes back to what had it when the sheet opened (the strip, a move chip, the
+ * command field). `opener` is the strip, for where a pressed button never took focus; with no
+ * strip on the page and the chip hidden again, the command field takes it.
  */
 export const WorkSheet: React.FC<{
   open: boolean;
@@ -58,18 +68,21 @@ export const WorkSheet: React.FC<{
 }> = ({ open, onClose, opener, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
+  const cameFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || Boolean(el.open) === open) return;
     // A webview without modal dialogs still shows the sheet; it only loses the focus trap.
     if (open) {
+      const active = document.activeElement;
+      cameFrom.current = active instanceof HTMLElement && active !== document.body ? active : null;
       if (typeof el.showModal === 'function') el.showModal();
       else el.setAttribute('open', '');
       return;
     }
     if (typeof el.close === 'function') el.close();
     else el.removeAttribute('open');
-    opener.current?.focus();
+    focusBackTarget([cameFrom.current, opener.current, document.getElementById(COMMAND_INPUT_ID)])?.focus();
   }, [open, opener]);
   return (
     <dialog

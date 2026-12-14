@@ -89,11 +89,30 @@ describe('the Work panel below wide screens', () => {
     expect(shell).toContain('useNarrow(stage)');
     // Back on a wide screen the sheet state is cleared, so it cannot reopen by itself on the next resize.
     expect(shell).toMatch(/useEffect\(\(\) => \{\s*if \(!narrow\) setWorkOpen\(false\);\s*\}, \[narrow\]\);/);
-    // Focus goes back to the strip on close, also where a pressed button never took focus.
+    // Focus goes back on close: to what had it when the sheet opened, else the strip (a pressed button
+    // may never have taken focus), else the command field.
     const sheet = read('components/orbit/WorkSheet.tsx');
-    expect(sheet).toContain('opener.current?.focus();');
+    expect(sheet).toContain('focusBackTarget([cameFrom.current, opener.current, document.getElementById(COMMAND_INPUT_ID)])?.focus();');
     expect(shell).toContain('opener={strip}');
     expect(shell).toContain('buttonRef={strip}');
+  });
+
+  it('closing the sheet never drops focus: with no strip and the chip hidden again, the command field takes it', async () => {
+    const { focusBackTarget } = await import('../components/orbit/WorkSheet');
+    const el = (name: string, connected: boolean, showing: boolean) => ({ name, isConnected: connected, getClientRects: () => ({ length: showing ? 1 : 0 }), focus: () => {} }) as never;
+    const pick = (...list: unknown[]) => (focusBackTarget(list as never) as { name: string } | null)?.name ?? null;
+    const field = el('command field', true, true);
+    // The Watch chip opened it with no audit on the page: no strip, and the chip is hidden once the field lost focus.
+    expect(pick(el('chip', true, false), null, field)).toBe('command field');
+    // A chip that is still showing, or the strip, gets focus back before the field does.
+    expect(pick(el('chip', true, true), el('strip', true, true), field)).toBe('chip');
+    expect(pick(null, el('strip', true, true), field)).toBe('strip');
+    // Something that left the page is skipped.
+    expect(pick(el('gone', false, true), null, field)).toBe('command field');
+    expect(pick(null, null, null)).toBeNull();
+    const sheet = read('components/orbit/WorkSheet.tsx');
+    expect(sheet).toContain('cameFrom.current = active instanceof HTMLElement && active !== document.body ? active : null;');
+    expect(read('components/orbit/CommandBar.tsx')).toContain('id={COMMAND_INPUT_ID}');
   });
 
   it('layout rules: one strip row above the page, a sheet on phones, a side drawer from 640px, no docked row', () => {
