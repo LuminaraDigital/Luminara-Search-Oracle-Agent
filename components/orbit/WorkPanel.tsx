@@ -2,21 +2,18 @@ import React, { useMemo } from 'react';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import { CrewMark } from './Crew';
 import { STEP_LABELS, TEAMMATES, hostOf, stepReached, workLines, type AuditPhase } from './orbitActivity';
-import { stepsDone as countStepsDone, type WeekTile } from './orbitStage';
+import { stepsDone as countStepsDone } from './orbitStage';
 import { TypedLine } from './TypedLine';
-import { WeekTiles, type WeekSync } from './WeekTiles';
 
 /**
  * "Watch it work" (plan 4.4): the audit's own events as a ledger, newest at the bottom. Every
  * line is an event the crew sent; nothing here is written for effect.
  *
- * With `stage` (TM1.5) the panel also types out the current step with a caret and shows the
- * week's tiles. Below wide screens the stage shows the same body in a sheet (WorkSheet.tsx).
+ * With `stage` (TM1.5) the panel also types out the current step with a caret. Below wide screens
+ * the stage shows the same body in a sheet (WorkSheet.tsx). The week's tiles are Home's, not here.
  */
 export interface WorkStage {
   animate: boolean;
-  tiles: readonly WeekTile[];
-  sync: WeekSync;
 }
 
 interface WorkProps {
@@ -92,7 +89,6 @@ export const WorkBody: React.FC<WorkProps> = ({ events, phase, url, stage }) => 
           ))}
         </ol>
       )}
-      {stage && <WeekTiles tiles={stage.tiles} sync={stage.sync} />}
     </>
   );
 };

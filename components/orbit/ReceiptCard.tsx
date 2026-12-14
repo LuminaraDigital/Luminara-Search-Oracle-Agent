@@ -25,7 +25,8 @@ type LinkState =
   | { kind: 'failed'; message: string };
 
 /**
- * With `stage` (TM1.5) the seal draws once and states its date and checks. With `inTelegram` (TM2) the public
+ * With `stage` (TM1.5) the seal draws once and states its date and checks, and the heading can take
+ * focus when the audit settles (orbitLayout.ts, showResult). With `inTelegram` (TM2) the public
  * report link opens through the Mini App SDK's link API instead of a plain anchor.
  */
 export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean; stage?: boolean; inTelegram?: boolean }> = ({
@@ -80,7 +81,7 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         </svg>
       )}
       <p className="ob-eyebrow">Receipt</p>
-      <h2 id="ob-receipt-title" className="ob-serif">Auditor checked {host}</h2>
+      <h2 id="ob-receipt-title" className="ob-serif" tabIndex={stage ? -1 : undefined}>Auditor checked {host}</h2>
       <dl className="ob-facts">
         <div><dt>Checked</dt><dd>{day(receipt.checkedAt)}</dd></div>
         {receipt.pagesRead > 0 && <div><dt>Pages read</dt><dd>{receipt.pagesRead}</dd></div>}

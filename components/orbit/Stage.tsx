@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CrewMark } from './Crew';
-import { CREW_STATE_WORDS, STEP_LABELS, TEAMMATES, type AuditPhase, type CrewState, type TeammateId } from './orbitActivity';
+import { CREW_STATE_WORDS, TEAMMATES, type AuditPhase, type CrewState, type TeammateId } from './orbitActivity';
 import { STAGE_X, stageLiveLine, type Handoff } from './orbitStage';
 
 const FLIGHT_MS = 1500;
@@ -40,19 +40,20 @@ export const Comet: React.FC<{ handoff: Handoff | null; animate: boolean }> = ({
 
 /**
  * Mission control (plan section 5): the business as a planet horizon, the crew in orbit around
- * it, each with the one line state backs. Pure CSS and SVG. Speech, the numeral and the comet
- * come only from real state (see orbitStage.ts); the live region says the same in words.
+ * it, each with the one line state backs. Pure CSS and SVG. Speech and the comet come only from
+ * real state (see orbitStage.ts); the live region says the same in words. While an audit runs the
+ * working teammate's line is Home's one status line: the step count and every step are the Work
+ * panel's (docked, or behind the live strip).
  */
 export const Stage: React.FC<{
   states: Record<TeammateId, CrewState>;
   speech: Partial<Record<TeammateId, string>>;
   phase: AuditPhase;
-  stepsDone: number;
   pendingCount: number;
   handoff: Handoff | null;
   businessName: string;
   animate: boolean;
-}> = ({ states, speech, phase, stepsDone, pendingCount, handoff, businessName, animate }) => {
+}> = ({ states, speech, phase, pendingCount, handoff, businessName, animate }) => {
   const flight = useFlight(handoff);
   return (
     <section className="ob-stage" aria-label="Mission control">
@@ -74,12 +75,6 @@ export const Stage: React.FC<{
       </ul>
       <div className="ob-horizon">
         <p className="ob-eyebrow">{businessName}</p>
-        {phase !== 'idle' && (
-          <p className="ob-stage-progress">
-            <span className="ob-serif ob-stage-numeral">{stepsDone}</span>
-            <span className="ob-muted"> of {STEP_LABELS.length} steps</span>
-          </p>
-        )}
       </div>
       <p className="ob-sr" role="status" aria-live="polite">{stageLiveLine(states, { pendingCount, handoff, phase })}</p>
     </section>

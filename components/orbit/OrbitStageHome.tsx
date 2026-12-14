@@ -3,7 +3,7 @@ import type { AgentActivityEvent } from '../../services/agentCore/types';
 import { DecisionCard } from './DecisionCard';
 import { Stage } from './Stage';
 import { WeekTiles, type WeekSync } from './WeekTiles';
-import { liveHandoff, stageSpeech, stepsDone, type WeekTile } from './orbitStage';
+import { liveHandoff, stageSpeech, type WeekTile } from './orbitStage';
 import type { AuditPhase, TeammateId, crewStates } from './orbitActivity';
 import type { ActionRequestRow, useActionRequests } from './useActionRequests';
 
@@ -12,7 +12,7 @@ const MAX_DECISIONS = 3;
 
 /**
  * The stage version of Home (Worker flag ORBIT_STAGE): the stage, the decision cards, then whatever the
- * shell puts between (the audit form and result), then the week tiles.
+ * shell puts between (the audit's result), then the week tiles. This is the one place the tiles are drawn.
  */
 export const OrbitStageHome: React.FC<{
   states: Record<TeammateId, ReturnType<typeof crewStates>[TeammateId]>;
@@ -38,7 +38,6 @@ export const OrbitStageHome: React.FC<{
         states={states}
         speech={stageSpeech(events, phase, openCount)}
         phase={phase}
-        stepsDone={stepsDone(events, phase)}
         pendingCount={openCount}
         handoff={liveHandoff(events, phase)}
         businessName={businessName}
@@ -62,6 +61,7 @@ export const OrbitStageHome: React.FC<{
         <button type="button" className="ob-link" onClick={onInbox}>{cards.length - MAX_DECISIONS} more waiting in your Inbox</button>
       )}
       {children}
+      {/* The wrapper has no styles of its own: it marks the one place the tiles are drawn. */}
       <div className="ob-week-home"><WeekTiles tiles={tiles} sync={sync} /></div>
     </>
   );

@@ -26,8 +26,6 @@
 .ob-stage-cell .ob-bubble { font-size: 0.78rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ob-horizon { margin-top: auto; padding: 14px 8px 16px; text-align: center; }
 .ob-horizon .ob-eyebrow { margin: 0; overflow-wrap: anywhere; }
-.ob-stage-progress { margin: 4px 0 0; }
-.ob-stage-numeral { font-size: 3.4rem; line-height: 1; color: var(--ob-ink); }
 
 /* The comet: a real hand-off only. Runs once; transform and opacity. */
 .ob-comet { position: absolute; z-index: 1; top: 52px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ob-gold-hi); box-shadow: 0 0 10px 2px rgba(252, 246, 186, 0.55), calc(var(--dir) * -22px) 0 14px -4px rgba(191, 149, 63, 0.5); pointer-events: none; animation: ob-comet 1.4s ease-in-out 1 both; }
@@ -84,10 +82,8 @@
 .ob-command--first .ob-send { min-height: 52px; padding: 0 24px; white-space: nowrap; }
 /* The moves stay on show before the first audit; after that only while the bar has focus. */
 .ob-command:not(.ob-command--first):not(:focus-within) .ob-chips { display: none; }
-.ob-week-home { display: none; }
-@media (max-width: 1279px) {
-  .ob-week-home { display: block; }
-}
+/* A settled audit's card is scrolled to the top of the page area (orbitLayout.ts, showResult). */
+.ob-app--stage .ob-result .ob-card { scroll-margin-top: 12px; }
 
 /* Live panel */
 .ob-app--stage .ob-numeral { font-size: 4rem; line-height: 1; }
@@ -162,7 +158,6 @@
   .ob-seal-wrap .ob-seal { margin: 0 0 6px; }
   .ob-seal-cap { flex-direction: row; gap: 8px; }
   .ob-stage { min-height: 320px; padding-inline: 6px; }
-  .ob-stage-numeral { font-size: 2.8rem; }
   .ob-command { padding-bottom: 8px; }
   /* The top bar is one row: the brand, and the account actions behind one button. */
   .ob-app--stage .ob-rail { flex: none; flex-wrap: nowrap; min-height: 48px; padding: 2px 12px; }
@@ -205,9 +200,7 @@
   .ob-stage-cell--auditor, .ob-stage-cell--coach { margin-top: 8px; }
   .ob-stage-cell .ob-crew svg { width: 44px; height: 44px; }
   .ob-stage-cell .ob-bubble { -webkit-line-clamp: 2; padding: 4px 8px; font-size: 0.72rem; }
-  .ob-horizon { padding: 6px 8px 10px; display: flex; align-items: baseline; justify-content: center; gap: 10px; flex-wrap: wrap; }
-  .ob-stage-numeral { font-size: 1.8rem; }
-  .ob-stage-progress { margin: 0; }
+  .ob-horizon { padding: 6px 8px 10px; }
 }
 @media (max-width: 420px) {
   .ob-tiles { grid-template-columns: 1fr; }

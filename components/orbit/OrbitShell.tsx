@@ -14,7 +14,7 @@ import { OrbitStageHome } from './OrbitStageHome';
 import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
 import { LiveStrip, WorkSheet } from './WorkSheet';
 import { AccountMenu } from './AccountMenu';
-import { narrowNow, useNarrow } from './orbitLayout';
+import { mayTakeFocus, narrowNow, resultDue, showResult, useNarrow } from './orbitLayout';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
 import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
@@ -84,9 +84,12 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
   useDesktopFocusAsk(focusAskInput);
 
+  // Every audit in this shell gets its own key, also after "Audit another site" cleared the last one.
+  const auditSeq = useRef(0);
   const startAudit = useCallback((url: string) => {
+    auditSeq.current += 1;
     setReportShown(false);
-    setAudit((prev) => ({ key: (prev?.key ?? 0) + 1, url, events: [], phase: 'running', outcome: null }));
+    setAudit({ key: auditSeq.current, url, events: [], phase: 'running', outcome: null });
   }, []);
   const onActivity = useCallback((event: AgentActivityEvent) => {
     setAudit((prev) => (prev ? { ...prev, events: [...prev.events, event] } : prev));
@@ -114,6 +117,15 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
     if (launch === 'work') watchLive();
   }, [launch, watchLive]);
 
+  // Once per audit, when it settles with Home open: the result comes into view and its heading takes focus.
+  const shownResult = useRef<number | null>(null);
+  const settledKey = stage && place === 'home' && audit && audit.phase !== 'running' ? audit.key : null;
+  const dialogOpen = workOpen || reviewing !== null;
+  useEffect(() => {
+    if (!resultDue(shownResult.current, settledKey)) return;
+    if (showResult(document, mayTakeFocus(dialogOpen, document.activeElement))) shownResult.current = settledKey;
+  }, [settledKey, dialogOpen]);
+
   const focus = inTelegram ? telegramMotionFocus(states) : null;
   // The same buttons sit in the side rail and in the phone's tab bar.
   const placeButtons = PLACES.map((p) => (
@@ -135,7 +147,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
     </>
   );
-  const workStage: WorkStage | undefined = stage ? { animate: motion.animate, tiles: week.tiles, sync: week.sync } : undefined;
+  const workStage: WorkStage | undefined = stage ? { animate: motion.animate } : undefined;
 
   return (
     <div
@@ -246,7 +258,8 @@ interface HomeStage {
   sync: WeekSync;
 }
 
-const Home: React.FC<{
+/** Exported for tests: the shell owns the audit state, so this is the only way to draw Home mid-run. */
+export const Home: React.FC<{
   audit: Audit | null;
   events: readonly AgentActivityEvent[];
   phase: AuditPhase;
@@ -276,8 +289,10 @@ const Home: React.FC<{
     <>
       {!audit && !stage && <StartForm initialUrl={initialUrl} onStart={onStart} />}
 
-      <div role="status" className="ob-result">
-      {phase === 'running' && audit && (
+      {/* With the stage on, the stage's own live line and the focused heading announce the result. */}
+      <div role={stage ? undefined : 'status'} className="ob-result">
+      {/* With the stage on, the working teammate's line on the stage is the one status line. */}
+      {phase === 'running' && audit && !stage && (
         <section className="ob-card">
           <h2 className="ob-serif">Auditor is on {hostOf(audit.url)}</h2>
           <p className="ob-muted">Your crew has it from here. Every step shows in Watch it work as it happens.</p>
@@ -293,7 +308,7 @@ const Home: React.FC<{
 
       {phase === 'no_report' && audit && (
         <section className="ob-card">
-          <h2 className="ob-serif">Auditor could not finish a report this time</h2>
+          <h2 className="ob-serif" tabIndex={stage ? -1 : undefined}>Auditor could not finish a report this time</h2>
           {audit.outcome?.kind === 'no_report' && audit.outcome.reason
             ? <p>{audit.outcome.reason}</p>
             : <p className="ob-muted">Not enough of the site could be measured for an honest report.</p>}
