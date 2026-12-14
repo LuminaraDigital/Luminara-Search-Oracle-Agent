@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NARROW_QUERY, stripWords } from '../components/orbit/orbitLayout';
+import { NARROW_QUERY } from '../components/orbit/orbitLayout';
+import { stripWords } from '../components/orbit/WorkSheet';
 
 vi.mock('../components/orbit/useActionRequests', () => ({
   useActionRequests: () => ({ open: [], state: 'ready', refresh: async () => {} }),

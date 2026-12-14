@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * The account actions behind one button, so the phone's top bar is a single row. Beside the
- * page (the side rail) the button is hidden and the actions are simply listed, as before.
+ * page (the side rail) the button is hidden and the actions are simply listed.
  * A plain show-and-hide region, not a menu role: the Calm switch inside stays a real switch.
  */
 export const AccountMenu: React.FC<{ children: React.ReactNode }> = ({ children }) => {

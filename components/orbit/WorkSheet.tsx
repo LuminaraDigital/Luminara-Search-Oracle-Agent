@@ -1,9 +1,23 @@
 import React, { useEffect, useRef } from 'react';
 import { CrewMark } from './Crew';
-import { stripWords } from './orbitLayout';
-import type { AuditPhase } from './orbitActivity';
+import { STEP_LABELS, type AuditPhase } from './orbitActivity';
 
 export const WORK_SHEET_ID = 'ob-work-sheet';
+
+export interface StripWords {
+  text: string;
+  /** The step count, while a run has one. */
+  detail: string | null;
+  /** What pressing the strip does, in a word or two. */
+  action: string;
+}
+
+/** The live strip's one line, from how the run stands and nothing else. */
+export function stripWords(phase: Exclude<AuditPhase, 'idle'>, host: string, stepsDone: number): StripWords {
+  if (phase === 'running') return { text: `Auditing ${host}`, detail: `${stepsDone} of ${STEP_LABELS.length} steps`, action: 'Watch' };
+  if (phase === 'report') return { text: `Report ready for ${host}`, detail: null, action: 'See the work' };
+  return { text: `No report for ${host} this time`, detail: null, action: 'See why' };
+}
 
 /**
  * The Work panel's one-line stand-in below wide screens: what the run is doing, and a press
