@@ -17,7 +17,7 @@ const Finding: React.FC<{ finding: ReportModel['findings'][number] }> = ({ findi
     {finding.next && <p className="ob-eyebrow">Your next fix</p>}
     <h3>
       {finding.title}
-      <span className="ob-finding-tag">{finding.severity} priority</span>
+      <span className="ob-finding-tag">{finding.setAside ? 'set aside, not being fixed' : `${finding.severity} priority`}</span>
       {finding.foundAgain && <span className="ob-finding-tag">marked done before, found again</span>}
     </h3>
     <dl className="ob-finding-facts">

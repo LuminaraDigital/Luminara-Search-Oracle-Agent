@@ -42,6 +42,8 @@ export interface ReportFinding {
   severity: string;
   /** This run found it although it was marked done before: it is open again here, and says so. */
   foundAgain: boolean;
+  /** The owner chose not to fix it. It is listed last and never reads as a priority. */
+  setAside: boolean;
   /** The first open fix by severity: the classic report's "Your next fix". */
   next: boolean;
   /** How the run knows: the finding's own evidence sentence. */
@@ -106,6 +108,7 @@ export function reportModel(report: ReportOutcome, brand?: string): ReportModel 
         title: checkFixTitle(finding.id, finding.title),
         severity: finding.severity,
         foundAgain: foundAgain.has(finding.id),
+        setAside: finding.status === 'wont_fix',
         next: finding.id === next?.id,
         why,
         fix: findingFix(finding, why),

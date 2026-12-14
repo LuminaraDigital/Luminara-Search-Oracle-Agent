@@ -86,6 +86,19 @@ describe('what the report says comes only from what the audit handed over', () =
     expect(reportModel({ ...REPORT, findings: [finding('a', { evidence: undefined })] }).findings[0]).toMatchObject({ why: 'Fix for a.', evidenceSource: null });
   });
 
+  it('a finding the owner set aside is listed last with its own tag, never as a priority or the next fix', async () => {
+    const findings = [finding('aside', { severity: 'critical', status: 'wont_fix' }), finding('open-low', { severity: 'low' })];
+    const model = reportModel({ ...REPORT, findings });
+    expect(model.findings.map((f) => [f.id, f.kind === 'finding' && f.setAside, f.kind === 'finding' && f.next])).toEqual([['open-low', false, true], ['aside', true, false]]);
+    const html = await renderReport({ ...REPORT, findings });
+    const aside = html.slice(html.indexOf('Title aside'));
+    expect(aside).toContain('<span class="ob-finding-tag">set aside, not being fixed</span>');
+    expect(html).not.toContain('critical priority');
+    expect(html).toContain('<span class="ob-finding-tag">low priority</span>');
+    // Set aside is the only fix: there is no next fix at all.
+    expect(reportModel({ ...REPORT, findings: [findings[0]] }).findings.map((f) => f.kind === 'finding' && f.next)).toEqual([false]);
+  });
+
   describe('only what this run found, never the board\'s older rows', () => {
     afterEach(() => { vi.unstubAllGlobals(); });
     const crew = (title: string, over: Record<string, unknown> = {}) => ({
