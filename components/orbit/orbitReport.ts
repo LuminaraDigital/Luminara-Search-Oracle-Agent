@@ -1,6 +1,6 @@
 /**
  * What the Orbit report screen says (ReportView.tsx), built only from what the audit handed over
- * when it settled: its measured badges, the findings it put on the board, its AI crawler file
+ * when it settled: its measured badges, the findings this run itself reported, its AI crawler file
  * checks, and its sources. The wording helpers are the classic report's own, so a finding reads
  * the same in both places. A value the run did not measure reads "not measured"; nothing here is
  * worked out or written for effect.
@@ -40,7 +40,8 @@ export interface ReportFinding {
   id: string;
   title: string;
   severity: string;
-  done: boolean;
+  /** This run found it although it was marked done before: it is open again here, and says so. */
+  foundAgain: boolean;
   /** The first open fix by severity: the classic report's "Your next fix". */
   next: boolean;
   /** How the run knows: the finding's own evidence sentence. */
@@ -54,8 +55,10 @@ export interface ReportModel {
   host: string;
   checked: string;
   facts: ReportFact[];
-  /** The board's findings (the next open fix first), then the crawler file fixes. */
+  /** This run's findings (the next open fix first), then the crawler file fixes. */
   findings: Array<ReportFinding | ReportCrawlerFix>;
+  /** False when the run's findings could not be read: the screen says "not measured", never "none". */
+  findingsRead: boolean;
   /** Checks the evidence review could not support, named and marked not measured. Null when there are none. */
   unmeasured: string | null;
   sources: Array<{ uri: string; title: string }>;
@@ -84,11 +87,15 @@ export function reportModel(report: ReportOutcome, brand?: string): ReportModel 
     measured: report.pagesRead > 0,
   });
 
-  const fixes = report.findings.filter((finding) => !isDowngradedFinding(finding));
-  const primary = pickPrimaryFinding(fixes);
-  // "Your next fix" is an open fix. With every fix done there is none, and nothing is moved to the front.
-  const next = primary && primary.status !== 'done' ? primary : null;
-  const order = (f: (typeof fixes)[number]) => (f.status === 'done' || f.status === 'wont_fix' ? 10 : 0) + (SEVERITY_RANK[f.severity] ?? 9);
+  const handed = report.findings ?? [];
+  // Every row is one this run reported. A row the board still has as done was found again, so it is open here.
+  const foundAgain = new Set(handed.filter((finding) => finding.status === 'done').map((finding) => finding.id));
+  const fixes = handed
+    .filter((finding) => !isDowngradedFinding(finding))
+    .map((finding) => (foundAgain.has(finding.id) ? { ...finding, status: 'open' as const } : finding));
+  // "Your next fix" is the first open fix. Nothing else is moved to the front.
+  const next = pickPrimaryFinding(fixes.filter((finding) => finding.status !== 'wont_fix')) ?? null;
+  const order = (f: (typeof fixes)[number]) => (f.status === 'wont_fix' ? 10 : 0) + (SEVERITY_RANK[f.severity] ?? 9);
   const boardFindings = [...fixes]
     .sort((a, b) => Number(b.id === next?.id) - Number(a.id === next?.id) || order(a) - order(b))
     .map((finding): ReportFinding => {
@@ -98,7 +105,7 @@ export function reportModel(report: ReportOutcome, brand?: string): ReportModel 
         id: finding.id,
         title: checkFixTitle(finding.id, finding.title),
         severity: finding.severity,
-        done: finding.status === 'done',
+        foundAgain: foundAgain.has(finding.id),
         next: finding.id === next?.id,
         why,
         fix: findingFix(finding, why),
@@ -115,7 +122,8 @@ export function reportModel(report: ReportOutcome, brand?: string): ReportModel 
     checked: dayLabel(report.checkedAt),
     facts,
     findings: [...boardFindings, ...crawler],
-    unmeasured: unmeasuredNote(report.findings),
+    findingsRead: report.findings !== null,
+    unmeasured: unmeasuredNote(handed),
     sources: visibleGroundingSources(report.sources, { domain: host, brand }),
   };
 }

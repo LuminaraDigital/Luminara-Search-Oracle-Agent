@@ -102,8 +102,11 @@ export type InstantAuditOutcome =
       sources: Array<{ uri: string; title: string }>;
       pagesRead: number;
       checkedAt: string;
-      /** The findings this run put on the board. Empty when it recorded none or the board could not be read. */
-      findings: BoardFinding[];
+      /**
+       * The board rows for what this run itself reported, never the domain's older rows. A row keeps the
+       * board's status. Empty when the run reported none; null when its findings could not be read.
+       */
+      findings: BoardFinding[] | null;
       /** What this run measured, as the scout card states it. A badge that was not measured says so and has no value. */
       measured: GuestScoutSummary['badges'];
       /** The AI crawler file checks from this run: the classic report draws its crawler fixes from these. */
@@ -382,18 +385,19 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       }
 
       // A run that did not measure the site must not feed the findings board or the Weekly Decision card.
-      let boarded: BoardFinding[] = [];
+      let runRows: BoardFinding[] | null = null;
       if (degraded) {
         setBoardFindings([]);
       } else {
         try {
-          const { ingestCrewFindings } = await import('../../services/audit/findingBoardService');
-          boarded = await ingestCrewFindings({
+          const { ingestCrewFindings, boardRowsForRun } = await import('../../services/audit/findingBoardService');
+          const board = await ingestCrewFindings({
             domain: formattedUrl,
             findings: crewResult.findings || [],
             auditRunId: `crew_${Date.now().toString(36)}`,
           });
-          setBoardFindings(boarded);
+          setBoardFindings(board);
+          runRows = boardRowsForRun(board, crewResult.findings || [], formattedUrl);
         } catch {
           setBoardFindings([]);
         }
@@ -441,7 +445,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         sources: storedReport.sources ?? [],
         pagesRead: crewResult.scrapedPages.length,
         checkedAt: new Date().toISOString(),
-        findings: boarded,
+        findings: runRows,
         measured: summary.badges,
         crawlerChecks: summary.crawlerChecks,
       };

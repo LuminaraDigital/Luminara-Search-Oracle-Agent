@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardFinding } from '../services/audit/findingBoardService';
 import { engineHidden } from '../components/orbit/orbitLayout';
 import { NOT_MEASURED, TOP_FINDINGS, reportModel, type ReportOutcome } from '../components/orbit/orbitReport';
@@ -71,20 +71,86 @@ describe('what the report says comes only from what the audit handed over', () =
     expect(NOT_MEASURED).toBe('not measured');
   });
 
-  it('findings: the next open fix first, done last, the unsupported one left out and named as not measured', () => {
+  it('findings: the next open fix first by severity, the unsupported one left out and named as not measured', () => {
     const model = reportModel(REPORT);
-    expect(model.findings.map((f) => f.id)).toEqual(['finding-high', 'finding-low', 'finding-done']);
+    // Every row is one this run reported, so the one the board has as done was found again: it is open here.
+    expect(model.findings.map((f) => f.id)).toEqual(['finding-done', 'finding-high', 'finding-low']);
     expect(model.findings.map((f) => f.next)).toEqual([true, false, false]);
-    expect(model.findings[2].done).toBe(true);
+    expect(model.findings.map((f) => f.kind === 'finding' && f.foundAgain)).toEqual([true, false, false]);
+    expect(model.findingsRead).toBe(true);
     // The evidence sentence and where it came from are the finding's own.
-    expect(model.findings[0].why).toBe('Read 3 pages for finding-high.');
-    expect(model.findings[0].fix).toBe('Fix for finding-high.');
-    expect(model.findings[0].evidenceSource).toBe('Tags read from the pages in this run');
+    expect(model.findings[1].why).toBe('Read 3 pages for finding-high.');
+    expect(model.findings[1].fix).toBe('Fix for finding-high.');
+    expect(model.findings[1].evidenceSource).toBe('Tags read from the pages in this run');
     expect(model.unmeasured).toBe('Not measured: Reviews.');
     expect(reportModel({ ...REPORT, findings: [finding('a', { evidence: undefined })] }).findings[0]).toMatchObject({ why: 'Fix for a.', evidenceSource: null });
-    // Every fix done: there is no next fix, and nothing is moved to the front.
-    const allDone = reportModel({ ...REPORT, findings: [finding('l', { severity: 'low', status: 'done' }), finding('h', { severity: 'high', status: 'done' })] });
-    expect(allDone.findings.map((f) => [f.id, f.kind === 'finding' && f.next])).toEqual([['h', false], ['l', false]]);
+  });
+
+  describe('only what this run found, never the board\'s older rows', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+    const crew = (title: string, over: Record<string, unknown> = {}) => ({
+      id: `crew-${title}`, category: 'content', severity: 'high', title, description: `Fix ${title}.`, status: 'open',
+      evidenceSource: 'Pages read in this run', howWeKnowItFailed: `Saw ${title}.`, leadingIndicator: '', criticVerified: true, ...over,
+    });
+    async function board() {
+      const store = new Map<string, string>();
+      const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+      vi.stubGlobal('sessionStorage', storage);
+      vi.stubGlobal('localStorage', storage);
+      return import('../services/audit/findingBoardService');
+    }
+
+    it('a finding from an older audit that this run did not report is not in the report', async () => {
+      const { ingestCrewFindings, boardRowsForRun } = await board();
+      await ingestCrewFindings({ domain: 'acme.com', findings: [crew('Thin content'), crew('Missing schema')] as never, syncRemote: false });
+      const december = [crew('Missing schema')];
+      const wholeBoard = await ingestCrewFindings({ domain: 'https://www.acme.com/', findings: december as never, syncRemote: false });
+      // The board keeps the older row, as the classic view expects.
+      expect(wholeBoard.map((row) => row.title).sort()).toEqual(['Missing schema', 'Thin content']);
+      const rows = boardRowsForRun(wholeBoard, december, 'https://www.acme.com/');
+      expect(rows.map((row) => row.title)).toEqual(['Missing schema']);
+      const html = await renderReport({ ...REPORT, findings: rows });
+      expect(html).toContain('Missing schema');
+      expect(html).not.toContain('Thin content');
+      // A run that reported nothing hands over nothing, whatever the board holds.
+      expect(boardRowsForRun(wholeBoard, [], 'acme.com')).toEqual([]);
+    });
+
+    it('a fix marked done before that this run found again is open here and says so', async () => {
+      const { ingestCrewFindings, boardRowsForRun, setFindingStatusLocal } = await board();
+      const first = await ingestCrewFindings({ domain: 'acme.com', findings: [crew('Missing schema')] as never, syncRemote: false });
+      setFindingStatusLocal('acme.com', first, first[0].id, 'done');
+      const again = [crew('Missing schema'), crew('Slow pages', { severity: 'low' })];
+      const wholeBoard = await ingestCrewFindings({ domain: 'acme.com', findings: again as never, syncRemote: false });
+      const rows = boardRowsForRun(wholeBoard, again, 'acme.com');
+      // The board keeps the owner's tick; the report still shows what this run found.
+      expect(rows.find((row) => row.title === 'Missing schema')?.status).toBe('done');
+      const model = reportModel({ ...REPORT, findings: rows });
+      expect(model.findings[0]).toMatchObject({ title: 'Missing schema', foundAgain: true, next: true });
+      const html = await renderReport({ ...REPORT, findings: rows });
+      expect(html).toContain('<span class="ob-finding-tag">marked done before, found again</span>');
+      expect(html).not.toContain('>marked done<');
+    });
+
+    it('findings that could not be read say "not measured", never that none were recorded', async () => {
+      const model = reportModel({ ...REPORT, findings: null });
+      expect(model.findingsRead).toBe(false);
+      expect(model.findings).toEqual([]);
+      const html = await renderReport({ ...REPORT, findings: null });
+      expect(html).toContain('<p class="ob-muted">Findings: not measured. This audit&#x27;s findings could not be read.</p>');
+      expect(html).not.toContain('No fixes were recorded');
+      // The crawler file fixes are the run's own checks, so they still show.
+      const withCrawler = await renderReport({ ...REPORT, findings: null, crawlerChecks: [{ id: 'llms_txt', status: 'fail' }] as ReportOutcome['crawlerChecks'] });
+      expect(withCrawler).toContain('Findings: not measured.');
+      expect(withCrawler).toContain('ob-finding-tag');
+      // The audit hands over null for a degraded run or a board that could not be read, and this run's rows otherwise.
+      const view = read('components/audit/InstantAuditView.tsx');
+      expect(view).toContain('let runRows: BoardFinding[] | null = null;');
+      expect(view).toMatch(/if \(degraded\) \{\s*setBoardFindings\(\[\]\);\s*\} else \{/);
+      expect(view).toContain("runRows = boardRowsForRun(board, crewResult.findings || [], formattedUrl);");
+      expect(view).toMatch(/\} catch \{\s*setBoardFindings\(\[\]\);\s*\}/);
+      expect(view).toContain('findings: runRows,');
+    });
   });
 
   it('a failed AI crawler file check is a fix here too, in the classic report\'s words, after the board\'s findings', async () => {
