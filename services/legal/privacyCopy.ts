@@ -4,7 +4,7 @@
  */
 import { OPERATOR_LINE, PUBLIC_CONTACT_LINE } from './consumerTerms';
 
-export const PRIVACY_UPDATED = '26 November 2026';
+export const PRIVACY_UPDATED = '15 December 2026';
 
 export const PUBLIC_PRIVACY_URL = 'https://www.luminarasuite.com/privacy';
 
@@ -58,6 +58,7 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
       'Account: a Firebase user id, email, and display name, or a Telegram user id, name, username, language, and an optional photo URL from Telegram\'s signed launch data (initData). We may link a Telegram login and a Firebase login to one account.',
       'What you type: business profile, domains, competitor names, chat messages, audit reports, brand memory, client workspaces, watchlists, and CMS settings you save.',
       'Account memory: when it is on, short facts taken from what you type in chat with the Oracle and the Telegram bot (for example what your business sells, where it serves, or how you like answers) are stored with your account so later chats can use them. A privacy export includes the stored facts, and a privacy delete removes them.',
+      'Weekly action checks: when you commit a weekly action, Luminara stores the page addresses it checked and may fetch those pages again at or after your verify date. These records are deleted 180 days after the result.',
       'API keys you paste (Groq, NVIDIA, Gemini, Tavily, Firecrawl, Exa, OpenRouter, Ollama, and similar) stay on the device where you entered them, except for the encrypted copy described below. On the Android app, keys you save are stored encrypted on the device with Android Keystore AES-256-GCM. When a provider call needs your own key, the browser or the Android app may send it to our Worker in the x-provider-key header. The Worker forwards that key to the provider for the call and does not save it as an account key. When you are signed in on the website or in the Telegram Mini App, workspace sync runs automatically (see "Where it is stored"). Those keys are encrypted in that browser with AES-256-GCM before upload. The key is derived with PBKDF2-SHA-256 (100,000 iterations) from a secret stored in that browser. Another browser does not have that secret, so it cannot decrypt those keys. If encryption fails, the keys stay on that device and are not uploaded. Audits, chat, and other workspace content are uploaded as you saved them, without that encryption.',
       'Plan and billing: plan id, expiry, a Stripe checkout session id when you pay by card, Telegram Stars charge ids, TON order amount, memo, status, and transaction hash, daily free-quota counters, and Sentinel watch targets (owner id, domain, brand, Telegram chat id, keywords, and scores). Stripe is the card payment processor. We do not store card numbers.',
       'Logs: Cloudflare request logs, and the IP address used in memory for abuse limits. We do not set first-party marketing cookies.',
@@ -141,6 +142,7 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
         ['Bot chat context', 'The last six messages, kept in KV until 24 hours after your last message, or until you send /reset.'],
         ['Connected assistants', 'Until you disconnect them, or 90 days without use.'],
         ['Assistant approval requests', 'While the account is active.'],
+        ['Weekly action check records', '180 days after the result.'],
         ['Hosted Oracle chat sessions', 'Up to 80 recent turns per session, in Cloudflare Durable Object storage, with no set expiry. Deleting the account does not currently clear this storage.'],
         ['Subscriptions, user rows, workspace data, and Sentinel targets', 'While the account is active, or until deletion finishes.'],
         ['Database backups', 'Cloudflare D1 Time Travel can restore the database for 30 days. A deleted account is removed from the live database. We do not restore it from that backup unless the law requires it.'],
