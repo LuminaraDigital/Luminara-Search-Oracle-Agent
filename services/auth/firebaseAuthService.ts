@@ -1,7 +1,7 @@
 /**
- * Browser Firebase Auth (email/password + Google).
+ * Browser Firebase Auth (email/password, Google and Microsoft).
  * Email/password goes through the Worker (IP-throttled Identity Toolkit) then
- * hydrates the client SDK. Google still uses the popup SDK path.
+ * hydrates the client SDK. Google and Microsoft use the popup SDK path.
  * Optional App Check (reCAPTCHA Enterprise) attaches when VITE_FIREBASE_APPCHECK_SITE_KEY is set.
  */
 import { initializeApp, type FirebaseApp, getApps } from 'firebase/app';
@@ -12,13 +12,19 @@ import {
   signOut,
   onIdTokenChanged,
   GoogleAuthProvider,
+  OAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  linkWithCredential,
   verifyBeforeUpdateEmail,
   EmailAuthProvider,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
   deleteUser,
   type Auth,
+  type AuthProvider,
+  type OAuthCredential,
   type User,
 } from 'firebase/auth';
 import { resolveFirebaseWebConfig } from './firebasePublicConfig';
@@ -31,6 +37,15 @@ import {
 import { ensureAppCheck, getAppCheckTokenForBackend, isAppCheckConfigured } from './firebaseAppCheck';
 import { resetAccountBoot, startAccountBoot } from './accountBoot';
 import { clearQuotaSnapshot } from '../plans/quotaSnapshot';
+import {
+  authDomainForHost,
+  isEmbeddedBrowser,
+  saveSocialRedirectIntent,
+  SOCIAL_REDIRECT_EVENT,
+  takeSocialRedirectIntent,
+  type SocialProvider,
+  type SocialRedirectOutcome,
+} from './socialRedirect';
 
 export type { User };
 export { isAppCheckConfigured };
@@ -71,7 +86,8 @@ export function ensureFirebaseApp(): FirebaseApp | null {
   const cfg = readConfig();
   if (!cfg) return null;
   const existing = getApps()[0];
-  app = existing ?? initializeApp(cfg);
+  const hostname = typeof window !== 'undefined' ? window.location?.hostname || '' : '';
+  app = existing ?? initializeApp({ ...cfg, authDomain: authDomainForHost(cfg.authDomain, hostname) });
   ensureAppCheck(app);
   return app;
 }
@@ -158,6 +174,7 @@ export function startFirebaseAuthListener(): () => void {
   }
   initAttempted = true;
   const a = ensureAuth();
+  void completeSocialRedirect(a);
   return onIdTokenChanged(a, (u) => { void refreshCachedToken(u); });
 }
 
@@ -355,6 +372,7 @@ async function applyAuthPersistence(keepSignedIn = false): Promise<void> {
  */
 async function hydrateClientSession(email: string, password: string): Promise<User> {
   const cred = await signInWithEmailAndPassword(ensureAuth(), email.trim(), password);
+  await linkPendingSocialSignIn(cred.user);
   await refreshCachedToken(cred.user);
   return cred.user;
 }
@@ -449,14 +467,181 @@ export async function signInWithEmail(
   return hydrateClientSession(email, password);
 }
 
-export async function signInWithGoogle(opts?: { keepSignedIn?: boolean }): Promise<User> {
-  await applyAuthPersistence(opts?.keepSignedIn ?? false);
-  ensureAuth();
+export type { SocialProvider };
+
+/** Firebase providerId for each social sign-in. */
+export const SOCIAL_PROVIDER_IDS: Record<SocialProvider, string> = {
+  google: 'google.com',
+  microsoft: 'microsoft.com',
+};
+
+export const SOCIAL_PROVIDER_LABELS: Record<SocialProvider, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+};
+
+/** The social sign-in an account uses when it has no password, or null. */
+export function socialProviderOf(user: { providerData?: { providerId: string }[] } | null): SocialProvider | null {
+  const ids = user?.providerData?.map((row) => row.providerId) || [];
+  if (ids.includes('password')) return null;
+  if (ids.includes(SOCIAL_PROVIDER_IDS.google)) return 'google';
+  if (ids.includes(SOCIAL_PROVIDER_IDS.microsoft)) return 'microsoft';
+  return null;
+}
+
+/**
+ * Popup provider for a social sign-in. Microsoft uses the "common" tenant, so both
+ * personal (Outlook, Hotmail, Live) and work or school accounts can sign in.
+ */
+export function socialAuthProvider(kind: SocialProvider): AuthProvider {
+  if (kind === 'microsoft') {
+    const provider = new OAuthProvider(SOCIAL_PROVIDER_IDS.microsoft);
+    provider.addScope('email');
+    provider.addScope('profile');
+    provider.setCustomParameters({ prompt: 'select_account' });
+    return provider;
+  }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(ensureAuth(), provider);
+  return provider;
+}
+
+/**
+ * A social sign-in refused because its email already belongs to another sign-in method.
+ * Kept in memory only, and linked once the person signs in the way they did before.
+ */
+let pendingSocialLink: { kind: SocialProvider; credential: OAuthCredential; email: string } | null = null;
+
+function rememberPendingSocialLink(kind: SocialProvider, err: unknown): void {
+  const email = (err as { customData?: { email?: string } })?.customData?.email;
+  const credential = kind === 'google'
+    ? GoogleAuthProvider.credentialFromError(err as never)
+    : OAuthProvider.credentialFromError(err as never);
+  pendingSocialLink = credential && email ? { kind, credential, email: email.trim().toLowerCase() } : null;
+}
+
+/** Which social sign-in waits to be linked after the next sign-in, if any. */
+export function pendingSocialLinkProvider(): SocialProvider | null {
+  return pendingSocialLink?.kind ?? null;
+}
+
+/**
+ * Links a waiting social sign-in to the account that just signed in, only when the
+ * emails match. A failed link never fails the sign-in itself.
+ */
+async function linkPendingSocialSignIn(user: User): Promise<SocialProvider | null> {
+  const pending = pendingSocialLink;
+  pendingSocialLink = null;
+  if (!pending) return null;
+  if ((user.email || '').trim().toLowerCase() !== pending.email) return null;
+  if (user.providerData.some((row) => row.providerId === SOCIAL_PROVIDER_IDS[pending.kind])) return null;
+  try {
+    await linkWithCredential(user, pending.credential);
+    return pending.kind;
+  } catch {
+    return null;
+  }
+}
+
+/** Popup failures where a full-page sign-in still works. */
+const REDIRECT_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+]);
+
+/** A full-page sign-in only comes back reliably when the auth pages are served by this site. */
+function canUseFullPageSignIn(a: Auth): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  return a.config.authDomain === window.location.hostname;
+}
+
+async function startFullPageSignIn(
+  a: Auth,
+  provider: AuthProvider,
+  kind: SocialProvider,
+  opts: { keepSignedIn?: boolean; signup?: boolean },
+): Promise<never> {
+  saveSocialRedirectIntent({ kind, keepSignedIn: opts.keepSignedIn ?? false, signup: opts.signup ?? false });
+  await signInWithRedirect(a, provider);
+  // The page is navigating away; keep the caller waiting instead of resolving.
+  return new Promise<never>(() => {});
+}
+
+export type SocialSignInOptions = { keepSignedIn?: boolean; signup?: boolean };
+
+/**
+ * Google or Microsoft sign-in. Opens a popup straight from the click (nothing is awaited before
+ * it, so Safari keeps it), and falls back to a full-page sign-in when the popup is blocked or the
+ * page runs inside an app's built-in browser.
+ */
+export async function signInWithSocial(kind: SocialProvider, opts?: SocialSignInOptions): Promise<User> {
+  const a = ensureAuth();
+  // Queued inside the Auth SDK ahead of the sign-in, so it applies without delaying the popup.
+  const persisting = applyAuthPersistence(opts?.keepSignedIn ?? false);
+  const provider = socialAuthProvider(kind);
+  const fullPage = canUseFullPageSignIn(a);
+  if (fullPage && typeof navigator !== 'undefined' && isEmbeddedBrowser(navigator.userAgent || '')) {
+    await persisting;
+    return startFullPageSignIn(a, provider, kind, opts ?? {});
+  }
+  let cred;
+  try {
+    cred = await signInWithPopup(a, provider);
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (fullPage && REDIRECT_FALLBACK_CODES.has(code)) {
+      await persisting;
+      return startFullPageSignIn(a, provider, kind, opts ?? {});
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      rememberPendingSocialLink(kind, err);
+    }
+    throw Object.assign(err instanceof Error ? err : new Error(String(err)), { provider: kind });
+  }
+  await persisting;
+  if (pendingSocialLink?.kind !== kind) await linkPendingSocialSignIn(cred.user);
+  else pendingSocialLink = null;
   await refreshCachedToken(cred.user);
   return cred.user;
+}
+
+let socialRedirectError: unknown = null;
+
+/** The error a full-page sign-in came back with, once; the sign-in panel shows it. */
+export function takeSocialRedirectError(): unknown {
+  const err = socialRedirectError;
+  socialRedirectError = null;
+  return err;
+}
+
+/** Finishes a full-page sign-in when this tab comes back from it. */
+async function completeSocialRedirect(a: Auth): Promise<void> {
+  const intent = takeSocialRedirectIntent();
+  if (!intent) return;
+  await applyAuthPersistence(intent.keepSignedIn);
+  let outcome: SocialRedirectOutcome;
+  try {
+    const cred = await getRedirectResult(a);
+    if (!cred) return;
+    await refreshCachedToken(cred.user);
+    outcome = { ok: true, kind: intent.kind, signup: intent.signup };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/account-exists-with-different-credential') rememberPendingSocialLink(intent.kind, err);
+    socialRedirectError = Object.assign(err instanceof Error ? err : new Error(String(err)), { provider: intent.kind });
+    outcome = { ok: false, kind: intent.kind, error: socialRedirectError };
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SOCIAL_REDIRECT_EVENT, { detail: outcome }));
+  }
+}
+
+export function signInWithGoogle(opts?: SocialSignInOptions): Promise<User> {
+  return signInWithSocial('google', opts);
+}
+
+export function signInWithMicrosoft(opts?: SocialSignInOptions): Promise<User> {
+  return signInWithSocial('microsoft', opts);
 }
 
 /**
@@ -540,10 +725,9 @@ export async function reauthenticateForDelete(password?: string): Promise<string
   const auth = ensureAuth();
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in again, then delete the account.');
-  const google = user.providerData.some((row) => row.providerId === 'google.com')
-    && !user.providerData.some((row) => row.providerId === 'password');
-  if (google) {
-    await reauthenticateWithPopup(user, new GoogleAuthProvider());
+  const social = socialProviderOf(user);
+  if (social) {
+    await reauthenticateWithPopup(user, socialAuthProvider(social));
   } else if (user.email && password) {
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
   } else {
@@ -563,6 +747,19 @@ export async function signOutFirebase(): Promise<void> {
   if (!isFirebaseConfigured()) return;
   await signOut(ensureAuth());
   await refreshCachedToken(null);
+}
+
+function providerLabel(err: unknown): string {
+  const kind = (err as { provider?: SocialProvider })?.provider;
+  return kind && SOCIAL_PROVIDER_LABELS[kind] ? `${SOCIAL_PROVIDER_LABELS[kind]} ` : '';
+}
+
+function otherSignInOptions(err: unknown): string {
+  const kind = (err as { provider?: SocialProvider })?.provider;
+  const others = (Object.keys(SOCIAL_PROVIDER_LABELS) as SocialProvider[])
+    .filter((key) => key !== kind)
+    .map((key) => SOCIAL_PROVIDER_LABELS[key]);
+  return `${others.join(', ')} or your email and password`;
 }
 
 /** Maps Firebase Auth error codes to short user-facing copy (no account-existence leaks). */
@@ -586,9 +783,18 @@ export function friendlyFirebaseError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Wait a minute and try again.';
     case 'auth/popup-closed-by-user':
-      return 'Google sign-in was cancelled.';
+    case 'auth/cancelled-popup-request':
+    case 'auth/user-cancelled':
+      return providerLabel(err) ? `${providerLabel(err)}sign-in was cancelled.` : 'Sign-in was cancelled.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+    case 'auth/account-exists-with-different-credential':
+      // Neutral copy: the provider email is not proof of ownership, so do not confirm an account.
+      return `Could not finish ${providerLabel(err)}sign-in. If you already use Luminara with this email, sign in with ${otherSignInOptions(err)} as before, and ${providerLabel(err).trim() || 'this sign-in'} will be added to that account.`;
+    case 'auth/credential-already-in-use':
+      return 'That sign-in already belongs to a different Luminara account.';
     case 'auth/operation-not-allowed':
-      return 'This sign-in method is disabled in the Firebase console.';
+      return 'This sign-in option is not available right now. Use another option.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized in Firebase Authentication settings.';
     case 'auth/missing-email':

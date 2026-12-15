@@ -161,6 +161,7 @@ import { handleMemoryVaultRoute } from './memoryVaultService';
 import { handleAgentHabitatRoute } from './selfDrivingHabitat';
 import { compileDenialRule } from './denialRule';
 import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
+import { handleFirebaseAuthProxy } from './firebaseAuthProxy';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
@@ -2701,6 +2702,10 @@ const handler = {
 
     const securityTxt = handleSecurityTxt(request);
     if (securityTxt) return guard(securityTxt);
+
+    // Firebase's sign-in pages, served first-party. Their own headers pass through untouched.
+    const firebaseAuthPage = await handleFirebaseAuthProxy(request, env);
+    if (firebaseAuthPage) return firebaseAuthPage;
 
     // Canonical redirect: redirect naked domain to www.luminarasuite.com for web/marketing traffic in production
     if (env.ENVIRONMENT === 'production' && url.hostname === 'luminarasuite.com' && !url.pathname.startsWith('/api/')) {
