@@ -64,6 +64,7 @@ the owner's release.
 
 ### Fixes
 
+- The Orbit receipt's "Sources cited" number, and the check count on its seal, now count only the sources the report lists (web links that name the site or brand). They counted every source the audit returned, so the receipt could state more sources than the report showed. A run with no such source states no source count.
 - Home no longer says "Your account history did not load" on a fresh page load when nothing failed. The week tiles asked for the saved audits before the account's workspace was ready and never asked again; they now wait for it, then ask once.
 - A tab left open across a release now reloads itself once when it next opens Orbit, instead of showing "Something went wrong". The app already did this for a missing script; it now does it for a missing stylesheet too.
 
