@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------------------------------------
    Orbit stage (Track TM1.5). Scoped to .ob-app--stage (Worker flag ORBIT_STAGE), so with the flag
    off the shell is exactly TM1. Motion is CSS transforms and opacity only. The one infinite loop
-   is the resting breath; it pauses while the tab is hidden. Calm mode (.ob-app--calm) and
+   is Auditor's resting breath on the stage; it pauses while the tab is hidden. Calm mode (.ob-app--calm) and
    prefers-reduced-motion still everything. Black and gold only; gold gradient border stays on
    the one card that needs the owner (orbit.css .ob-card--needs).
    --------------------------------------------------------------------------------------------- */
@@ -26,8 +26,6 @@
 .ob-stage-cell .ob-bubble { font-size: 0.78rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ob-horizon { margin-top: auto; padding: 14px 8px 16px; text-align: center; }
 .ob-horizon .ob-eyebrow { margin: 0; overflow-wrap: anywhere; }
-.ob-stage-progress { margin: 4px 0 0; }
-.ob-stage-numeral { font-size: 3.4rem; line-height: 1; color: var(--ob-ink); }
 
 /* The comet: a real hand-off only. Runs once; transform and opacity. */
 .ob-comet { position: absolute; z-index: 1; top: 52px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ob-gold-hi); box-shadow: 0 0 10px 2px rgba(252, 246, 186, 0.55), calc(var(--dir) * -22px) 0 14px -4px rgba(191, 149, 63, 0.5); pointer-events: none; animation: ob-comet 1.4s ease-in-out 1 both; }
@@ -44,11 +42,12 @@
 .ob-crew { position: relative; }
 .ob-crew-count { position: absolute; top: -6px; right: -10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ob-gold); color: #000; font-size: 0.75rem; font-weight: 600; display: grid; place-items: center; }
 
-/* Characters: motion by state. Resting breathes (the only endless loop); needs bobs three times
+/* Characters: motion by state. Auditor at rest on the stage breathes: the only endless loop, and one
+   element, so no screen ever has more than one. Every other mark is still at rest. Needs bobs three times
    then rests on its still gold ring and count; working plays its character's gesture a few times;
    done glows twice and stays lit. */
 .ob-app--stage .ob-crew svg { transform-origin: 50% 60%; filter: none; }
-.ob-app--stage .ob-crew--resting svg { animation: ob-breathe 6s ease-in-out infinite; }
+.ob-app--stage .ob-stage-cell--auditor .ob-crew--resting svg { animation: ob-breathe 6s ease-in-out infinite; }
 .ob-app--stage .ob-crew--needs, .ob-app--stage .ob-crew--working { opacity: 1; }
 .ob-app--stage .ob-crew--needs svg { animation: ob-bob 0.9s ease-in-out 3; }
 .ob-app--stage .ob-crew--working.ob-crew--auditor .ob-lens-ring { transform-box: fill-box; transform-origin: center; animation: ob-sweep 2.2s linear 3; }
@@ -77,12 +76,40 @@
 .ob-pill:focus-within { box-shadow: 0 0 0 3px rgba(252, 246, 186, 0.35); }
 .ob-pill input::placeholder { color: var(--ob-ink-2); }
 .ob-command-problem { margin: 0 12px; }
-.ob-week-home { display: none; }
-@media (max-width: 1279px) {
-  .ob-week-home { display: block; }
-}
+/* Before the first audit the bar is the audit field: a visible label and a larger field, with the moves under it. */
+.ob-command-label { padding: 0 6px; font-size: 1.6rem; line-height: 1.15; }
+.ob-command-hint { margin: 0; padding: 0 6px; font-size: 0.875rem; }
+.ob-command--first .ob-pill input { min-height: 52px; font-size: 1.125rem; }
+.ob-command--first .ob-send { min-height: 52px; padding: 0 24px; white-space: nowrap; }
+/* The moves stay on show before the first audit; after that only while the bar has focus. */
+.ob-command:not(.ob-command--first):not(:focus-within) .ob-chips { display: none; }
+/* A settled audit's card is scrolled to the top of the page area (orbitLayout.ts, showResult). */
+.ob-app--stage .ob-result .ob-card { scroll-margin-top: 12px; }
 
-/* Live panel */
+/* Live panel. The ledger is four chapters, one per audit step: a still dot for how the step stands,
+   one sentence, one relative time, and the raw lines behind "Show detail". Nothing here moves. */
+.ob-chapters { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; }
+.ob-chapter { position: relative; padding: 0 0 18px 22px; border-left: 1px solid var(--ob-rule); margin-left: 5px; }
+.ob-chapter:last-child { padding-bottom: 0; border-left-color: transparent; }
+.ob-chapter::before { content: ''; position: absolute; left: -6px; top: 0.3em; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--ob-rule-strong); background: var(--ob-paper); }
+.ob-chapter--done::before { background: var(--ob-gold); border-color: var(--ob-gold); }
+.ob-chapter--now::before { border-color: var(--ob-gold-hi); box-shadow: 0 0 0 3px rgba(191, 149, 63, 0.25); }
+.ob-chapter--stopped::before { border-color: var(--ob-gold-hi); }
+.ob-chapter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ob-chapter-title { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--ob-ink); }
+.ob-chapter--todo .ob-chapter-title, .ob-chapter--todo .ob-chapter-sum { color: var(--ob-ink-2); font-weight: 400; }
+.ob-chapter-time { flex: none; color: var(--ob-ink-2); font-size: 0.75rem; }
+.ob-chapter-sum { margin: 4px 0 0; font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ob-chapter-detail summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 0.8rem; color: var(--ob-gold-hi); }
+.ob-chapter-detail .ob-when-open, .ob-chapter-detail[open] .ob-when-closed { display: none; }
+.ob-chapter-detail[open] .ob-when-open { display: inline; }
+.ob-chapter-detail .ob-ledger { margin-top: 0; }
+.ob-chapter-detail .ob-line { grid-template-columns: 8px minmax(0, 1fr); }
+/* Who sent a line: a small still mark (Auditor a dot, Fixer a diamond, Coach a ring). The name is in the text. */
+.ob-line-mark { width: 8px; height: 8px; margin-top: 0.45em; border-radius: 50%; background: var(--ob-gold); }
+.ob-line-mark--fixer { border-radius: 1px; transform: rotate(45deg); }
+.ob-line-mark--coach { background: transparent; border: 1px solid var(--ob-gold); }
+
 .ob-app--stage .ob-numeral { font-size: 4rem; line-height: 1; }
 .ob-typed { margin: 12px 0 0; min-height: 1.5em; color: var(--ob-ink); overflow-wrap: anywhere; }
 .ob-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: var(--ob-gold-hi); animation: ob-blink 1s steps(1) 6; }
@@ -94,9 +121,33 @@
 .ob-tile-none { color: var(--ob-ink-2); font-size: 0.8rem; min-height: 2.2rem; display: flex; align-items: flex-end; }
 .ob-tile-label { font-size: 0.75rem; color: var(--ob-ink-2); overflow-wrap: anywhere; }
 .ob-week-note { font-size: 0.8rem; margin: 10px 0 0; }
+
+/* Below wide screens the Work panel is not part of the page. A one-line strip stands in for it
+   while an audit runs or has a result, and opens the panel as a sheet (a side drawer from 640px). */
 @media (max-width: 1279px) {
-  .ob-app--stage .ob-work--idle.ob-work--forced { display: block; }
+  .ob-app--stage { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'rail strip' 'rail main'; }
 }
+.ob-strip { grid-area: strip; flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--ob-rule); background: var(--ob-paper-2); color: var(--ob-ink); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; }
+.ob-strip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-strip-go { flex: none; color: var(--ob-gold-hi); text-decoration: underline; text-decoration-color: var(--ob-rule-strong); text-underline-offset: 3px; }
+.ob-sheet { position: fixed; inset: auto 0 0 0; box-sizing: border-box; width: 100%; max-width: none; max-height: 86dvh; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--ob-rule-strong); border-radius: var(--ob-r-xl) var(--ob-r-xl) 0 0; background: var(--ob-paper-2); color: var(--ob-ink); overflow: hidden; }
+.ob-sheet:not([open]) { display: none; }
+.ob-sheet[open] { display: flex; flex-direction: column; animation: ob-sheet-up 0.22s ease-out 1 both; }
+.ob-sheet::backdrop { background: rgba(0, 0, 0, 0.62); }
+.ob-sheet-bar { flex: none; display: flex; justify-content: flex-end; padding: 10px 12px 0; }
+.ob-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+/* Position only: a sheet whose animation has not run yet is still readable. */
+@keyframes ob-sheet-up { from { transform: translateY(24px); } to { transform: translateY(0); } }
+@keyframes ob-sheet-side { from { transform: translateX(24px); } to { transform: translateX(0); } }
+/* Inside Telegram it stays a bottom sheet at every width (orbitTelegram.css clears Telegram's bars). */
+@media (min-width: 640px) {
+  .ob-app--stage:not(.ob-app--tg) .ob-sheet { inset: 0 0 0 auto; width: min(420px, 88vw); height: 100dvh; max-height: none; border-top: 0; border-left: 1px solid var(--ob-rule-strong); border-radius: 0; }
+  .ob-app--stage:not(.ob-app--tg) .ob-sheet[open] { animation-name: ob-sheet-side; }
+}
+
+/* Account actions: listed in the side rail; behind one button in the top bar (see the phone rules below). */
+.ob-account-menu, .ob-account-actions { display: contents; }
+.ob-account-btn { display: none; }
 
 /* Decision cards */
 .ob-decision { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
@@ -131,22 +182,29 @@
   .ob-seal-wrap .ob-seal { margin: 0 0 6px; }
   .ob-seal-cap { flex-direction: row; gap: 8px; }
   .ob-stage { min-height: 320px; padding-inline: 6px; }
-  .ob-stage-numeral { font-size: 2.8rem; }
   .ob-command { padding-bottom: 8px; }
-  /* The extra Calm switch wraps the top bar to two rows: the bar keeps its height instead of shrinking over the page. */
-  .ob-app--stage .ob-rail { flex: none; }
+  /* The top bar is one row: the brand, and the account actions behind one button. */
+  .ob-app--stage .ob-rail { flex: none; flex-wrap: nowrap; min-height: 48px; padding: 2px 12px; }
+  .ob-account-menu { display: block; position: relative; }
+  .ob-account-btn { display: inline-flex; align-items: center; }
+  .ob-account-actions { display: none; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 220px; flex-direction: column; gap: 4px; padding: 10px 16px; border: 1px solid var(--ob-rule-strong); border-radius: var(--ob-r-md); background: var(--ob-paper-2); }
+  .ob-account-actions--open { display: flex; }
+  .ob-account-actions .ob-link { min-height: 44px; }
   /* Phones: the moves are one row you can slide, never a second row of the bar. */
   .ob-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
   .ob-chips li { flex: none; }
 }
-/* Phones: the stage is about a third of the screen so the first-audit card and the command bar fit
+/* Between phone and desktop widths the places sit in the top bar, so the page gets the tab bar's
+   room. Not inside Telegram, where the tab bar is what clears the home indicator. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .ob-app--stage:not(.ob-app--tg) .ob-rail .ob-nav { display: flex; flex-direction: row; margin-inline: auto; }
+  .ob-app--stage:not(.ob-app--tg) .ob-tabbar { display: none; }
+  .ob-app--stage:not(.ob-app--tg) .ob-main { padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+/* Phones: the stage is about a third of the screen so the page and the command bar fit
    below it. Crew, one speech line each and the horizon stay; the horizon text is a single line. */
 @media (max-width: 639px) {
   .ob-stage { min-height: 0; box-sizing: border-box; height: min(26dvh, 220px); padding: 12px 6px 0; }
-  /* The first-audit card is compact here so its heading, sentence and field stay in view above the bar. */
-  .ob-app--stage .ob-start { padding: 16px; }
-  .ob-app--stage .ob-start h2.ob-serif { font-size: 1.6rem; margin-bottom: 4px; }
-  .ob-app--stage .ob-start p { margin-bottom: 4px; }
   .ob-app--stage .ob-home { gap: 12px; }
   /* The bar sits on the tab bar: no spare padding under it. */
   .ob-app--stage .ob-main { padding-bottom: 0; }
@@ -156,13 +214,17 @@
   .ob-chip { min-height: 30px; font-size: 0.8rem; padding: 0 12px; }
   .ob-pill { padding: 3px 3px 3px 12px; }
   .ob-pill input, .ob-pill .ob-send { min-height: 40px; }
+  /* The first-audit field keeps a full-height target, and gives the face's room to the website. */
+  .ob-command-label { font-size: 1.35rem; }
+  .ob-command--first .ob-pill input, .ob-command--first .ob-send { min-height: 48px; }
+  .ob-command--first .ob-pill input { font-size: 1rem; }
+  .ob-command--first .ob-send { padding: 0 16px; }
+  .ob-command--first .ob-pill .ob-crew { display: none; }
   .ob-stage-cell--fixer { margin-top: 0; }
   .ob-stage-cell--auditor, .ob-stage-cell--coach { margin-top: 8px; }
   .ob-stage-cell .ob-crew svg { width: 44px; height: 44px; }
   .ob-stage-cell .ob-bubble { -webkit-line-clamp: 2; padding: 4px 8px; font-size: 0.72rem; }
-  .ob-horizon { padding: 6px 8px 10px; display: flex; align-items: baseline; justify-content: center; gap: 10px; flex-wrap: wrap; }
-  .ob-stage-numeral { font-size: 1.8rem; }
-  .ob-stage-progress { margin: 0; }
+  .ob-horizon { padding: 6px 8px 10px; }
 }
 @media (max-width: 420px) {
   .ob-tiles { grid-template-columns: 1fr; }

@@ -260,10 +260,13 @@ describe('safe areas, theme and motion in the Mini App', () => {
     expect(css).toContain('.ob-crew--resting svg');
   });
 
-  it('Calm mode stays one tap away in the top bar on a phone', async () => {
-    expect(await renderShell({ stage: true, inTelegram: true })).toContain('Calm mode: off');
-    // The rail foot (where the switch is) is the phone's top bar and is not hidden in Telegram.
-    expect(css).not.toMatch(/ob-rail-foot[^}]*display:\s*none/);
+  it('Calm mode stays in the top bar on a phone: a real switch behind the Account button', async () => {
+    const html = await renderShell({ stage: true, inTelegram: true });
+    const actions = html.slice(html.indexOf('id="ob-account-actions"'), html.indexOf('</aside>'));
+    expect(actions).toMatch(/role="switch" aria-checked="false"[^>]*>Calm mode: off</);
+    expect(html).toContain('aria-controls="ob-account-actions">Account</button>');
+    // The rail foot (where the button and its list are) is the phone's top bar and is not hidden in Telegram.
+    expect(css).not.toMatch(/ob-(rail-foot|account-menu|account-btn)[^}]*display:\s*none/);
     expect(read('components/orbit/orbit.css')).toMatch(/\.ob-rail-foot \{ margin: 0 0 0 auto; flex-direction: row/);
   });
 });
@@ -279,12 +282,19 @@ describe('Stars only: nothing in Orbit leads to an external payment page', () =>
     }
   });
 
-  it('the only external link in Orbit is the receipt\'s public report, opened through the SDK in Telegram', () => {
+  it('the only external links in Orbit are the receipt\'s public report and the audit\'s own sources, opened through the SDK in Telegram', () => {
     const anchors = orbitSources.flatMap(({ f, src }) => (src.match(/<a\b[^>]*href=\{?[^>]*>/g) ?? []).map((a) => `${f}: ${a.replace(/\s+/g, ' ')}`));
-    expect(anchors.filter((a) => !a.includes('href="#ob-main"'))).toHaveLength(1);
+    const external = anchors.filter((a) => !a.includes('href="#ob-main"'));
+    expect(external).toHaveLength(2);
+    expect(external.map((a) => a.split(':')[0]).sort()).toEqual(['ReceiptCard.tsx', 'ReportView.tsx']);
     const receipt = read('components/orbit/ReceiptCard.tsx');
     expect(receipt).toContain('openExternalLink(link.url)');
     expect(receipt).toContain('inTelegram');
+    // The report screen lists the sources the audit cited: the same rule, and no other link.
+    const report = read('components/orbit/ReportView.tsx');
+    expect(report).toContain('href={source.uri}');
+    expect(report).toContain('openExternalLink(source.uri)');
+    expect(report).toContain('inTelegram');
     expect(read('services/telegram/tma.ts')).toMatch(/export function openExternalLink[\s\S]*openLink\(url\)/);
   });
 
