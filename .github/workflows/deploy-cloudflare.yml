@@ -86,6 +86,8 @@ jobs:
           VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
           VITE_TG_ANALYTICS_TOKEN: ${{ vars.VITE_TG_ANALYTICS_TOKEN }}
           VITE_TG_ANALYTICS_APP_NAME: ${{ vars.VITE_TG_ANALYTICS_APP_NAME }}
+          # "off" serves Google and Microsoft sign-in from firebaseapp.com again (kill switch).
+          VITE_FIRST_PARTY_AUTH: ${{ vars.VITE_FIRST_PARTY_AUTH }}
         run: npm run build -- --mode staging
 
       # The restore point. If the migration below goes wrong, this log holds the bookmark to
@@ -212,6 +214,8 @@ jobs:
           VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
           VITE_TG_ANALYTICS_TOKEN: ${{ vars.VITE_TG_ANALYTICS_TOKEN }}
           VITE_TG_ANALYTICS_APP_NAME: ${{ vars.VITE_TG_ANALYTICS_APP_NAME }}
+          # "off" serves Google and Microsoft sign-in from firebaseapp.com again (kill switch).
+          VITE_FIRST_PARTY_AUTH: ${{ vars.VITE_FIRST_PARTY_AUTH }}
         run: npm run build
 
       # The restore point. If the migration below goes wrong, this log holds the bookmark to

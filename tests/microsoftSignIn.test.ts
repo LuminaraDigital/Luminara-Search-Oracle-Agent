@@ -282,6 +282,7 @@ describe('sign-in that survives blocked popups', () => {
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
     expect(fb.setPersistence).toHaveBeenCalledWith(expect.anything(), 'session');
+    expect(fb.setPersistence.mock.invocationCallOrder[0]).toBeGreaterThan(fb.getRedirectResult.mock.invocationCallOrder[0]);
     expect((events[0] as CustomEvent).detail).toEqual({ ok: true, kind: 'microsoft', signup: true });
     expect(auth.getFirebaseUserSync()).toBe(back);
     expect(sessionStorage.getItem('luminara.socialRedirect')).toBeNull();
@@ -297,6 +298,7 @@ describe('sign-in that survives blocked popups', () => {
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
     expect((events[0] as CustomEvent).detail.ok).toBe(false);
+    expect(fb.setPersistence).not.toHaveBeenCalled();
     expect(auth.friendlyFirebaseError(auth.takeSocialRedirectError())).toMatch(/^Could not finish Microsoft sign-in/);
     expect(auth.takeSocialRedirectError()).toBeNull();
     expect(auth.pendingSocialLinkProvider()).toBe('microsoft');

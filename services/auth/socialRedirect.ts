@@ -21,8 +21,12 @@ const INTENT_KEY = 'luminara.socialRedirect';
  */
 export const FIRST_PARTY_AUTH_HOSTS: readonly string[] = ['www.luminarasuite.com', 'staging.luminarasuite.com'];
 
-/** The auth domain for this page: its own host where the Worker serves the auth pages. */
-export function authDomainForHost(configured: string, hostname: string): string {
+/**
+ * The auth domain for this page: its own host where the Worker serves the auth pages.
+ * VITE_FIRST_PARTY_AUTH=off at build time turns this off (back to firebaseapp.com everywhere).
+ */
+export function authDomainForHost(configured: string, hostname: string, switchValue?: unknown): string {
+  if (String(switchValue ?? '').trim().toLowerCase() === 'off') return configured;
   const host = hostname.trim().toLowerCase();
   if (!FIRST_PARTY_AUTH_HOSTS.includes(host)) return configured;
   if (!configured.toLowerCase().endsWith('.firebaseapp.com')) return configured;

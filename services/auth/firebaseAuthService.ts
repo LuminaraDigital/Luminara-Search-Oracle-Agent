@@ -87,7 +87,8 @@ export function ensureFirebaseApp(): FirebaseApp | null {
   if (!cfg) return null;
   const existing = getApps()[0];
   const hostname = typeof window !== 'undefined' ? window.location?.hostname || '' : '';
-  app = existing ?? initializeApp({ ...cfg, authDomain: authDomainForHost(cfg.authDomain, hostname) });
+  const firstPartySwitch = ((import.meta as { env?: Record<string, unknown> }).env || {}).VITE_FIRST_PARTY_AUTH;
+  app = existing ?? initializeApp({ ...cfg, authDomain: authDomainForHost(cfg.authDomain, hostname, firstPartySwitch) });
   ensureAppCheck(app);
   return app;
 }
@@ -618,11 +619,12 @@ export function takeSocialRedirectError(): unknown {
 async function completeSocialRedirect(a: Auth): Promise<void> {
   const intent = takeSocialRedirectIntent();
   if (!intent) return;
-  await applyAuthPersistence(intent.keepSignedIn);
   let outcome: SocialRedirectOutcome;
   try {
     const cred = await getRedirectResult(a);
     if (!cred) return;
+    // Only now: a sign-in that never came back leaves the current session's persistence alone.
+    await applyAuthPersistence(intent.keepSignedIn);
     await refreshCachedToken(cred.user);
     outcome = { ok: true, kind: intent.kind, signup: intent.signup };
   } catch (err) {
@@ -744,6 +746,7 @@ export async function deleteCurrentFirebaseUser(): Promise<void> {
 
 export async function signOutFirebase(): Promise<void> {
   clearPersistedAuthSession();
+  pendingSocialLink = null;
   if (!isFirebaseConfigured()) return;
   await signOut(ensureAuth());
   await refreshCachedToken(null);

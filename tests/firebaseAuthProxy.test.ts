@@ -23,6 +23,7 @@ describe('handleFirebaseAuthProxy', () => {
     expect(res!.status).toBe(200);
     expect(await res!.text()).toBe('<html>handler</html>');
     expect(res!.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(res!.headers.get('x-content-type-options')).toBe('nosniff');
     const [target, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(target).toBe('https://luminara-suite.firebaseapp.com/__/auth/handler?apiKey=k&providerId=microsoft.com');
     const sent = new Headers(init.headers);
@@ -30,6 +31,21 @@ describe('handleFirebaseAuthProxy', () => {
     expect(sent.get('authorization')).toBeNull();
     expect(sent.get('accept')).toBe('text/html');
     expect(init.redirect).toBe('manual');
+  });
+
+  it('never passes a Firebase cookie on to this site', async () => {
+    const fetcher = vi.fn(async () => new Response('ok', { headers: { 'set-cookie': 'g=1; Path=/' } }));
+    const res = await handleFirebaseAuthProxy(new Request('https://www.luminarasuite.com/__/auth/handler'), prod, fetcher as unknown as typeof fetch);
+    expect(res!.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('cannot be walked out of /__/auth/ with encoded dots', async () => {
+    const fetcher = vi.fn(async () => new Response('ok'));
+    for (const path of ['/__/auth/../api/admin', '/__/auth/%2e%2e/api/admin']) {
+      const res = await handleFirebaseAuthProxy(new Request(`https://www.luminarasuite.com${path}`), prod, fetcher as unknown as typeof fetch);
+      expect(res).toBeNull();
+    }
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('uses the staging project on the staging Worker', async () => {
@@ -77,6 +93,8 @@ describe('authDomainForHost', () => {
     expect(authDomainForHost('luminara-suite.firebaseapp.com', 'localhost')).toBe('luminara-suite.firebaseapp.com');
     expect(authDomainForHost('luminara-suite.firebaseapp.com', 'evil.example')).toBe('luminara-suite.firebaseapp.com');
     expect(authDomainForHost('auth.selfhosted.example', 'www.luminarasuite.com')).toBe('auth.selfhosted.example');
+    expect(authDomainForHost('luminara-suite.firebaseapp.com', 'www.luminarasuite.com', 'off')).toBe('luminara-suite.firebaseapp.com');
+    expect(authDomainForHost('luminara-suite.firebaseapp.com', 'www.luminarasuite.com', '')).toBe('www.luminarasuite.com');
   });
 });
 

@@ -44,7 +44,12 @@ export async function handleFirebaseAuthProxy(
       body: request.method === 'POST' ? request.body : undefined,
       redirect: 'manual',
     });
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    const out = new Headers(res.headers);
+    // Firebase's cookies are for firebaseapp.com; they never land on this site.
+    out.delete('set-cookie');
+    out.set('X-Content-Type-Options', 'nosniff');
+    out.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
   } catch {
     return new Response('Sign-in is temporarily unavailable. Try again.', {
       status: 502,
