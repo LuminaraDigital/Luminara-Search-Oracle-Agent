@@ -5,7 +5,7 @@
  * Nothing is written for effect: no line, count or hand-off exists unless a real row or event does.
  */
 import type { AgentActivityEvent } from '../../services/agentCore/types';
-import { CREW_STATE_WORDS, STEP_LABELS, TEAMMATES, stepReached, workLines, type AuditPhase, type CrewState, type TeammateId } from './orbitActivity';
+import { CREW_STATE_WORDS, STEP_LABELS, TEAMMATE_NAMES, stepReached, workLines, type AuditPhase, type CrewState, type TeammateId } from './orbitActivity';
 
 /** Steps finished so far: a report covers every step, otherwise the step the events reached. */
 export function stepsDone(events: readonly AgentActivityEvent[], phase: AuditPhase): number {
@@ -77,8 +77,6 @@ export function liveHandoff(events: readonly AgentActivityEvent[], phase: AuditP
   const found = handoffs(events).pop();
   return newest && found && found.id === newest.id ? found : null;
 }
-
-const TEAMMATE_NAMES = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;
 
 /**
  * The polite live-region sentence. It changes only when something the owner should hear changes:

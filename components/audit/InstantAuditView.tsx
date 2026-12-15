@@ -9,7 +9,7 @@ import { ReportDisplay } from './ReportDisplay';
 import { WeeklyDecisionCard } from './WeeklyDecisionCard';
 import { PageSpeedPanel } from './PageSpeedPanel';
 import { GscPanel } from './GscPanel';
-import { pickPrimaryFinding, readLastBoardDomain } from '../../services/audit/findingBoardService';
+import { pickPrimaryFinding, readLastBoardDomain, type BoardFinding } from '../../services/audit/findingBoardService';
 import { PastReports } from './PastReports';
 import { focusLabel, focusTip } from '../../services/audit/focusLabel';
 import { auditReportHash, publishReportHash } from '../../services/audit/auditReportUrl';
@@ -95,7 +95,23 @@ interface InstantAuditViewProps {
 
 /** How a run ended, for a caller that shows its own result (Orbit's receipt). */
 export type InstantAuditOutcome =
-  | { kind: 'report'; url: string; markdownText: string; sources: Array<{ uri: string; title: string }>; pagesRead: number; checkedAt: string }
+  | {
+      kind: 'report';
+      url: string;
+      markdownText: string;
+      sources: Array<{ uri: string; title: string }>;
+      pagesRead: number;
+      checkedAt: string;
+      /**
+       * The board rows for what this run itself reported, never the domain's older rows. A row keeps the
+       * board's status. Empty when the run reported none; null when its findings could not be read.
+       */
+      findings: BoardFinding[] | null;
+      /** What this run measured, as the scout card states it. A badge that was not measured says so and has no value. */
+      measured: GuestScoutSummary['badges'];
+      /** The AI crawler file checks from this run: the classic report draws its crawler fixes from these. */
+      crawlerChecks: GuestScoutSummary['crawlerChecks'];
+    }
   | { kind: 'no_report'; reason?: string };
 
 export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
@@ -369,17 +385,19 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       }
 
       // A run that did not measure the site must not feed the findings board or the Weekly Decision card.
+      let runRows: BoardFinding[] | null = null;
       if (degraded) {
         setBoardFindings([]);
       } else {
         try {
-          const { ingestCrewFindings } = await import('../../services/audit/findingBoardService');
-          const boarded = await ingestCrewFindings({
+          const { ingestCrewFindings, boardRowsForRun } = await import('../../services/audit/findingBoardService');
+          const board = await ingestCrewFindings({
             domain: formattedUrl,
             findings: crewResult.findings || [],
             auditRunId: `crew_${Date.now().toString(36)}`,
           });
-          setBoardFindings(boarded);
+          setBoardFindings(board);
+          runRows = boardRowsForRun(board, crewResult.findings || [], formattedUrl);
         } catch {
           setBoardFindings([]);
         }
@@ -427,6 +445,9 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
         sources: storedReport.sources ?? [],
         pagesRead: crewResult.scrapedPages.length,
         checkedAt: new Date().toISOString(),
+        findings: runRows,
+        measured: summary.badges,
+        crawlerChecks: summary.crawlerChecks,
       };
       publishReportHash(formattedUrl);
       draftPersistenceService.clearDraft(DRAFT_KEYS.AUDIT_URL);

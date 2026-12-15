@@ -18,6 +18,9 @@ export interface ReceiptData {
   checkedAt: string;
 }
 
+/** The receipt button that opens the report: focus comes back to it when the Orbit report closes. */
+export const READ_REPORT_ID = 'ob-read-report';
+
 type LinkState =
   | { kind: 'none' }
   | { kind: 'making' }
@@ -25,7 +28,8 @@ type LinkState =
   | { kind: 'failed'; message: string };
 
 /**
- * With `stage` (TM1.5) the seal draws once and states its date and checks. With `inTelegram` (TM2) the public
+ * With `stage` (TM1.5) the seal draws once and states its date and checks, and the heading can take
+ * focus when the audit settles (orbitLayout.ts, showResult). With `inTelegram` (TM2) the public
  * report link opens through the Mini App SDK's link API instead of a plain anchor.
  */
 export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onShowReport: () => void; reportShown: boolean; stage?: boolean; inTelegram?: boolean }> = ({
@@ -80,19 +84,21 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
         </svg>
       )}
       <p className="ob-eyebrow">Receipt</p>
-      <h2 id="ob-receipt-title" className="ob-serif">Auditor checked {host}</h2>
+      <h2 id="ob-receipt-title" className="ob-serif" tabIndex={stage ? -1 : undefined}>Auditor checked {host}</h2>
       <dl className="ob-facts">
         <div><dt>Checked</dt><dd>{day(receipt.checkedAt)}</dd></div>
         {receipt.pagesRead > 0 && <div><dt>Pages read</dt><dd>{receipt.pagesRead}</dd></div>}
         {receipt.sources.length > 0 && <div><dt>Sources cited</dt><dd>{receipt.sources.length}</dd></div>}
       </dl>
-      <p className="ob-muted">The full report is ready.</p>
+      {/* The stage's report screen shows what was measured and found, not the written report: the words say so. */}
+      <p className="ob-muted">{stage ? 'What Auditor measured and found is ready.' : 'The full report is ready.'}</p>
       <div className="ob-actions">
         <button type="button" className="ob-btn ob-btn--gold" onClick={() => void makeLink()} disabled={link.kind === 'making'}>
           {link.kind === 'making' ? 'Making the link…' : link.kind === 'made' ? 'Make a new link' : 'Share the receipt'}
         </button>
-        <button type="button" className="ob-btn" onClick={onShowReport} aria-expanded={reportShown}>
-          {reportShown ? 'Hide the full report' : 'Read the full report'}
+        {/* With the stage the report is its own screen, so there is nothing to expand here. */}
+        <button type="button" id={READ_REPORT_ID} className="ob-btn" onClick={onShowReport} aria-expanded={stage ? undefined : reportShown}>
+          {stage ? 'See what Auditor found' : reportShown ? 'Hide the full report' : 'Read the full report'}
         </button>
       </div>
       <div aria-live="polite">

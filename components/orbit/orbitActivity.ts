@@ -15,12 +15,17 @@ export interface Teammate {
   job: string;
 }
 
+/** What an audit does, said once wherever the website field is. */
+export const AUDIT_PROMISE = 'Auditor reads it the way search and AI answer engines do, and shows you what stops them recommending you.';
+
 /** The TM1 crew (plan section 4.2). Analyst and Prospector arrive in their own slices. */
 export const TEAMMATES: readonly Teammate[] = [
   { id: 'auditor', name: 'Auditor', job: 'Finds what stops AI and search from recommending you, and shows the proof.' },
   { id: 'fixer', name: 'Fixer', job: 'Drafts fixes for what Auditor finds. Nothing goes live without your yes.' },
   { id: 'coach', name: 'Coach', job: "Picks this week's one move and checks later whether it worked." },
 ];
+
+export const TEAMMATE_NAMES = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;
 
 export const CREW_STATE_WORDS: Record<CrewState, string> = {
   resting: 'resting',
@@ -68,12 +73,16 @@ export interface WorkLine {
   text: string;
   evidence?: string;
   failed: boolean;
+  /** The audit step (0 to 3) the run had reached when this line arrived. */
+  step: number;
 }
 
 /** Work panel lines, oldest first. A message repeated by the same teammate shows once. */
 export function workLines(events: readonly AgentActivityEvent[]): WorkLine[] {
   const out: WorkLine[] = [];
+  let step = 0;
   for (const e of events) {
+    step = advanceAuditStep(step, e.message);
     const teammate = teammateForRole(e.agentRole);
     const text = e.message.trim();
     if (!text) continue;
@@ -86,6 +95,7 @@ export function workLines(events: readonly AgentActivityEvent[]): WorkLine[] {
       text,
       evidence: e.evidenceSnippet?.trim() || undefined,
       failed: e.status === 'failed',
+      step,
     });
   }
   return out;

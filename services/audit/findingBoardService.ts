@@ -169,6 +169,20 @@ export function retireStaleOrgFindings(previous: BoardFinding[], incoming: Board
   return previous.filter((row) => !isOrgMissingRow(row) || keptKeys.has(row.stableKey));
 }
 
+function crewStableKey(domain: string, f: AuditFinding): string {
+  return f.stableKey || findingStableKey(domain, f.category, f.title);
+}
+
+/**
+ * The board rows one run itself reported, matched on the keys ingestCrewFindings gives its findings.
+ * The board keeps older rows for the domain; they are left out here. A row keeps the board's status.
+ */
+export function boardRowsForRun(board: BoardFinding[], runFindings: unknown[], domain: string): BoardFinding[] {
+  const d = normalizeDomain(domain);
+  const keys = new Set(runFindings.filter(isCrewAuditFinding).map((f) => crewStableKey(d, f)));
+  return board.filter((row) => keys.has(row.stableKey));
+}
+
 /** Map crew AuditFinding[] into board rows (local + optional remote upsert). */
 export async function ingestCrewFindings(opts: {
   domain: string;
@@ -179,7 +193,7 @@ export async function ingestCrewFindings(opts: {
   const domain = normalizeDomain(opts.domain);
   const auditRunId = opts.auditRunId || `local_${Date.now().toString(36)}`;
   const mapped: BoardFinding[] = opts.findings.filter(isCrewAuditFinding).map((f) => {
-    const stableKey = f.stableKey || findingStableKey(domain, f.category, f.title);
+    const stableKey = crewStableKey(domain, f);
     return {
       id: f.id || stableKey,
       domain,

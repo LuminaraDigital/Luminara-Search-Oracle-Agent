@@ -1,20 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './orbit.css';
 import './orbitStage.css';
 import './orbitTelegram.css';
 import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAuditView';
 import { McpApprovalDialog } from '../settings/McpApprovalDialog';
-import { validateAuditTargetUrl } from '../../services/audit/auditTargetUrl';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
 import { CrewMark } from './Crew';
-import { ClassicHome } from './ClassicHome';
+import { ClassicHome, StartForm, useStartForm } from './ClassicHome';
 import { CommandBar } from './CommandBar';
-import { ReceiptCard, type ReceiptData } from './ReceiptCard';
+import { READ_REPORT_ID, ReceiptCard, type ReceiptData } from './ReceiptCard';
+import { ReportView } from './ReportView';
 import { OrbitStageHome } from './OrbitStageHome';
-import { WorkPanel } from './WorkPanel';
+import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
+import { LiveStrip, WorkSheet } from './WorkSheet';
+import { AccountMenu } from './AccountMenu';
+import { engineHidden, narrowNow, useNarrow } from './orbitLayout';
+import { useFocusReturn, useResultFocus } from './orbitResultFocus';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
-import { stageCrewStates, type WeekTile } from './orbitStage';
+import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
 import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
 import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
@@ -26,7 +30,8 @@ import { RulesPanel } from './RulesPanel';
 /**
  * The Orbit app shell (Track TM1, web only, behind ORBIT_SHELL): Home, Teammates and Inbox,
  * with the Work panel beside them. The Instant Audit itself is the classic engine, unchanged;
- * Orbit starts it, watches its events and ends it in a receipt.
+ * Orbit starts it, watches its events and ends it in a receipt. With the stage on, the engine is
+ * never shown: the finished audit is read on Orbit's own report screen (ReportView.tsx).
  */
 
 const NO_EVENTS: readonly AgentActivityEvent[] = [];
@@ -72,13 +77,22 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   const inbox = useActionRequests(true);
   const motion = useOrbitMotion(stage);
   const week = useWeekTiles(stage);
+  const narrow = useNarrow(stage);
   const [workOpen, setWorkOpen] = useState(false);
+  const strip = useRef<HTMLButtonElement>(null);
+  // Docked again on a wide screen: a later narrow layout must not reopen the sheet unasked.
+  useEffect(() => {
+    if (!narrow) setWorkOpen(false);
+  }, [narrow]);
   useDesktopNeedsYou(inbox, (id) => { setPlace('inbox'); setReviewing(id); });
   useDesktopFocusAsk(focusAskInput);
 
+  // A new key for every audit, so each result is shown once even when the audit before it was cleared.
+  const auditSeq = useRef(0);
   const startAudit = useCallback((url: string) => {
+    auditSeq.current += 1;
     setReportShown(false);
-    setAudit((prev) => ({ key: (prev?.key ?? 0) + 1, url, events: [], phase: 'running', outcome: null }));
+    setAudit({ key: auditSeq.current, url, events: [], phase: 'running', outcome: null });
   }, []);
   const onActivity = useCallback((event: AgentActivityEvent) => {
     setAudit((prev) => (prev ? { ...prev, events: [...prev.events, event] } : prev));
@@ -94,19 +108,27 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   const states = stage ? stageCrewStates(auditStates, openCount) : auditStates;
 
   const watchLive = useCallback(() => {
-    setWorkOpen(true);
-    // The panel may only just have been shown: focus it after it paints.
-    window.requestAnimationFrame(() => {
-      const panel = document.getElementById('ob-work');
-      panel?.scrollIntoView?.({ block: 'nearest' });
-      panel?.focus();
-    });
-  }, []);
+    // Below wide screens the panel is a sheet: opening it moves focus into it.
+    if (stage && narrowNow()) { setWorkOpen(true); return; }
+    const panel = document.getElementById('ob-work');
+    panel?.scrollIntoView?.({ block: 'nearest' });
+    panel?.focus();
+  }, [stage]);
 
   // A bot's "Watch" button opens the Work panel once, after the first paint.
   useEffect(() => {
     if (launch === 'work') watchLive();
   }, [launch, watchLive]);
+
+  // The audit that has settled with Home open, if any: its result comes into view once.
+  const settledKey = stage && place === 'home' && audit && audit.phase !== 'running' ? audit.key : null;
+  const dialogOpen = workOpen || reviewing !== null;
+  useResultFocus(settledKey, dialogOpen);
+
+  // The Orbit report screen takes Home's place while it is open (stage only).
+  const report = stage && place === 'home' && reportShown && audit?.outcome?.kind === 'report' ? audit.outcome : null;
+  // Closing the report puts focus back on the receipt button that opened it.
+  useFocusReturn(report !== null, READ_REPORT_ID);
 
   const focus = inTelegram ? telegramMotionFocus(states) : null;
   // The same buttons sit in the side rail and in the phone's tab bar.
@@ -116,6 +138,20 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
       {p.id === 'inbox' && openCount > 0 && <span className="ob-count">{openCount}<span className="ob-sr"> waiting</span></span>}
     </button>
   ));
+  // Listed in the side rail; behind the Account button in the stage's top bar.
+  const accountActions = (
+    <>
+      {stage && (
+        <button type="button" role="switch" aria-checked={motion.calm} className="ob-link ob-calm" onClick={() => motion.setCalm(!motion.calm)}>
+          Calm mode: {motion.calm ? 'on' : 'off'}
+        </button>
+      )}
+      <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
+      <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
+      <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
+    </>
+  );
+  const workStage: WorkStage | undefined = stage ? { animate: motion.animate } : undefined;
 
   return (
     <div
@@ -133,19 +169,25 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         </nav>
         <div className="ob-rail-foot">
           {accountLabel && <p className="ob-muted ob-account">{accountLabel}</p>}
-          {stage && (
-            <button type="button" role="switch" aria-checked={motion.calm} className="ob-link ob-calm" onClick={() => motion.setCalm(!motion.calm)}>
-              Calm mode: {motion.calm ? 'on' : 'off'}
-            </button>
-          )}
-          <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
-          <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
-          <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
+          {stage ? <AccountMenu>{accountActions}</AccountMenu> : accountActions}
         </div>
       </aside>
 
+      {narrow && audit && phase !== 'idle' && (
+        <LiveStrip phase={phase} host={hostOf(audit.url)} stepsDone={stepsDone(events, phase)} open={workOpen} onOpen={() => setWorkOpen(true)} buttonRef={strip} />
+      )}
+
       <main id="ob-main" className="ob-main" tabIndex={-1}>
-        {place === 'home' && (
+        {place === 'home' && report && (
+          <ReportView
+            report={report}
+            dnaName={dna?.name}
+            inTelegram={inTelegram}
+            onBack={() => setReportShown(false)}
+            onDraftFix={() => onOpenClassic('workspace')}
+          />
+        )}
+        {place === 'home' && !report && (
           <Home
             audit={audit}
             events={events}
@@ -162,6 +204,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
             onShowReport={() => setReportShown((v) => !v)}
             onReset={() => { setAudit(null); setReportShown(false); }}
             onInbox={() => setPlace('inbox')}
+            onWatch={watchLive}
           />
         )}
         {place === 'teammates' && (
@@ -171,9 +214,11 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
           <Inbox inbox={inbox} onReview={setReviewing} />
         )}
 
-        {/* The classic audit engine runs here for the whole run, shown only when asked for. */}
+        {/* The classic audit engine runs here for the whole run. With the stage on it is never shown:
+            Orbit draws the result itself. Without the stage it is shown only when asked for.
+            data-classic has no styles: it names the engine's one mount point for the tests. */}
         {audit && (
-          <div className="ob-classic-audit" hidden={!(place === 'home' && reportShown)}>
+          <div className="ob-classic-audit" data-classic="engine" hidden={engineHidden(stage, place === 'home', reportShown)}>
             <InstantAuditView
               key={audit.key}
               dna={dna}
@@ -189,6 +234,8 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
         {stage && (
           <CommandBar
+            firstRun={!audit && place === 'home'}
+            initialText={initialAuditUrl}
             busyHost={audit?.phase === 'running' ? hostOf(audit.url) : null}
             onAudit={(url) => { setPlace('home'); startAudit(url); }}
             onFix={() => onOpenClassic('workspace')}
@@ -198,12 +245,13 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         )}
       </main>
 
-      <WorkPanel
-        events={events}
-        phase={phase}
-        url={audit?.url ?? null}
-        stage={stage ? { animate: motion.animate, forced: workOpen, tiles: week.tiles, sync: week.sync } : undefined}
-      />
+      {narrow ? (
+        <WorkSheet open={workOpen} onClose={() => setWorkOpen(false)} opener={strip}>
+          <WorkBody events={events} phase={phase} url={audit?.url ?? null} stage={workStage} />
+        </WorkSheet>
+      ) : (
+        <WorkPanel events={events} phase={phase} url={audit?.url ?? null} stage={workStage} />
+      )}
 
       <nav className="ob-tabbar" aria-label="Places">
         {placeButtons}
@@ -226,7 +274,8 @@ interface HomeStage {
   sync: WeekSync;
 }
 
-const Home: React.FC<{
+/** Exported for tests: the shell owns the audit state, so this is the only way to draw Home mid-run. */
+export const Home: React.FC<{
   audit: Audit | null;
   events: readonly AgentActivityEvent[];
   phase: AuditPhase;
@@ -242,52 +291,27 @@ const Home: React.FC<{
   onShowReport: () => void;
   onReset: () => void;
   onInbox: () => void;
-}> = ({ audit, events, phase, states, inbox, dnaName, initialUrl, inTelegram, reportShown, stage, onShowMe, onStart, onShowReport, onReset, onInbox }) => {
-  const [site, setSite] = useState(initialUrl ?? '');
-  const [problem, setProblem] = useState<string | null>(null);
+  /** Opens the Work panel: with the stage on, "See what happened" goes there. */
+  onWatch: () => void;
+}> = ({ audit, events, phase, states, inbox, dnaName, initialUrl, inTelegram, reportShown, stage, onShowMe, onStart, onShowReport, onReset, onInbox, onWatch }) => {
+  const startForm = useStartForm(initialUrl, onStart);
   const openCount = inbox.open.length;
   const lines = useMemo(() => workLines(events), [events]);
   const last = lines[lines.length - 1];
   const say: Partial<Record<TeammateId, string>> = phase === 'running' && last ? { [last.teammate]: last.text } : {};
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const err = validateAuditTargetUrl(site.trim());
-    if (err) { setProblem(err); return; }
-    setProblem(null);
-    onStart(site.trim());
-  };
-
   const receipt: ReceiptData | null = audit?.outcome?.kind === 'report' ? audit.outcome : null;
 
-  // The audit form and its result: the same on both Homes.
+  // The audit's result is the same on both Homes. Only the Home without the stage has its own
+  // audit form: with the stage on, the command bar is the one place a website goes.
   const body = (
     <>
-      {!audit && (
-        <form className="ob-card ob-start" onSubmit={submit} aria-labelledby="ob-start-title" noValidate>
-          <h2 id="ob-start-title" className="ob-serif">Give Auditor your website</h2>
-          <p className="ob-muted">Auditor reads it the way search and AI answer engines do, and shows you what stops them recommending you.</p>
-          <div className="ob-field">
-            <label htmlFor="ob-site" className="ob-sr">Your website</label>
-            <input
-              id="ob-site"
-              type="text"
-              inputMode="url"
-              autoComplete="url"
-              placeholder="yourbusiness.com"
-              value={site}
-              onChange={(e) => setSite(e.target.value)}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? 'ob-site-problem' : undefined}
-            />
-            <button type="submit" className="ob-btn ob-btn--gold">Start the audit</button>
-          </div>
-          {problem && <p id="ob-site-problem" className="ob-warn" role="alert">{problem}</p>}
-        </form>
-      )}
+      {!audit && !stage && <StartForm form={startForm} />}
 
-      <div role="status" className="ob-result">
-      {phase === 'running' && audit && (
+      {/* With the stage on, the stage's own live line and the focused heading announce the result. */}
+      <div role={stage ? undefined : 'status'} className="ob-result">
+      {/* With the stage on, the working teammate's line on the stage is the one status line. */}
+      {phase === 'running' && audit && !stage && (
         <section className="ob-card">
           <h2 className="ob-serif">Auditor is on {hostOf(audit.url)}</h2>
           <p className="ob-muted">Your crew has it from here. Every step shows in Watch it work as it happens.</p>
@@ -303,14 +327,18 @@ const Home: React.FC<{
 
       {phase === 'no_report' && audit && (
         <section className="ob-card">
-          <h2 className="ob-serif">Auditor could not finish a report this time</h2>
+          <h2 className="ob-serif" tabIndex={stage ? -1 : undefined}>Auditor could not finish a report this time</h2>
           {audit.outcome?.kind === 'no_report' && audit.outcome.reason
             ? <p>{audit.outcome.reason}</p>
             : <p className="ob-muted">Not enough of the site could be measured for an honest report.</p>}
           <div className="ob-actions">
-            <button type="button" className="ob-btn" onClick={onShowReport} aria-expanded={reportShown}>
-              {reportShown ? 'Hide the details' : 'See what happened'}
-            </button>
+            {stage ? (
+              <button type="button" className="ob-btn" onClick={onWatch}>See what happened</button>
+            ) : (
+              <button type="button" className="ob-btn" onClick={onShowReport} aria-expanded={reportShown}>
+                {reportShown ? 'Hide the details' : 'See what happened'}
+              </button>
+            )}
             <button type="button" className="ob-btn ob-btn--gold" onClick={onReset}>Try another site</button>
           </div>
         </section>

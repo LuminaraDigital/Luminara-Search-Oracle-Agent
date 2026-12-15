@@ -330,8 +330,10 @@ describe('Phase 2: Anamnesis Encrypted Vault + OriginTrail Merkle Proofs + TON C
       await verifyMerkleInclusionProof(targetLeaf, proofBundle.proof, snap.merkleRoot),
     ).toBe(true);
 
-    // Tampered leaf hash must fail verification
-    const tamperedLeaf = `${targetLeaf.slice(0, 62)}ff`;
+    // Tampered leaf hash must fail verification. The last digit is always changed: a fixed suffix
+    // would equal the real hash whenever that hash happened to end the same way.
+    const tamperedLeaf = `${targetLeaf.slice(0, 63)}${targetLeaf.endsWith('f') ? '0' : 'f'}`;
+    expect(tamperedLeaf).not.toBe(targetLeaf);
     expect(
       await verifyMerkleInclusionProof(tamperedLeaf, proofBundle.proof, snap.merkleRoot),
     ).toBe(false);
