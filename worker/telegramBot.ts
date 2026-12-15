@@ -3,19 +3,28 @@
  * Telegram Stars payments for plans, and subscription records in KV.
  */
 import type { Env } from './index';
+import { telegramApi } from './telegramApi';
+import { orbitTelegramOn } from './orbitShell';
+import { APPROVALS_COMMAND_RE, HOME_COMMAND_RE, handleApprovalsCommand, handleHomeCommand, handleOrbitCallback } from './telegramOrbit';
 import { resolveAccountId, writeSubscriptionRecord, listAllUsers, getWorkspace } from './userStore';
+import { memoryRecallV2Enabled, NO_RECALL, recallBlock } from './memoryRecall';
+import { extractChatFacts, memoryLlmExtractEnabled } from './memoryExtract';
+import { withinBudget } from './workerUtils';
+import { scheduleWaitUntil } from './welcomeEmail';
 import { QUOTA_CAPACITY_ERROR, refundDailyQuota, spendDailyQuota } from './quotaMiddleware';
 import { readRetentionSnapshot } from './referrals';
 import { nichePulseReply } from './ideaScout';
 import { guardPasteReadyCopy } from '../services/audit/healthClaimGuard';
+import { buildCrewStablePrefix } from '../services/prompts/crew';
 import { PUBLIC_PRIVACY_URL, PUBLIC_TERMS_URL } from '../services/legal/privacyCopy';
 import { businessDnaPromptBlock, chatRoute, chatRouteReply, filterChatReply, planPricePromptBlock, TELEGRAM_CHAT_HONESTY_RULES } from './chatHonesty';
 import { formatWeeklyMissionNudge } from '../services/referrals/rules';
 import { activateLicenseKey } from './licenseService';
 import { PROVIDERS } from './providerRelay';
 import { claimStarsCharge, isStarsLedgerReady, releaseStarsCharge } from './paymentLedger';
-import { PlanDowngradeRefusedError, downgradeRefusalText, wouldDowngrade } from './planRank';
+import { PlanDowngradeRefusedError, computeSubscriptionExpiry, downgradeRefusalText, proratedRefundDurationMs, wouldDowngrade } from './planRank';
 import { recordAuditLogBestEffort } from './auditLog';
+import { enforceKvSlidingWindow } from './securityHardening';
 import {
   SUPPORT_MESSAGE_MAX,
   clipSupportMessage,
@@ -213,29 +222,7 @@ export function planCapsFor(planId: string | null | undefined): {
   };
 }
 
-export const api = async (
-  env: Env,
-  method: string,
-  payload: Record<string, unknown>,
-): Promise<{ ok: boolean; result?: any; description?: string }> => {
-  if (!env.BOT_TOKEN) return { ok: false, description: 'BOT_TOKEN is not configured' };
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = (await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }))) as {
-      ok: boolean;
-      result?: any;
-      description?: string;
-    };
-    return data;
-  } catch (err: any) {
-    console.error(`[Telegram API] ${method} failed`, err);
-    return { ok: false, description: err?.message || 'Network error communicating with Telegram' };
-  }
-};
+export const api = telegramApi;
 
 /** Telegram's limit for one message, counted in UTF-16 units like a JS string length. */
 const TELEGRAM_MESSAGE_MAX = 4096;
@@ -260,15 +247,18 @@ const openAppKeyboard = (env: Env, startParam?: string) => ({
   ]],
 });
 
-export const TELEGRAM_ORACLE_SYSTEM_PROMPT = `Role: You are Oracle Agent for Luminara Suite in Telegram.
-You help founders, marketers, and developers see whether AI answers name their business.
+/**
+ * The bot's system prompt: the Luminara Suite crew prompt for the Oracle on the chat
+ * surface (constitution, role, plain-text rules), then the bot's own notes and the chat
+ * honesty rules. Names only Luminara Suite (tests/crewPrompts.test.ts).
+ */
+export const TELEGRAM_ORACLE_SYSTEM_PROMPT = `${buildCrewStablePrefix('oracle', 'chat')}
 
-Style guidelines:
-- Direct, decisive, and grounded in plain English (8th-grade reading level).
-- Lead with what matters to revenue and what action to ship.
-- Ground advice in search principles: Schema.org JSON-LD structured data, technical crawlability, brand citation velocity, and authoritative third-party references.
-- Keep responses concise (typically 2-4 focused paragraphs or punchy bullet points) suitable for Telegram mobile reading.
-- When an in-depth audit, radar chart, or competitor diff is relevant, remind them they can tap the "Open Luminara Suite" button below for the full visual suite.
+# Notes for this chat
+- You help founders, marketers and developers see whether AI answers name their business.
+- This chat has no tools: it runs no checks and shows no approval cards. For an audit, a fix or an approval, point to the "Open Luminara Suite" button.
+- Lead with what matters to revenue and the one action to ship.
+- Ground advice in search basics: structured data (JSON-LD), pages that crawlers can read, consistent brand facts and trusted third-party mentions.
 
 ${TELEGRAM_CHAT_HONESTY_RULES}`;
 
@@ -390,6 +380,12 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
     if (isTelegramPaymentUpdate(update)) {
       // The webhook route awaits payment updates itself; this keeps direct callers working.
       await handleTelegramPaymentUpdate(update, env);
+      return;
+    }
+
+    // Orbit card buttons (TM2). Ignored, as before, unless ORBIT_TELEGRAM is on.
+    if (update.callback_query) {
+      await handleOrbitCallback(env, update.callback_query);
       return;
     }
 
@@ -571,7 +567,22 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
         return;
       }
       const loginId = String(msg.from?.id || chatId);
-      const res = await activateLicenseKey(env, loginId, rawKey);
+      const limited = await enforceKvSlidingWindow(env, {
+        key: `rl:tg_license:tg:${loginId}`,
+        maxRequests: 5,
+        windowSeconds: 15 * 60,
+        failClosedWithoutKv: true,
+        failClosedOnWriteError: true,
+      });
+      if (!limited.ok) {
+        await api(env, 'sendMessage', {
+          chat_id: chatId,
+          text: 'Too many license activation attempts. Please wait 15 minutes before trying again.',
+          reply_markup: openAppKeyboard(env),
+        });
+        return;
+      }
+      const res = await activateLicenseKey(env, loginId, rawKey, { identity: { source: 'telegram' } });
       if (res.ok) {
         await api(env, 'sendMessage', {
           chat_id: chatId,
@@ -654,6 +665,11 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
       return;
     }
 
+    // Orbit commands (TM2): each answers false, and falls through to 'Unknown command', unless ORBIT_TELEGRAM is on.
+    if (HOME_COMMAND_RE.test(text) && (await handleHomeCommand(env, msg))) return;
+    const approvalsMatch = APPROVALS_COMMAND_RE.exec(text);
+    if (approvalsMatch && (await handleApprovalsCommand(env, msg, approvalsMatch[1]))) return;
+
     if (text.startsWith('/help')) {
       await api(env, 'sendMessage', {
         chat_id: chatId,
@@ -672,6 +688,9 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
           '• /missions - This week\'s audit missions (you ask; the bot does not blast)\n' +
           '• /idea - Open Idea Scout (no domain required)\n' +
           '• /pulse <niche> - Store a Niche Pulse reminder (you ask; the bot does not send it on a schedule)\n' +
+          (orbitTelegramOn(env)
+            ? '• /home - What needs you and what is running now\n• /approvals on|off - Get a message when an agent asks for your OK (off by default)\n'
+            : '') +
           '• /help - Display this command overview\n\n' +
           '*Direct AI Chat:*\n' +
           'You can ask any question, query your competitors, or send a URL directly in this chat! Oracle Agent will answer right here.\n\n' +
@@ -907,9 +926,13 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
       ? `\n\nDetected Target Domain in query: "${targetDomain}". This chat has not fetched or measured that site. Do not describe its current state and do not give it a diagnostic, a rating or any number. Give general guidance only, and tell the user that the Full Visual Audit button under this reply opens the audit screen in the app.`
       : '';
 
+    // 6b. Account memory, the same ranked recall the Oracle chat uses (flag MEMORY_RECALL_V2).
+    // Off by default; when off, the prompt is exactly what it was before. recallBlock never throws.
+    const memory = env.DB && memoryRecallV2Enabled(env) ? await recallBlock(env, accountId, text) : NO_RECALL;
+
     const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
       // Plan facts in the prompt are built from PLANS on every turn, never typed by hand.
-      { role: 'system', content: TELEGRAM_ORACLE_SYSTEM_PROMPT + planPricePromptBlock(plansOfferedToBuyers()) + dnaPromptAddition + domainPromptAddition },
+      { role: 'system', content: TELEGRAM_ORACLE_SYSTEM_PROMPT + planPricePromptBlock(plansOfferedToBuyers()) + dnaPromptAddition + domainPromptAddition + (memory.block ? `\n\n${memory.block}` : '') },
       ...history.slice(-6),
       { role: 'user', content: text },
     ];
@@ -923,7 +946,8 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
     const honest = modelReply
       ? filterChatReply(modelReply, {
           plans: plansOfferedToBuyers(),
-          userTexts: [...history.filter((turn) => turn?.role === 'user').map((turn) => String(turn.content ?? '')), text],
+          // Remembered facts came from this user's own messages, as in the Oracle chat.
+          userTexts: [...memory.honestyFacts, ...history.filter((turn) => turn?.role === 'user').map((turn) => String(turn.content ?? '')), text],
           allowedHosts: [String(env.WEBAPP_URL || '').replace(/^https?:\/\//i, '').split(/[/:?#]/)[0]],
         })
       : null;
@@ -958,6 +982,20 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
     }
     // The unit paid for an answer that reached the user.
     if (delivered) meterKey = '';
+    // Facts from what the user said, after the reply (flag MEMORY_LLM_EXTRACT): the same extractor
+    // and store as the Oracle chat, so web and Telegram fill one account memory.
+    if (delivered && env.DB && memoryLlmExtractEnabled(env)) {
+      scheduleWaitUntil(
+        extractChatFacts(env, accountId, {
+          message: text,
+          channel: 'chat:telegram',
+          forwarded: Boolean(msg.forward_origin || msg.forward_date),
+          autoStore: true,
+        }).catch((err) =>
+          console.warn(JSON.stringify({ event: 'memory_extract_error', surface: 'telegram', error: String(err) })),
+        ),
+      );
+    }
   } catch (e) {
     console.error('telegram update failed', e);
   } finally {
@@ -1465,14 +1503,6 @@ function starsWentBack(outcome: StarsRefundOutcome): boolean {
   return outcome.settled || outcome.moneyReturned === true;
 }
 
-/** Resolves false when the check has not answered inside `ms`, or fails. */
-function withinBudget<T>(check: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
-    check.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
-  });
-}
-
 /** The title a buyer knows a plan by. */
 function planTitle(planId: unknown): string {
   const id = normalizePlanId(String(planId ?? ''));
@@ -1500,9 +1530,10 @@ export async function planDowngradeRefusal(env: Env, loginId: string, planId: st
 }
 
 async function answerPreCheckout(q: any, env: Env): Promise<void> {
-  // Telegram requires an answer within 10 seconds; we verify plan existence, currency, and exact Star amount.
+  // Telegram requires an answer within 10 seconds; fail closed unless plan, currency (XTR), exact Star amount, and grantee binding match.
   const parsed = parseStarsPayload(q.invoice_payload);
   const plan = parsed.purpose === 'plan' ? PLANS[parsed.planId] : null;
+  const hasGranteeField = typeof q.invoice_payload === 'string' && q.invoice_payload.includes(':');
 
   let ok = true;
   let errorMessage = '';
@@ -1510,17 +1541,17 @@ async function answerPreCheckout(q: any, env: Env): Promise<void> {
   if (!plan) {
     ok = false;
     errorMessage = 'Unknown plan. Please reopen the app and try again.';
-  } else if (q.currency && q.currency !== 'XTR') {
+  } else if (q.currency !== 'XTR') {
     ok = false;
     errorMessage = 'Invalid currency. Telegram Stars (XTR) required.';
-  } else if (typeof q.total_amount === 'number' && q.total_amount !== plan.stars) {
+  } else if (!Number.isSafeInteger(q.total_amount) || q.total_amount !== plan.stars) {
     ok = false;
     errorMessage = `Price mismatch. Expected ${plan.stars} Stars.`;
   } else {
     const payerId = Number(q.from?.id) || 0;
     const granteeId = parsed.purpose === 'plan' ? parsed.granteeId : null;
     const planId = parsed.purpose === 'plan' ? parsed.planId : '';
-    if (granteeId !== null && payerId && granteeId !== payerId) {
+    if ((granteeId !== null && payerId && granteeId !== payerId) || (hasGranteeField && granteeId === null)) {
       // An invoice link can be passed on. The plan would go to one account and any refund to another.
       ok = false;
       errorMessage = 'This invoice was made for another Telegram account. Open the app from your own account to buy a plan.';
@@ -1663,7 +1694,7 @@ async function grantPlanForCharge(env: Env, input: PlanChargeInput): Promise<{ e
     throw new Error('the charge was claimed earlier and no grant is in place');
   } else {
     const active = typeof existing?.expiresAt === 'number' && existing.expiresAt > input.now;
-    expiresAt = (active ? Number(existing?.expiresAt) : input.now) + plan.days * DAY_MS;
+    expiresAt = computeSubscriptionExpiry(existing, input.planId, plan.days, input.now);
     const earlier = active ? appliedChargesOf(existing).filter((c) => c !== input.chargeId) : [];
     const applied = [...earlier, input.chargeId].slice(-MAX_APPLIED_CHARGES);
     const lastCharge = active && typeof existing?.chargeId === 'string' ? existing.chargeId : undefined;
@@ -1850,8 +1881,21 @@ async function handleSuccessfulPayment(msg: any, env: Env): Promise<PaymentUpdat
   }
 
   const parsed = parseStarsPayload(sp.invoice_payload);
-  // The plan goes to the user named in the invoice. A refund only ever goes to the payer.
-  const loginId = String(parsed.purpose === 'plan' ? (parsed.granteeId ?? payerTgId) : payerTgId);
+  const plan = parsed.purpose === 'plan' ? PLANS[parsed.planId] : null;
+  const currency = sp.currency;
+  const hasGranteeField = typeof sp.invoice_payload === 'string' && sp.invoice_payload.includes(':');
+  const mismatchReason =
+    parsed.purpose !== 'plan' || !plan
+      ? null
+      : currency !== 'XTR'
+        ? 'currency_mismatch'
+        : stars !== plan.stars
+          ? 'amount_mismatch'
+          : (parsed.granteeId !== null && parsed.granteeId !== payerTgId) || (hasGranteeField && parsed.granteeId === null)
+            ? 'grantee_mismatch'
+            : null;
+  // The plan goes to the verified grantee; on any mismatch, bind the refund record to the payer only.
+  const loginId = String(parsed.purpose === 'plan' && !mismatchReason ? (parsed.granteeId ?? payerTgId) : payerTgId);
   let accountId: string | null = null;
   try {
     accountId = env.LUMINARA_KV ? await resolveAccountId(env, loginId) : loginId;
@@ -1859,12 +1903,43 @@ async function handleSuccessfulPayment(msg: any, env: Env): Promise<PaymentUpdat
     console.error(`[Stars] Could not resolve the account for charge ${chargeId}; recording it without one.`, err);
   }
 
+  if (mismatchReason) {
+    console.error(
+      JSON.stringify({
+        event: 'stars_payment_mismatch',
+        reason: mismatchReason,
+        chargeId,
+        payerTgId,
+        granteeId: parsed.purpose === 'plan' ? parsed.granteeId : null,
+        planId: parsed.purpose === 'plan' ? parsed.planId : null,
+        currency: currency ?? null,
+        amount: stars,
+        expectedAmount: plan?.stars ?? null,
+      }),
+    );
+    await recordAuditLogBestEffort(env, {
+      org_id: `org_${String(accountId || payerTgId).replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+      actor_id: `tg:${payerTgId}`,
+      action: 'stars.payment_mismatch',
+      details: {
+        reason: mismatchReason,
+        chargeId,
+        planId: parsed.purpose === 'plan' ? parsed.planId : null,
+        currency: currency ?? null,
+        amount: stars,
+        expectedAmount: plan?.stars ?? null,
+      },
+    });
+  }
+
   // Step 1: the charge row is the first write.
   const recorded = await recordStarsCharge(
     env,
-    parsed.purpose === 'plan'
-      ? { chargeId, payerTgId, accountId, purpose: 'plan', refId: parsed.planId, stars }
-      : { chargeId, payerTgId, accountId, purpose: 'unknown', refId: parsed.ref, stars, status: 'refund_due', refundReason: 'unknown_payload' },
+    mismatchReason && parsed.purpose === 'plan'
+      ? { chargeId, payerTgId, accountId, purpose: 'plan', refId: parsed.planId, stars, status: 'refund_due', refundReason: mismatchReason }
+      : parsed.purpose === 'plan'
+        ? { chargeId, payerTgId, accountId, purpose: 'plan', refId: parsed.planId, stars }
+        : { chargeId, payerTgId, accountId, purpose: 'unknown', refId: parsed.ref, stars, status: 'refund_due', refundReason: 'unknown_payload' },
   );
   if (!recorded.ok) {
     // The one case that asks Telegram to send the update again.
@@ -1883,14 +1958,16 @@ async function handleSuccessfulPayment(msg: any, env: Env): Promise<PaymentUpdat
     const { row } = recorded;
     if (row.status === 'refund_due' && recorded.created) {
       const outcome = await settleStarsRefund(env, starsChargeHooks(env), chargeId);
+      const refundNote = mismatchReason ?? 'unknown_payload';
+      const msgText = mismatchReason
+        ? `We could not verify this payment (${mismatchReason}), so your ${stars.toLocaleString()} Stars have been refunded. Please open the app from your own account and try again.`
+        : `We received a payment we could not match to a plan, so your ${stars.toLocaleString()} Stars have been refunded.`;
       await tellPayer(
         env,
         chatId,
-        starsWentBack(outcome)
-          ? `We received a payment we could not match to a plan, so your ${stars.toLocaleString()} Stars have been refunded.`
-          : refundPendingText(stars, chargeId),
+        starsWentBack(outcome) ? msgText : refundPendingText(stars, chargeId),
       );
-      return { status: 200, note: 'unknown_payload' };
+      return { status: 200, note: refundNote };
     }
     // Step 2: any status but `received` was decided by an earlier delivery, or belongs to the sweep.
     if (row.status !== 'received' || row.purpose !== 'plan') return { status: 200, note: `already_${row.status}` };
@@ -2010,7 +2087,8 @@ async function revokeStarsGrant(env: Env, userId: number, chargeId: string): Pro
       const sub = (await kv.get(`sub:${key}`, 'json')) as SubscriptionRecord | null;
       if (!sub || !subscriptionListsCharge(sub, chargeId)) continue;
       const remaining = appliedChargesOf(sub).filter((c) => c !== chargeId);
-      const shortened = days > 0 ? Number(sub.expiresAt) - aheadMs : 0;
+      const removeMs = proratedRefundDurationMs(aheadMs, planId, sub.plan);
+      const shortened = days > 0 ? Number(sub.expiresAt) - removeMs : 0;
       if (shortened <= now) {
         await kv.delete(`sub:${key}`);
         continue;

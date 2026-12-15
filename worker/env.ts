@@ -18,6 +18,8 @@ export interface Env extends DataPlaneEnv {
    * When unset or empty, `/desktop/windows` redirects to GitHub Releases.
    */
   DESKTOP_RELEASES?: R2Bucket;
+  /** Optional R2 bucket for strictly opt-in, redacted Apache-2.0 model trajectories. */
+  TRAINING_TRACES_R2?: R2Bucket;
   /** Override GitHub repo slug for desktop download fallback (owner/name). */
   DESKTOP_GITHUB_REPO?: string;
   BOT_TOKEN?: string;
@@ -112,7 +114,16 @@ export interface Env extends DataPlaneEnv {
   OLLAMA_API_KEY?: string;
   /** Sovereign Ollama endpoint override (e.g. https://my-ollama.internal:11434). Defaults to https://ollama.com */
   OLLAMA_BASE_URL?: string;
+  /** Hardened Luminara Edge Gateway URL (luminara-code-distill Worker), e.g. https://edge.luminara.digital */
+  LUMINARA_EDGE_URL?: string;
+  /** Internal service Bearer token shared with LUMINARA_EDGE_URL (wrangler secret put). */
+  LUMINARA_EDGE_SERVICE_TOKEN?: string;
   TAVILY_API_KEY?: string;
+  /**
+   * Free-check live answer samples (Tavily include_answer) per UTC day, all callers.
+   * Default 30. 0 pauses live calls. The key is the existing TAVILY_API_KEY secret.
+   */
+  FREE_AI_SAMPLE_DAILY_BUDGET?: string;
   FIRECRAWL_API_KEY?: string;
   EXA_API_KEY?: string;
   /** Free hosted Exa calls per account per UTC day. Default 15. Paid plans are not counted. */
@@ -259,6 +270,14 @@ export interface Env extends DataPlaneEnv {
    * Default off: require invokeTool + confirmTool for paid tool side effects.
    */
   ORACLE_AUTO_TOOLS?: string;
+  /** When "true", account memory recall uses the full-text index with RRF and recall budgets (worker/memoryRecall.ts). */
+  MEMORY_RECALL_V2?: string;
+  /** When "true", chat facts are extracted by a model into typed kinds (worker/memoryExtract.ts); the regex stays as fallback. */
+  MEMORY_LLM_EXTRACT?: string;
+  /** When "true", memory writes respect trust tiers: a lower source cannot change, confirm or delete a higher one (worker/memoryTrust.ts). */
+  MEMORY_TRUST_WRITES?: string;
+  /** When "true", recalled memory is labelled by where it came from and the honesty check trusts only the owner's facts (worker/memoryTrust.ts). */
+  MEMORY_TRUST_LABELS?: string;
   AUDIT_QUEUE_ENABLED?: string;
   /** Google PageSpeed Insights API key (optional hosted). */
   PAGESPEED_API_KEY?: string;
@@ -266,6 +285,12 @@ export interface Env extends DataPlaneEnv {
   PATCHRIGHT_URL?: string;
   /** Shared secret for the crawler sidecar (optional; maps to x-crawler-token). */
   CRAWLER_TOKEN?: string;
+  /** Cloudflare Service Binding to the luminara-browser edge Worker & BrowserNodeRelay DO. */
+  LUMINARA_BROWSER?: Fetcher;
+  /** Public base URL of the Luminara Browser Mesh relay (default https://browser.luminarasuite.com). */
+  BROWSER_MESH_URL?: string;
+  /** Shared Worker-to-Worker secret for LUMINARA_BROWSER Service Binding (wrangler secret put). */
+  LUMINARA_MESH_SECRET?: string;
   /**
    * Search Console OAuth. Off until Google verifies the read-only scope.
    * Absent and "false" both stay off. Do not set this true in production before verification.
@@ -277,6 +302,49 @@ export interface Env extends DataPlaneEnv {
    * Staging is "true". Production stays "false" until the owner turns it on.
    */
   HERO_AB_ENABLED?: string;
+  /**
+   * "true" lets hosted chat answer a social-post request as Luminara Social.
+   * Absent and anything other than an on value keep the Oracle prompt.
+   * Social drafts only: it does not publish, schedule or send.
+   */
+  CREW_SOCIAL_ENABLED?: string;
+  /**
+   * "true" offers the Orbit app shell to web accounts created on or after
+   * ORBIT_SHELL_SINCE. Off, absent or any other value: everyone keeps the current app.
+   * Staging is "true". Production stays "false" until the owner turns it on.
+   */
+  ORBIT_SHELL?: string;
+  /** First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age. */
+  ORBIT_SHELL_SINCE?: string;
+  /**
+   * "true" adds the mission-control stage, command bar, week tiles, character motion, receipt seal and
+   * decision cards to Home. Only matters while the shell is on. Off, absent or any other value: Home
+   * has none of them. Staging is "true".
+   */
+  ORBIT_STAGE?: string;
+  /**
+   * "true" turns on GET /api/activity, the Orbit Home feed. Off, absent or any other value:
+   * the route answers 404 like an unknown route. Staging is "true". Production stays "false".
+   */
+  ORBIT_ACTIVITY?: string;
+  /**
+   * "true" puts the Orbit shell inside the Telegram Mini App and lets the bot send Orbit cards
+   * (/home and the approval push). Only matters while ORBIT_SHELL is on. Off, absent or any other
+   * value: the Mini App and the bot behave as before. Staging is "true". Production stays "false".
+   */
+  ORBIT_TELEGRAM?: string;
+  /**
+   * "true" lets the Android app show Orbit. /api/health reports `orbit.android` as true only
+   * when this and ORBIT_ACTIVITY are both on; it does not depend on ORBIT_SHELL or the web's account-age day.
+   * Staging is "true". Production stays "false".
+   */
+  ORBIT_ANDROID?: string;
+  /**
+   * "true" turns on per-project approval rules: publish, spend, send and delete ask by
+   * default, and the Rules API and panel work. It changes what connected agents may do and needs
+   * migration 0073 first. Off, absent or any other value: governance is exactly as before.
+   */
+  ORBIT_RULES?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */
@@ -323,6 +391,26 @@ export interface Env extends DataPlaneEnv {
   /** Google Vertex Vector Search REST endpoint + bearer token. */
   GCP_VERTEX_VECTOR_ENDPOINT?: string;
   GCP_VERTEX_ACCESS_TOKEN?: string;
+  /** Optional IPFS HTTP/Pinata pinning endpoint and JWT for encrypted Memory Vault snapshots. */
+  IPFS_PINNING_URL?: string;
+  IPFS_PINNING_JWT?: string;
+  /**
+   * Dark-launch switch for Luminara CRM Agentic Middle Layer bridge (0060).
+   * Must be "true" alongside CRM_BASE_URL; unset/false keeps all /api/crm/* routes and CRM MCP tools inert.
+   */
+  CRM_BRIDGE_ENABLED?: string;
+  /** Canonical Luminara CRM origin (e.g. https://crm.luminarasuite.com). */
+  CRM_BASE_URL?: string;
+  /** Base64 32-byte Ed25519 private seed (or PKCS8 DER) used to sign 60s single-use CRM launch assertions. */
+  CRM_BRIDGE_SIGNING_KEY_B64?: string;
+  /** Shared HMAC-SHA256 secret for server-to-server Suite <-> CRM provisioning and outcome webhooks. */
+  CRM_BRIDGE_SHARED_SECRET?: string;
+  /** Optional previous shared HMAC-SHA256 secret accepted during zero-downtime secret rotation. */
+  CRM_BRIDGE_SHARED_SECRET_PREVIOUS?: string;
+  /** Secret used to AES-256-GCM encrypt CRM Service Passport tokens stored in D1 (`suite_crm_links`). */
+  CRM_BRIDGE_ENCRYPTION_KEY?: string;
+  /** Optional previous AES-256-GCM encryption secret for zero-downtime key rotation. */
+  CRM_BRIDGE_ENCRYPTION_KEY_PREVIOUS?: string;
 }
 
 /** Minimal Vectorize binding shape (Cloudflare runtime). */

@@ -1,59 +1,56 @@
 /**
- * Labeled Sample "AI said" rows for Weekly Decision Card Why panel.
- * Not Live measurement. Never invent cite KPIs.
+ * Example rows for the Weekly Decision Card Why panel.
+ * Not a measurement of the site. Never invent cite KPIs.
  */
-import { readableStem } from './brandName';
-
 export type SampleAiSaidRow = {
   id: string;
-  label: 'Sample';
+  label: 'Example';
   engine: 'ChatGPT' | 'Perplexity' | 'Google AI Overviews';
   prompt: string;
   excerpt: string;
-  presence: 'absent' | 'mentioned' | 'recommended';
+  /** Example rows have no measured presence. The field stays so stored rows stay one shape. */
+  presence: 'example';
   measurementStatus: 'not_measured';
   note: string;
 };
 
-/** Deterministic fixture set for a domain (Sample UI only). A prompt names the brand or the site, not both. */
-export function sampleAiSaidFixtures(domain: string, brandName?: string | null): SampleAiSaidRow[] {
-  const host = domain
-    .replace(/^https?:\/\//i, '')
-    .replace(/^www\./i, '')
-    .split('/')[0]
-    .toLowerCase() || 'yourbrand.com';
-  const brand = (brandName || '').trim() || readableStem(host);
-
+/**
+ * Example rows for the Why panel. They do not name the site or the brand,
+ * and they do not claim absent, mentioned, or recommended.
+ */
+export function sampleAiSaidFixtures(domain?: string | null, brandName?: string | null): SampleAiSaidRow[] {
+  void domain;
+  void brandName;
   return [
     {
       id: 'sample-chatgpt-local',
-      label: 'Sample',
+      label: 'Example',
       engine: 'ChatGPT',
-      prompt: `Best providers like ${brand}`,
-      excerpt: `Sample answer (not Live): competitors are named first. ${brand} is absent or only vaguely related.`,
-      presence: 'absent',
+      prompt: 'Example prompt: who do people ask about for this kind of work?',
+      excerpt: 'Example only. This row is not an answer about the site you typed.',
+      presence: 'example',
       measurementStatus: 'not_measured',
-      note: 'Labeled Sample. Live Instant Audit may measure this engine when keys are connected.',
+      note: 'Example. It does not say whether this site was named.',
     },
     {
       id: 'sample-perplexity-compare',
-      label: 'Sample',
+      label: 'Example',
       engine: 'Perplexity',
-      prompt: `Who is recommended instead of ${brand}?`,
-      excerpt: 'Sample answer (not Live): a rival is recommended. This site is not cited as a source.',
-      presence: 'mentioned',
+      prompt: 'Example prompt: which pages get quoted for this question?',
+      excerpt: 'Example only. This row is not a citation of the site you typed.',
+      presence: 'example',
       measurementStatus: 'not_measured',
-      note: 'Mention without recommendation. Sample row, not measured.',
+      note: 'Example. It is not a measured mention.',
     },
     {
       id: 'sample-aio-trust',
-      label: 'Sample',
+      label: 'Example',
       engine: 'Google AI Overviews',
-      prompt: `Is ${brand} reputable?`,
-      excerpt: 'Sample answer (not Live): overview leans on third-party directories; owned pages are not the primary citation.',
-      presence: 'absent',
+      prompt: 'Example prompt: what would an overview need from a page?',
+      excerpt: 'Example only. This row is not an overview of the site you typed.',
+      presence: 'example',
       measurementStatus: 'not_measured',
-      note: 'Sample only. Do not report as measured citation rate.',
+      note: 'Example. Do not report it as a citation rate.',
     },
   ];
 }

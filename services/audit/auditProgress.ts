@@ -1,14 +1,14 @@
 /** Crew order: read the site, search the web, then the auditor checks crawler files, then the write-up. */
 export const AUDIT_STEPS = [
   'Reading your site',
-  'Searching the web for your agency',
+  'Searching the web for your site',
   'Checking AI crawler access',
   'Writing your fixes',
 ] as const;
 
 /** General practice. No rates, scores, or counts. */
 export const AGENCY_TIPS = [
-  'A suburb page gives an answer engine a local page to quote.',
+  'A page that answers one customer question gives an answer engine a page to quote.',
   'The same name, address, and phone on the site and the profile is easier to match.',
   'A direct answer in the first paragraph is easier to quote than a slogan.',
   'robots.txt and llms.txt tell crawlers which pages they may read.',

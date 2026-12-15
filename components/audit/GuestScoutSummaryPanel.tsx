@@ -38,6 +38,11 @@ interface GuestScoutSummaryPanelProps {
   onSignIn?: () => void;
   /** Findings from the full audit. When present, the fix count uses this list. */
   auditFindings?: ReadonlyArray<{ id: string; title: string; description?: string; remediationSnippet?: string }>;
+  businessName?: string;
+  suburb?: string;
+  serviceArea?: string;
+  /** False when the report itself shows the one draft form. */
+  showDraft?: boolean;
 }
 
 export const GuestScoutSummaryPanel: React.FC<GuestScoutSummaryPanelProps> = ({
@@ -48,6 +53,10 @@ export const GuestScoutSummaryPanel: React.FC<GuestScoutSummaryPanelProps> = ({
   sharing = false,
   onSignIn,
   auditFindings,
+  businessName,
+  suburb,
+  serviceArea,
+  showDraft = true,
 }) => {
   const listedFindings = auditFindings
     ? auditFindings.filter((finding) => !isDowngradedFinding(finding)).map((finding) => ({
@@ -176,7 +185,15 @@ export const GuestScoutSummaryPanel: React.FC<GuestScoutSummaryPanelProps> = ({
           findings={listedFindings}
         />
       )}
-      <FixDraftPanel domain={summary.domain} findingTitle={listedFindings.find((item) => item.title)?.title} />
+      {showDraft && (
+        <FixDraftPanel
+          domain={summary.domain}
+          businessName={businessName}
+          suburb={suburb}
+          serviceArea={serviceArea}
+          findingTitle={listedFindings.find((item) => item.title)?.title}
+        />
+      )}
 
       {/* Retention: Daily Verification Streak Card */}
       <DailyStreakCard domain={summary.domain} />

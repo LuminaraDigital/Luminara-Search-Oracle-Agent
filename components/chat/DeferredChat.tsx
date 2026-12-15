@@ -19,7 +19,7 @@ export function ChatTranscript(props: {
 }
 
 export function ChatComposer(props: {
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, opts?: { pasted?: boolean }) => void;
   onVoiceToggle: () => void;
   isVoiceActive: boolean;
   isThinking: boolean;

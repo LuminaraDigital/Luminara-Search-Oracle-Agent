@@ -5,12 +5,18 @@ function cleanHost(host: string): string {
   return host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] || 'example.com';
 }
 
+export type FixPackPage = { title?: string | null; url: string };
+
 export type FixPackEvidence = {
   siteName?: string | null;
   description?: string | null;
   contactUrl?: string | null;
   facts?: string[];
+  /** Pages this run actually fetched. Titles are copied. Nothing is invented. */
+  pages?: FixPackPage[];
 };
+
+export const LLMS_SUMMARY_GAP = '> Add one sentence on what this site offers.';
 
 function asEvidence(value?: string | FixPackEvidence | null): FixPackEvidence {
   if (!value) return {};
@@ -29,12 +35,22 @@ export function llmsTxtDraft(host: string, siteNameOrEvidence?: string | FixPack
   const clean = cleanHost(host);
   const description = oneLine(evidence.description);
   const facts = (evidence.facts || []).map(oneLine).filter(Boolean);
+  const pageLines = (evidence.pages || [])
+    .map((page) => {
+      const url = oneLine(page.url);
+      if (!/^https?:\/\//i.test(url)) return '';
+      const title = oneLine(page.title);
+      return title ? `- ${title}: ${url}` : `- ${url}`;
+    })
+    .filter(Boolean)
+    .slice(0, 12);
   const lines = [
     brand ? `# ${brand}` : '# <Your agency name>',
-    ...(description ? [`> ${description}`] : []),
+    description ? `> ${description}` : LLMS_SUMMARY_GAP,
     '',
     '## Pages',
     `- Official website: https://${clean}`,
+    ...pageLines,
   ];
   const contact = oneLine(evidence.contactUrl);
   if (contact) lines.push(`- Contact: ${contact}`);

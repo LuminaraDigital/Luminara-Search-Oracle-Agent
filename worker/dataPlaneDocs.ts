@@ -6,6 +6,7 @@
  */
 import type { D1Database } from '@cloudflare/workers-types';
 import type { StoredAuditEntry } from './auditHistoryRoute';
+import { parseSavedView } from '../services/audit/savedAuditView';
 
 export const USER_COLLECTION = 'users';
 export const AUDIT_COLLECTION = 'audits';
@@ -160,6 +161,7 @@ export function auditFields(accountId: string, entry: StoredAuditEntry, updatedA
     reportExcerpt: entry.reportExcerpt,
     clientId: entry.clientId,
     tags: entry.tags,
+    ...(entry.savedView ? { savedView: entry.savedView } : {}),
   };
 }
 
@@ -168,6 +170,7 @@ export function fieldsToAudit(fields: Record<string, unknown>): StoredAuditEntry
   const domain = asString(fields.domain);
   const measuredAt = asNumber(fields.measuredAt);
   if (!id || !domain || measuredAt === null) return null;
+  const savedView = parseSavedView(fields.savedView);
   return {
     id,
     domain,
@@ -183,6 +186,7 @@ export function fieldsToAudit(fields: Record<string, unknown>): StoredAuditEntry
     reportExcerpt: asString(fields.reportExcerpt) ?? '',
     clientId: asString(fields.clientId),
     tags: stringList(fields.tags),
+    ...(savedView ? { savedView } : {}),
   };
 }
 

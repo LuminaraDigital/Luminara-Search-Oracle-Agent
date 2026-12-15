@@ -15,6 +15,10 @@ export const PREPROD_GATED_FLAGS = [
   'COMMUNITY_FEED_ENABLED',
   'LUMENS_ENABLED',
   'ORACLE_AUTO_TOOLS',
+  'MEMORY_RECALL_V2',
+  'MEMORY_LLM_EXTRACT',
+  'MEMORY_TRUST_WRITES',
+  'MEMORY_TRUST_LABELS',
   'LAUNCHPAD_ENABLED',
   'LAUNCHPAD_MAINNET_ENABLED',
   'LAUNCHPAD_SKIP_CHAIN_VERIFY',
@@ -22,19 +26,29 @@ export const PREPROD_GATED_FLAGS = [
   'REQUEST_SIGNING_REQUIRED',
   'GSC_OAUTH_ENABLED',
   'HERO_AB_ENABLED',
+  'CREW_SOCIAL_ENABLED',
+  'ORBIT_STAGE',
+  'ORBIT_ACTIVITY',
+  'ORBIT_TELEGRAM',
+  'ORBIT_ANDROID',
+  'ORBIT_RULES',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];
 
 const ENABLING = new Set(['true', 'on', 'enforce', '1', 'yes']);
 
+/** True when a flag var's value turns its feature on. Missing, empty and "false" are off. */
+export function flagEnabled(value: unknown): boolean {
+  return ENABLING.has(String(value ?? '').trim().toLowerCase());
+}
+
 /** Flag names whose prod value would turn the feature on. Missing means off. */
 export function enabledPreprodFlags(vars: Record<string, unknown> | undefined): PreprodGatedFlag[] {
   const source = vars ?? {};
   const enabled: PreprodGatedFlag[] = [];
   for (const flag of PREPROD_GATED_FLAGS) {
-    const value = String(source[flag] ?? '').trim().toLowerCase();
-    if (ENABLING.has(value)) enabled.push(flag);
+    if (flagEnabled(source[flag])) enabled.push(flag);
   }
   return enabled;
 }

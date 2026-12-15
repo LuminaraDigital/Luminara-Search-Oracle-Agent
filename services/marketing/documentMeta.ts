@@ -89,8 +89,9 @@ function applyShell(page: MarketingShellMeta) {
   ensureMeta('property', 'og:title', page.title);
   ensureMeta('property', 'og:description', page.description);
   ensureMeta('property', 'og:url', url);
-  ensureMeta('property', 'og:type', 'website');
-  ensureMeta('property', 'og:image', DEFAULT_OG_IMAGE);
+  ensureMeta('property', 'og:type', page.ogType ?? 'website');
+  ensureMeta('property', 'og:image', page.ogImage ?? DEFAULT_OG_IMAGE);
+  ensureMeta('name', 'twitter:image', page.ogImage ?? DEFAULT_OG_IMAGE);
   ensureCanonical(url);
   ensureRobots(page.robots ?? null);
   ensureJsonLd(page.jsonLd);
@@ -133,6 +134,7 @@ export function resolveDocumentTitle(pathname: string, view: AppView): string {
   if (page) return page.title;
   if (view === AppView.DASHBOARD) return DASHBOARD_TAB_TITLE;
   if (view === AppView.ENQUIRY_DESK) return ENQUIRY_DESK_TAB_TITLE;
+  if (view === AppView.BROWSER_VM) return 'Luminara Browser VM Studio | Luminara Suite';
   if (view === AppView.INSTANT_AUDIT) return instantAuditTabTitle(parseUrlSwapRoute(pathname)?.targetUrl);
   return DEFAULT_APP_META.title;
 }

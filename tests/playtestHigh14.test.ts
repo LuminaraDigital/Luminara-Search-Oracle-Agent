@@ -81,7 +81,7 @@ describe('honest guest audit copy', () => {
     });
     requestGuestFullAuditSignIn();
     expect(seen[0]?.type).toBe('luminara-open-login');
-    expect(seen[0]?.detail).toEqual({ mode: 'signin' });
+    expect(seen[0]?.detail).toEqual({ mode: 'signin', guestAudit: true });
   });
 });
 

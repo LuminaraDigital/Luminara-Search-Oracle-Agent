@@ -40,7 +40,7 @@ It rejects `javascript:`, `data:`, and http on a public host.
 
 Authorize never redirects to a URI that is not on that client's registered list. A request with no `client_id` cannot use an arbitrary https callback.
 
-The allow screen grants `mcp:free`. `mcp:research` is for an Agency authorization that is not this hosted screen. A hosted client can still send `x-provider-key` with its own DataForSEO login.
+The allow screen grants `mcp:free`. `mcp:research` is for an Agency authorization that is not this hosted screen. A hosted client can still send `x-provider-key` with its own search login.
 
 Clients that register `refresh_token` receive one with the access token. That access token lasts 1 hour. RFC 9700: a retry within 30 seconds returns the same new tokens. After that, presenting the old refresh token revokes the family. The daily call counter stays one key per account and UTC day.
 

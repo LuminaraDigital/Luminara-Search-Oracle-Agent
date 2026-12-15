@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
-import { dismissFirstPaint } from '../services/marketing/releaseFirstPaint';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bindFirstPaintDismissal, dismissFirstPaint } from '../services/marketing/releaseFirstPaint';
 import { MARKETING_SHELL_BY_PATH } from '../services/marketing/pageMeta';
 import { HOME_HERO, METHODOLOGY_HERO, PRICING_HERO } from '../services/marketing/marketingHeroCopy';
 import { applyMarketingDocument, deferRenderBlockingCss } from '../worker/marketingShell';
@@ -71,5 +71,118 @@ describe('marketing first paint', () => {
     expect(html).toContain('/fonts/outfit-latin.woff2');
     expect(html).toContain('font-display: swap');
     expect(html).toContain('html.lx-fp-live .lx-fp-text { visibility: hidden; }');
+  });
+});
+
+function stubHomeHero(pathname: string, hash: string) {
+  let alive = true;
+  const classes = new Set(['lx-fp-live']);
+  const listeners = new Map<string, Set<() => void>>();
+  const location = { pathname, hash };
+  const pushState = vi.fn();
+  const replaceState = vi.fn();
+  const history = { pushState, replaceState };
+  vi.stubGlobal('document', {
+    getElementById: (id: string) => {
+      if (id !== 'lx-first-paint' || !alive) return null;
+      return {
+        getAttribute: (name: string) => (name === 'data-path' ? '/' : null),
+        remove: () => {
+          alive = false;
+        },
+      };
+    },
+    documentElement: {
+      classList: { remove: (name: string) => classes.delete(name) },
+    },
+  });
+  vi.stubGlobal('location', location);
+  vi.stubGlobal('window', {
+    addEventListener: (type: string, fn: () => void) => {
+      const set = listeners.get(type) ?? new Set<() => void>();
+      set.add(fn);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, fn: () => void) => {
+      listeners.get(type)?.delete(fn);
+    },
+  });
+  vi.stubGlobal('history', history);
+  return {
+    classes,
+    location,
+    history,
+    alive: () => alive,
+    fire: (type: string) => {
+      for (const fn of [...(listeners.get(type) ?? [])]) fn();
+    },
+  };
+}
+
+describe('bindFirstPaintDismissal hash routes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('removes the home hero on bind for /#dashboard', () => {
+    const page = stubHomeHero('/', '#dashboard');
+    bindFirstPaintDismissal();
+    expect(page.alive()).toBe(false);
+    expect(page.classes.has('lx-fp-live')).toBe(false);
+  });
+
+  it('removes the home hero on bind for /#instant_audit/abc', () => {
+    const page = stubHomeHero('/', '#instant_audit/abc');
+    bindFirstPaintDismissal();
+    expect(page.alive()).toBe(false);
+    expect(page.classes.has('lx-fp-live')).toBe(false);
+  });
+
+  it('leaves the home hero in place on a plain / load', () => {
+    const page = stubHomeHero('/', '');
+    bindFirstPaintDismissal();
+    expect(page.alive()).toBe(true);
+    expect(page.classes.has('lx-fp-live')).toBe(true);
+  });
+
+  it('leaves the home hero for a key modal hash and a marketing hash', () => {
+    for (const hash of ['#keys', '#pricing']) {
+      const page = stubHomeHero('/', hash);
+      bindFirstPaintDismissal();
+      expect(page.alive(), hash).toBe(true);
+      expect(page.classes.has('lx-fp-live'), hash).toBe(true);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('removes the home hero when the hash changes to #dashboard', () => {
+    const page = stubHomeHero('/', '');
+    bindFirstPaintDismissal();
+    expect(page.alive()).toBe(true);
+    page.location.hash = '#dashboard';
+    page.fire('hashchange');
+    expect(page.alive()).toBe(false);
+    expect(page.classes.has('lx-fp-live')).toBe(false);
+  });
+
+  it('leaves the home hero when the hash changes to pricing or keys', () => {
+    const page = stubHomeHero('/', '');
+    bindFirstPaintDismissal();
+    page.location.hash = '#pricing';
+    page.fire('hashchange');
+    expect(page.alive()).toBe(true);
+    page.location.hash = '#keys';
+    page.fire('hashchange');
+    expect(page.alive()).toBe(true);
+    expect(page.classes.has('lx-fp-live')).toBe(true);
+  });
+
+  it('still removes the home hero when the path leaves /', () => {
+    const page = stubHomeHero('/', '');
+    bindFirstPaintDismissal();
+    page.location.pathname = '/pricing';
+    page.history.pushState(null, '', '/pricing');
+    expect(page.alive()).toBe(false);
+    expect(page.classes.has('lx-fp-live')).toBe(false);
   });
 });

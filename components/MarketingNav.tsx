@@ -5,17 +5,57 @@ import './marketing/space.css';
 export interface MarketingNavLink {
   label: string;
   onClick: () => void;
+  /** Real URL so the item can open in a new tab. Plain click still runs onClick. */
+  href?: string;
   desktopHidden?: boolean;
   /** Marks the page the visitor is on. */
   current?: boolean;
+}
+
+function followClick(event: React.MouseEvent, onClick: () => void) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  event.preventDefault();
+  onClick();
+}
+
+function NavItem({
+  href,
+  onClick,
+  className,
+  current,
+  children,
+}: {
+  href?: string;
+  onClick: () => void;
+  className: string;
+  current?: boolean;
+  children: React.ReactNode;
+}) {
+  if (!href) {
+    return (
+      <button type="button" onClick={onClick} className={className} aria-current={current ? 'page' : undefined}>
+        {children}
+      </button>
+    );
+  }
+  return (
+    <a
+      href={href}
+      className={className}
+      aria-current={current ? 'page' : undefined}
+      onClick={(event) => followClick(event, onClick)}
+    >
+      {children}
+    </a>
+  );
 }
 
 interface MarketingNavProps {
   brandLabel: string;
   onBrandClick: () => void;
   links: MarketingNavLink[];
-  primaryCta: { label: string; onClick: () => void };
-  secondaryCta?: { label: string; onClick: () => void };
+  primaryCta: { label: string; onClick: () => void; href?: string };
+  secondaryCta?: { label: string; onClick: () => void; href?: string };
   trailing?: React.ReactNode;
 }
 
@@ -91,48 +131,48 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
         </button>
 
         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-          <div className="hidden md:flex items-center gap-7 mr-2">
+          <div className="hidden xl:flex items-center gap-4 mr-2">
             {links
               .filter((l) => !l.desktopHidden)
               .map((link) => (
-                <button
+                <NavItem
                   key={link.label}
-                  type="button"
+                  href={link.href}
                   onClick={link.onClick}
-                  aria-current={link.current ? 'page' : undefined}
+                  current={link.current}
                   className={`inline-flex items-center justify-center whitespace-nowrap text-sm hover:text-[var(--color-ink)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none rounded min-h-6 min-w-6 px-1.5 py-1 ${
                     link.current ? 'text-[var(--gold-light)]' : 'text-ink/75'
                   }`}
                 >
                   {link.label}
-                </button>
+                </NavItem>
               ))}
           </div>
 
           {secondaryCta && (
-            <button
-              type="button"
+            <NavItem
+              href={secondaryCta.href}
               onClick={secondaryCta.onClick}
               className="hidden sm:inline-flex whitespace-nowrap text-sm text-ink/75 hover:text-[var(--color-ink)] transition-colors min-h-11 items-center px-2 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none rounded"
             >
               {secondaryCta.label}
-            </button>
+            </NavItem>
           )}
 
-          <button
-            type="button"
+          <NavItem
+            href={primaryCta.href}
             onClick={primaryCta.onClick}
             className="hidden sm:inline-flex lx-btn lx-btn-gold !min-h-10 !py-2 !px-5 text-sm"
           >
             {primaryCta.label}
-          </button>
+          </NavItem>
 
           {trailing}
 
           <button
             ref={burgerRef}
             type="button"
-            className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-full border border-[var(--color-rule)] bg-black/40 text-[var(--color-ink)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none"
+            className="xl:hidden inline-flex items-center justify-center w-11 h-11 rounded-full border border-[var(--color-rule)] bg-black/40 text-[var(--color-ink)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none"
             aria-expanded={open}
             aria-controls={panelId}
             aria-label={open ? 'Close menu' : 'Open menu'}
@@ -146,7 +186,7 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
       {open && (
         <div
           id={panelId}
-          className="md:hidden border-t border-[var(--color-rule)] bg-black/95"
+          className="xl:hidden border-t border-[var(--color-rule)] bg-black/95"
           style={{
             maxHeight: 'min(70dvh, 28rem)',
             overflowY: 'auto',
@@ -155,11 +195,11 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
         >
           <div className="flex flex-col p-2 max-w-7xl mx-auto">
             {links.map((link) => (
-              <button
+              <NavItem
                 key={`m-${link.label}`}
-                type="button"
+                href={link.href}
                 onClick={() => run(link.onClick)}
-                aria-current={link.current ? 'page' : undefined}
+                current={link.current}
                 className={`w-full text-left whitespace-nowrap px-4 py-3.5 min-h-12 text-sm focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none ${
                   link.current
                     ? 'text-[var(--color-ink)] border-l-2 border-[var(--color-accent)]'
@@ -167,21 +207,21 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
                 }`}
               >
                 {link.label}
-              </button>
+              </NavItem>
             ))}
             {secondaryCta && (
-              <button
-                type="button"
+              <NavItem
+                href={secondaryCta.href}
                 onClick={() => run(secondaryCta.onClick)}
                 className="w-full text-left whitespace-nowrap px-4 py-3.5 min-h-12 text-sm text-[var(--color-ink)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none"
               >
                 {secondaryCta.label}
-              </button>
+              </NavItem>
             )}
             <div className="px-2 pt-2 pb-3">
-              <button type="button" onClick={() => run(primaryCta.onClick)} className="lx-btn lx-btn-gold w-full">
+              <NavItem href={primaryCta.href} onClick={() => run(primaryCta.onClick)} className="lx-btn lx-btn-gold w-full">
                 {primaryCta.label}
-              </button>
+              </NavItem>
             </div>
           </div>
         </div>

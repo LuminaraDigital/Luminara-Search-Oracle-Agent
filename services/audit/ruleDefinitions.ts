@@ -22,28 +22,12 @@ export const APP_SHELL_MAX_WORDS = 50;
 /** A finding names at most this many pages for a re-check. */
 export const MAX_TARGET_URLS = 3;
 
-/** The last segment of a schema.org type: `https://schema.org/Corporation` and `schema:Corporation` give `corporation`. */
-export function schemaLeaf(type: string): string {
-  const trimmed = type.trim().toLowerCase();
-  const slash = trimmed.lastIndexOf('/');
-  const base = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-  const colon = base.lastIndexOf(':');
-  const leaf = colon >= 0 ? base.slice(colon + 1) : base;
-  const hash = leaf.indexOf('#');
-  return (hash >= 0 ? leaf.slice(0, hash) : leaf).trim();
-}
-
 /**
- * Organization, a name ending in Organization, Corporation, LocalBusiness,
- * ProfessionalService, or RealEstateAgent.
- * shortcut: other LocalBusiness leaves (Dentist, Store, Hotel) still look missing. Add one when a live page uses it.
+ * The organization type test (schema.org Organization subtypes, LocalBusiness and its subtypes) and
+ * the JSON-LD walk that applies it are defined once, in brandName.ts, and used from here by the
+ * server check so it cannot drift from the browser rule.
  */
-export function isOrganizationEntityType(type: string): boolean {
-  const leaf = schemaLeaf(type);
-  if (!leaf) return false;
-  if (leaf.endsWith('organization')) return true;
-  return leaf === 'corporation' || leaf === 'localbusiness' || leaf === 'professionalservice' || leaf === 'realestateagent';
-}
+export { isOrganizationEntityType, schemaDeclaresOrganization } from './brandName';
 
 /** The deprecated how-to type, matched as the auditor always has: the whole type, any case. */
 export function isHowToType(type: string): boolean {

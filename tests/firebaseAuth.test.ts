@@ -64,6 +64,16 @@ describe('bearerFromAuthorization', () => {
   });
 });
 
+describe('sign-in progress', () => {
+  it('says when the password check finished and the account is opening', async () => {
+    const { signInButtonLabel } = await import('../components/auth/AuthPanel');
+    expect(signInButtonLabel(false, null, 'signin')).toBe('Sign in');
+    expect(signInButtonLabel(true, 'checking', 'signin')).toBe('Checking your password.');
+    expect(signInButtonLabel(true, 'opening', 'signin')).toBe('Password accepted. Opening your account.');
+    expect(signInButtonLabel(true, null, 'signin')).toBe('Working...');
+  });
+});
+
 describe('friendlyFirebaseError', () => {
   it('maps Worker and Firebase error codes to actionable user messages', async () => {
     const { friendlyFirebaseError } = await import('../services/auth/firebaseAuthService');

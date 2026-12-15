@@ -26,6 +26,8 @@ export enum AppView {
   COMPARE = 'COMPARE',
   /** /free-tools and /free-tools/* pages. The tool comes from the pathname. */
   FREE_TOOLS = 'FREE_TOOLS',
+  /** /learn and /learn/* pages. The article comes from the pathname. */
+  LEARN = 'LEARN',
   PRICING = 'PRICING',
   METHODOLOGY = 'METHODOLOGY',
   WHITE_PAPER = 'WHITE_PAPER',
@@ -39,6 +41,7 @@ export enum AppView {
   FAQ = 'FAQ',
   CONTACT = 'CONTACT',
   DELETE_ACCOUNT = 'DELETE_ACCOUNT',
+  DEVICE_APPROVE = 'DEVICE_APPROVE',
   SHARED_REPORT = 'SHARED_REPORT',
   VERIFY_ATTESTATION = 'VERIFY_ATTESTATION',
   AGENT_REPORT = 'AGENT_REPORT',
@@ -48,6 +51,7 @@ export enum AppView {
   VERIFY_AUDIT_RECEIPT = 'VERIFY_AUDIT_RECEIPT',
   ECOSYSTEM_HUB = 'ECOSYSTEM_HUB',
   ENQUIRY_DESK = 'ENQUIRY_DESK',
+  BROWSER_VM = 'BROWSER_VM',
   NOT_FOUND = 'NOT_FOUND',
 }
 

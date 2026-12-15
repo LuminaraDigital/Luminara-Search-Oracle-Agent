@@ -11,6 +11,7 @@ import { getActiveSubscription } from './quotaMiddleware';
 import { WORKERS_AI_FALLBACK_MODEL } from './workersAiFallback';
 import { NVIDIA_FALLBACK_MODEL } from './nvidiaChatFallback';
 import { billingId, identify, json } from './workerUtils';
+import { UNTRUSTED_CONTENT_RULE, wrapUntrustedContent } from '../utils/untrustedContent';
 import {
   agenciesFromAnswer,
   cacheUrl,
@@ -82,7 +83,10 @@ async function chat(url: string, key: string, model: string, prompt: string): Pr
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        messages: [{ role: 'user', content: prompt }],
+        messages: [
+          { role: 'system', content: UNTRUSTED_CONTENT_RULE },
+          { role: 'user', content: prompt },
+        ],
         temperature: 0.2,
         max_tokens: 500,
       }),
@@ -100,12 +104,14 @@ function sourceLine(source: CitedSource, index: number): string {
 
 function promptFor(question: string, sources: readonly CitedSource[]): string {
   const results = sources.map(sourceLine).join('\n');
+  const fencedResults = wrapUntrustedContent('WEB_SEARCH_RESULTS', results, { nonce: true });
   return [
     'Answer using only the web results. Do not add an agency the results do not name.',
+    UNTRUSTED_CONTENT_RULE,
     `Question: ${question}`,
     '',
     'Web results:',
-    results,
+    fencedResults,
     '',
     'Write a short answer in plain sentences. End with one line:',
     'AGENCIES: Name; Name',
@@ -174,7 +180,10 @@ async function writeAnswer(env: Env, prompt: string): Promise<string> {
   if (!env.AI) return '';
   try {
     const raw = await env.AI.run(WORKERS_AI_FALLBACK_MODEL, {
-      messages: [{ role: 'user', content: prompt.slice(0, 8000) }],
+      messages: [
+        { role: 'system', content: UNTRUSTED_CONTENT_RULE },
+        { role: 'user', content: prompt.slice(0, 8000) },
+      ],
       temperature: 0.2,
       max_tokens: 500,
     });
@@ -267,14 +276,14 @@ function displayAnswer(body: CachedAnswer): string {
   return `The live results name ${body.agencies.join(', ')}.`;
 }
 
-function present(body: CachedAnswer, brand: string, suburb: string, state: string): Response {
+function present(body: CachedAnswer, brand: string, suburb: string, state: string, domain: string): Response {
   return json({
     hidden: false,
     label: FREE_AI_ANSWER_LABEL,
     question: body.question,
     answer: displayAnswer(body),
     agencies: body.agencies,
-    userNamed: userIsNamed(body.answer, brand),
+    userNamed: userIsNamed(body.answer, brand, domain),
     sources: body.sources.map((source) => ({ title: source.title, url: source.url })),
     answeredAt: body.answeredAt,
     fix: realEstateAgentFix(brand, suburb, state),
@@ -284,7 +293,7 @@ function present(body: CachedAnswer, brand: string, suburb: string, state: strin
 export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Response> {
   const who = await identify(request, env);
   if (who.error || !who.user) return json({ hidden: true, error: who.error || 'Sign in required.' }, 401);
-  let payload: { suburb?: unknown; state?: unknown; brandName?: unknown };
+  let payload: { suburb?: unknown; state?: unknown; brandName?: unknown; domain?: unknown };
   try {
     payload = (await request.json()) as typeof payload;
   } catch {
@@ -293,6 +302,7 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
   const suburb = cleanPlace(payload.suburb);
   const state = cleanPlace(payload.state);
   const brand = typeof payload.brandName === 'string' ? payload.brandName.slice(0, 80) : '';
+  const domain = typeof payload.domain === 'string' ? payload.domain.slice(0, 200) : '';
   if (!suburb || !state) return json({ hidden: true, error: 'Add a suburb and state to the business profile.' }, 400);
   if (await getActiveSubscription(env, who.user)) return hidden();
 
@@ -302,7 +312,7 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
 
   const key = cacheUrl(suburb, state);
   const cached = await readCached(key);
-  if (cached) return present(cached, brand, suburb, state);
+  if (cached) return present(cached, brand, suburb, state, domain);
 
   const question = questionFor(suburb, state);
   const sources = await searchTavily(env, question);
@@ -323,5 +333,5 @@ export async function handleFreeAiAnswer(request: Request, env: Env): Promise<Re
   };
   await writeCached(key, body);
   console.info(JSON.stringify({ event: 'free_ai_answer', cached: false }));
-  return present(body, brand, suburb, state);
+  return present(body, brand, suburb, state, domain);
 }

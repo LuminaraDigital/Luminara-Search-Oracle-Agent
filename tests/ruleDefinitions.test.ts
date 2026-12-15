@@ -45,10 +45,10 @@ const schema = (type: string) => ({ type, rawJson: JSON.stringify({ '@type': typ
 describe('ruleDefinitions', () => {
   it('keeps one organization type list, still reachable from brandName', () => {
     expect(fromBrandName).toBe(isOrganizationEntityType);
-    for (const t of ['Organization', 'NGOOrganization', 'https://schema.org/Corporation', 'schema:LocalBusiness', 'ProfessionalService', 'RealEstateAgent']) {
+    for (const t of ['Organization', 'NGOOrganization', 'https://schema.org/Corporation', 'schema:LocalBusiness', 'ProfessionalService', 'RealEstateAgent', 'Dentist']) {
       expect(isOrganizationEntityType(t), t).toBe(true);
     }
-    for (const t of ['WebSite', 'Dentist', 'Product', '']) expect(isOrganizationEntityType(t), t).toBe(false);
+    for (const t of ['WebSite', 'Pediatric', 'Product', '']) expect(isOrganizationEntityType(t), t).toBe(false);
     expect(isHowToType(' HowTo ')).toBe(true);
     expect(isHowToType('HowToStep')).toBe(false);
   });

@@ -38,16 +38,20 @@ export function WorkspaceClientsCard({ signedIn }: { signedIn: boolean }) {
           setClients([]);
           return;
         }
-        if (!clientsResponse.ok) {
+        if (!workspaceResponse.ok || !clientsResponse.ok) {
           setError('Could not load clients.');
           setClients([]);
           return;
         }
-        if (workspaceResponse.ok) {
-          const head = (await workspaceResponse.json()) as { workspace?: WorkspaceBrandFields; role?: WorkspaceHead['role'] };
-          if (head.workspace && head.role) setWorkspace({ ...head.workspace, role: head.role });
-        }
+        const head = (await workspaceResponse.json()) as { workspace?: WorkspaceBrandFields | null; role?: WorkspaceHead['role'] };
         const body = (await clientsResponse.json()) as { clients?: ClientCard[] };
+        if (!head.workspace || !head.role) {
+          setMissing(true);
+          setWorkspace(null);
+          setClients([]);
+          return;
+        }
+        setWorkspace({ ...head.workspace, role: head.role });
         setClients(body.clients || []);
         setMissing(false);
       })
@@ -74,6 +78,12 @@ export function WorkspaceClientsCard({ signedIn }: { signedIn: boolean }) {
       setError('Could not create the workspace.');
       return;
     }
+    const created = (await response.json()) as { workspace?: WorkspaceBrandFields; role?: WorkspaceHead['role'] };
+    if (!created.workspace || created.role !== 'owner') {
+      setError('Could not create the workspace.');
+      return;
+    }
+    setWorkspace({ ...created.workspace, role: created.role });
     setMissing(false);
     setClients([]);
   }

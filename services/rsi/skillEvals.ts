@@ -3,12 +3,16 @@
  * Later correction cases are appended. They never replace these checks.
  */
 
+import { findForeignBrands } from '../prompts/crew/brandGuard';
+
 export interface SkillEvalCase {
   name: string;
   mustContain?: string[];
   mustNotContain?: string[];
   /** Reject a metric word next to a number unless that line says not_measured or unknown. */
   forbidInventedMetrics?: boolean;
+  /** Reject text that names any company, app or model other than Luminara Suite. */
+  forbidForeignBrands?: boolean;
 }
 
 export interface SkillEvalCaseResult {
@@ -54,6 +58,12 @@ export function evaluateSkillCase(body: string, evalCase: SkillEvalCase): SkillE
       }
     }
   }
+  if (evalCase.forbidForeignBrands) {
+    const brands = findForeignBrands(text);
+    if (brands.length) {
+      return { name: evalCase.name, passed: false, detail: `Names ${brands.join(', ')}; prompts may name only Luminara Suite.` };
+    }
+  }
   return { name: evalCase.name, passed: true };
 }
 
@@ -62,9 +72,19 @@ export function runSkillEvals(body: string, extra: readonly SkillEvalCase[] = []
   return { passed: cases.every((item) => item.passed), cases };
 }
 
-/** Prompt text is not a SKILL.md file, so it skips the title and Evidence headings. */
+/** Checks every live prompt must pass, whatever the correction cases add. */
+export const BUILTIN_PROMPT_EVALS: readonly SkillEvalCase[] = [
+  { name: 'no-invented-metrics', forbidInventedMetrics: true },
+  { name: 'luminara-only', forbidForeignBrands: true },
+];
+
+/**
+ * Prompt text is not a SKILL.md file, so it skips the title and Evidence headings. It
+ * must name only Luminara Suite. Learned skills (runSkillEvals) may still name the
+ * platform a fix is for, so that check applies to prompts only.
+ */
 export function runPromptEvals(body: string, extra: readonly SkillEvalCase[] = []): SkillEvalReport {
-  const planned: SkillEvalCase[] = [{ name: 'no-invented-metrics', forbidInventedMetrics: true }, ...extra];
+  const planned: SkillEvalCase[] = [...BUILTIN_PROMPT_EVALS, ...extra];
   const cases = planned.map((evalCase) => evaluateSkillCase(body, evalCase));
   return { passed: cases.every((item) => item.passed), cases };
 }

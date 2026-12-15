@@ -2,13 +2,14 @@ import React from 'react';
 
 const RELOAD_FLAG = 'luminara_chunk_reload';
 
-/** True when a dynamic import failed because a hashed chunk is missing or not JS. */
+/** True when a dynamic import failed because a hashed chunk, or the stylesheet it ships with, is missing or the wrong type. */
 export function isChunkLoadError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
   return (
     /Failed to fetch dynamically imported module/i.test(msg) ||
     /error loading dynamically imported module/i.test(msg) ||
     /Importing a module script failed/i.test(msg) ||
+    /Unable to preload CSS/i.test(msg) ||
     /Loading chunk [\w-]+ failed/i.test(msg)
   );
 }

@@ -42,8 +42,14 @@ import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.model.OracleTurn
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.askUsageLine
+import com.luminarasuite.app.core.model.extractFirstPublicUrl
+import com.luminarasuite.app.core.model.normalizePublicBrowserUrl
+import com.luminarasuite.app.core.network.BrowserMeshGateway
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
 import com.luminarasuite.app.core.network.OracleEvent
+import com.luminarasuite.app.feature.browser.PairedBrowserCheckCard
+import com.luminarasuite.app.feature.browser.RenderedCheckUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,13 +73,24 @@ data class AskUiState(
     val partialAnswer: String = "",
     val errorMessage: String? = null,
     val turns: List<OracleTurn> = emptyList(),
+    val browserNodeOnline: Boolean = false,
+    val renderedCheck: RenderedCheckUiState = RenderedCheckUiState(),
 )
 
 class AskViewModel(
     private val repository: LuminaraRepository,
+    private val browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AskUiState())
     val uiState: StateFlow<AskUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            browserMesh.statusFlow.collect { status ->
+                _uiState.update { it.copy(browserNodeOnline = status?.online == true) }
+            }
+        }
+    }
 
     fun updatePrompt(value: String) {
         _uiState.update { it.copy(promptInput = value, errorMessage = null) }
@@ -140,6 +157,66 @@ class AskViewModel(
             }
         }
     }
+
+    fun detectedTargetUrl(): String? {
+        val current = _uiState.value
+        return extractFirstPublicUrl(current.promptInput)
+            ?: current.turns.firstOrNull()?.let { turn ->
+                extractFirstPublicUrl(turn.question)
+                    ?: turn.sources.firstNotNullOfOrNull { normalizePublicBrowserUrl(it.url) }
+            }
+    }
+
+    fun runLiveRenderedCheck(overrideUrl: String? = null) {
+        val candidate = overrideUrl?.let(::normalizePublicBrowserUrl) ?: detectedTargetUrl()
+        if (candidate == null) {
+            _uiState.update {
+                it.copy(
+                    renderedCheck =
+                    RenderedCheckUiState(
+                        errorMessage = "Include a public domain or URL in your question first.",
+                    ),
+                )
+            }
+            return
+        }
+        val online = browserMesh.statusFlow.value?.online == true
+        if (!online) {
+            _uiState.update {
+                it.copy(
+                    renderedCheck =
+                    RenderedCheckUiState(
+                        targetUrl = candidate,
+                        fallbackNote = "Paired browser is offline. Ask uses hosted Worker search instead.",
+                    ),
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(isRunning = true, targetUrl = candidate))
+        }
+        viewModelScope.launch {
+            browserMesh.runRenderedAudit(candidate)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(renderedCheck = RenderedCheckUiState(targetUrl = candidate, result = res))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            renderedCheck =
+                            RenderedCheckUiState(
+                                targetUrl = candidate,
+                                fallbackNote =
+                                "${err.message ?: "Paired browser unavailable."} Hosted search remains active.",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
 }
 
 @Composable
@@ -150,6 +227,7 @@ fun AskScreen(
     signedIn: Boolean = false,
     onSeedConsumed: () -> Unit = {},
     onSignIn: () -> Unit = {},
+    onOpenBrowserVm: (String?) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -212,6 +290,33 @@ fun AskScreen(
                     }
                 }
             }
+            val detectedUrl = viewModel.detectedTargetUrl()
+            if (state.browserNodeOnline && detectedUrl != null) {
+                GhostPillButton(
+                    text = if (state.renderedCheck.isRunning) {
+                        "Rendering in Paired Browser..."
+                    } else {
+                        "Run Live Rendered Check via Paired Browser"
+                    },
+                    onClick = { viewModel.runLiveRenderedCheck(detectedUrl) },
+                    enabled = !state.renderedCheck.isRunning && !state.isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "ask_rendered_check_button",
+                )
+            }
+            PairedBrowserCheckCard(
+                state = state.renderedCheck,
+                onOpenBrowserVm = { url -> onOpenBrowserVm(url) },
+                onFollowUp = { res ->
+                    val label = res.title?.takeIf { it.isNotBlank() } ?: res.url ?: detectedUrl.orEmpty()
+                    val receipt = res.receiptId?.let { " (receipt $it)" }.orEmpty()
+                    viewModel.updatePrompt(
+                        "Based on the rendered snapshot of $label$receipt " +
+                            "(${res.resolvedElementCount} elements), what should I fix first?",
+                    )
+                },
+                followUpLabel = "Ask about snapshot",
+            )
             AiEvidenceDisclosureBar(
                 note = "AI output can be wrong. Report AI output flags a reply for review.",
             )

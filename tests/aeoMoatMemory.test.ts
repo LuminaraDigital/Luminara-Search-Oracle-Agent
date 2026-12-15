@@ -1,4 +1,7 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, beforeEach } from 'vitest';
+import { BrandMemoryView } from '../components/suite/BrandMemoryView';
 import { auditHistoryService } from '../services/audit/auditHistoryService';
 import { auditQueryService } from '../services/audit/auditQueryService';
 import { auditDiffService } from '../services/audit/auditDiffService';
@@ -79,7 +82,15 @@ describe('audit history + query + wiki', () => {
 describe('agency + watchlist gates', () => {
   it('blocks agency clients on free and allows on agency plan', () => {
     const denied = agencyWorkspaceService.create('Client A', { planId: 'free' });
-    expect('error' in denied).toBe(true);
+    expect(denied).toEqual({ error: 'Agency clients require the Agency plan.' });
+    const html = renderToStaticMarkup(createElement(BrandMemoryView, {
+      dna: null,
+      onNavigate: () => {},
+      initialTab: 'agency',
+    }));
+    expect(html).toContain('Add client stays off. This list is saved in the browser and needs the Agency plan. Clients on the dashboard are the account workspace.');
+    expect(html).toContain('Current plan allows 0');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Add client<\/button>/);
 
     const ok = agencyWorkspaceService.create('Client B', { planId: 'agency' });
     expect('error' in ok).toBe(false);

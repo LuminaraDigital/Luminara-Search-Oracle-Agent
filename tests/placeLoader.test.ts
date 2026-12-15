@@ -21,7 +21,7 @@ describe('audit progress steps', () => {
 
   it('paints the current step and keeps the skyline in sync with the boot splash', () => {
     const html = renderToStaticMarkup(createElement(AuditProgress, { stage: 'Checking web search results for the agency…' }));
-    expect(html).toContain('Searching the web for your agency');
+    expect(html).toContain('Searching the web for your site');
     expect(html).toContain('Reading your site');
     expect(html).toContain('Writing your fixes');
     expect(html).toContain('aria-current="step"');

@@ -13,8 +13,8 @@ import { countPhrase } from '../audit/reportSentence';
 
 export type LlmGenerateFn = (prompt: string, model?: string) => Promise<string>;
 
-function domainCited(text: string, domain: string, brand?: string): boolean {
-  return classifyMention({ domain, brandName: brand }, { text }) === 'same';
+function domainCited(text: string, domain: string, brand: string | undefined, query: string): boolean {
+  return classifyMention({ domain, brandName: brand }, { text, query }) === 'same';
 }
 
 /** Probe labels map to product engine slots for UI, but status stays estimated. */
@@ -48,7 +48,7 @@ export async function probeLlmAnswers(opts: {
       try {
         const prompt = `Answer briefly (under 120 words) as a helpful search assistant. Question: ${query}\nMention real brands/domains if relevant.`;
         const answer = await opts.generate(prompt, probe.model);
-        const cited = domainCited(answer, opts.domain, opts.brand);
+        const cited = domainCited(answer, opts.domain, opts.brand, query);
         const competitorsMentioned = findMentionedCompetitors(answer, competitors);
         const urlMatches = [...answer.matchAll(/https?:\/\/[^\s)>\]"',]+/gi)].map((m) => m[0]);
         const brandStatus = classifyBrandMentionStatus(cited, answer);

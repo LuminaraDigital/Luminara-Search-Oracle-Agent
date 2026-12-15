@@ -1,6 +1,7 @@
 package com.luminarasuite.app.feature
 
 import com.luminarasuite.app.core.auth.InMemoryVaultStorage
+import com.luminarasuite.app.core.model.AuthTokenResponse
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerFilesSnapshot
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
@@ -179,5 +180,37 @@ class ViewModelsTest {
             vm.updateDeleteConfirm("DELETE")
             vm.deleteAccount()
             assertFalse(vm.uiState.value.vault.isSignedIn)
+        }
+
+    @Test
+    fun settingsViewModel_mentionsGoogleOnlyAfterSignUpAlreadyRejectedThatEmail() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val repo =
+                DefaultLuminaraRepository(
+                    api = api,
+                    dao = FakeLuminaraDao(),
+                    vault = InMemoryVaultStorage(),
+                )
+            val vm = SettingsViewModel(repo)
+            val rejected = "Could not create an account with those details. Try signing in or reset your password."
+            val wrongPassword = "Email or password is incorrect."
+            api.signUpResult = AuthTokenResponse(ok = false, error = rejected)
+            api.signInResult = AuthTokenResponse(ok = false, error = wrongPassword)
+
+            vm.updateEmail("Ada@LuminaraSuite.com")
+            vm.updatePassword("password123")
+            vm.signUp()
+            assertEquals(rejected, vm.uiState.value.errorBanner)
+
+            vm.signIn()
+            assertEquals(
+                "This email may use Google sign-in. Try Continue with Google or reset your password.",
+                vm.uiState.value.errorBanner,
+            )
+
+            vm.updateEmail("other@luminarasuite.com")
+            vm.signIn()
+            assertEquals(wrongPassword, vm.uiState.value.errorBanner)
         }
 }

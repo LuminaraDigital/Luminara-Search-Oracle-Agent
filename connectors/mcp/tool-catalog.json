@@ -12,13 +12,14 @@
     "annotations": {
       "title": "List industries",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
   {
     "name": "whoami",
     "title": "Account and usage",
-    "description": "Read this first. Returns the account, plan, and MCP calls used and remaining today. Uses no credits. A new token does not reset the daily count.",
+    "description": "Returns the account, plan, and MCP calls used and remaining today. Uses no credits. A new token does not reset the daily count.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -28,6 +29,7 @@
     "annotations": {
       "title": "Account and usage",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -55,6 +57,7 @@
     "annotations": {
       "title": "List projects",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -92,7 +95,8 @@
     "annotations": {
       "title": "Create project",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -115,6 +119,7 @@
     "annotations": {
       "title": "Read project context",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -145,7 +150,8 @@
     "annotations": {
       "title": "Update project context",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -178,6 +184,7 @@
     "annotations": {
       "title": "List reports",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -204,6 +211,7 @@
     "annotations": {
       "title": "Read a report",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -245,13 +253,40 @@
     "annotations": {
       "title": "Save a report",
       "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "run_site_check",
+    "title": "Site check",
+    "description": "Uses no credits and counts toward the daily MCP call limit. Reads one public site: AI crawler access in robots.txt, llms.txt, optional ai.txt, and the homepage business identity tag. Returns Measured or Not measured with evidence URLs and what to fix next. Does not change the site and does not save a report. Refuses localhost, private addresses and internal names.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Public domain or http(s) URL. Pass this or url."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Site check",
+      "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
   {
     "name": "get_guide",
     "title": "Workflow guides",
-    "description": "Uses no credits. Step-by-step Luminara workflows (audit, keyword research, competitors, visibility, reports). Call with no topic to list them; read the matching guide before starting a task.",
+    "description": "Uses no credits. Returns step-by-step Luminara workflows (audit, keyword research, competitors, visibility, reports). With no topic, returns the list of guides.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -266,6 +301,7 @@
     "annotations": {
       "title": "Workflow guides",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -289,6 +325,7 @@
     "annotations": {
       "title": "Dreaming status",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -315,7 +352,8 @@
     "annotations": {
       "title": "Consolidate memory",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -341,6 +379,7 @@
     "annotations": {
       "title": "Business memory",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -375,7 +414,8 @@
     "annotations": {
       "title": "Review a memory proposal",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -430,6 +470,7 @@
     "annotations": {
       "title": "Draft a fix",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -460,13 +501,14 @@
     "annotations": {
       "title": "List enquiries",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
   {
     "name": "ingest_enquiry",
     "title": "Record an enquiry",
-    "description": "Uses no credits. Ingests an inbound real-estate or SME enquiry with Australian statutory valuation/legal guard and ClaimLedger brief extraction.",
+    "description": "Uses no credits. Records an inbound real-estate or small-business enquiry for one project and returns a qualification brief. Requests for a price valuation or legal advice are marked for a licensed person to answer.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -525,7 +567,8 @@
     "annotations": {
       "title": "Record an enquiry",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -565,7 +608,8 @@
     "annotations": {
       "title": "Propose booking slots",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -605,6 +649,7 @@
     "annotations": {
       "title": "Decide a booking",
       "readOnlyHint": false,
+      "openWorldHint": false,
       "destructiveHint": true
     }
   },
@@ -625,13 +670,14 @@
     "annotations": {
       "title": "Outcomes funnel",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
   {
     "name": "classify_cms_remediation",
     "title": "Classify a CMS fix",
-    "description": "Uses no credits. Classifies an audit finding into Tier 1 (Instant MCP), Tier 2 (Guided Builder / Squarespace Injection), or Tier 3 (Luminara Digital Engineering Brief).",
+    "description": "Uses no credits. Sorts an audit finding by how it can be fixed: Tier 1, a change a CMS connector can make; Tier 2, a guided change in the site builder (for example Squarespace code injection); Tier 3, a written brief for a developer.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
@@ -680,6 +726,7 @@
     "annotations": {
       "title": "Classify a CMS fix",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -737,6 +784,7 @@
     "annotations": {
       "title": "Prepare a CMS call",
       "readOnlyHint": false,
+      "openWorldHint": true,
       "destructiveHint": true
     }
   },
@@ -763,6 +811,7 @@
     "annotations": {
       "title": "Project history",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -794,6 +843,7 @@
     "annotations": {
       "title": "Compare snapshots",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -817,6 +867,7 @@
     "annotations": {
       "title": "Project outcomes",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -840,6 +891,7 @@
     "annotations": {
       "title": "Outcome report",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -867,7 +919,8 @@
     "annotations": {
       "title": "Mark an action done",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -890,6 +943,7 @@
     "annotations": {
       "title": "Project check schedule",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -930,7 +984,8 @@
     "annotations": {
       "title": "Set the check schedule",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -953,6 +1008,7 @@
     "annotations": {
       "title": "Project check alerts",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -980,7 +1036,8 @@
     "annotations": {
       "title": "Mark an alert read",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -1018,39 +1075,8 @@
     "annotations": {
       "title": "Create a dev ticket",
       "readOnlyHint": false,
-      "destructiveHint": false
-    }
-  },
-  {
-    "name": "compile_review_to_skill",
-    "title": "Compile a review into a skill",
-    "description": "Uses no credits. Saves a review correction or rejection reason as a workspace rule and a project writing preference so future agents inherit it.",
-    "creditClass": "free",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "domain": {
-          "type": "string"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "targetToolOrAsset": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "annotations": {
-      "title": "Compile a review into a skill",
-      "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -1086,6 +1112,218 @@
     "annotations": {
       "title": "Mint a habitat token",
       "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "memory_remember",
+    "title": "Remember a scoped fact",
+    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "preference",
+            "brand_fact",
+            "decision",
+            "finding_outcome",
+            "episode",
+            "fact"
+          ]
+        },
+        "importance": {
+          "type": "number"
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "supersedesFactId": {
+          "type": "string"
+        },
+        "subjectEntity": {
+          "type": "string"
+        },
+        "predicate": {
+          "type": "string"
+        },
+        "objectEntity": {
+          "type": "string"
+        },
+        "saidByOwner": {
+          "type": "boolean",
+          "description": "True when the account owner told you this. It is shown as not confirmed until the owner confirms it in Luminara."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Remember a scoped fact",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "memory_recall",
+    "title": "Recall unified memory",
+    "description": "Uses no credits. Performs symbolic dRAG + hybrid vector/recency/importance recall across project context, findings, temporal edges, and facts.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "topK": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Recall unified memory",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "memory_forget",
+    "title": "Forget a memory fact",
+    "description": "Uses no credits. Soft-deletes a memory fact, removes its vector embedding, and appends a verifiable DELETE entry in memory_history.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "factId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "factId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Forget a memory fact",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "memory_timeline",
+    "title": "Query relationship timeline",
+    "description": "Uses no credits. Queries the bi-temporal knowledge graph (valid_from .. valid_to) with optional point-in-time asOfTimestamp.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "subjectEntity": {
+          "type": "string"
+        },
+        "predicate": {
+          "type": "string"
+        },
+        "activeOnly": {
+          "type": "boolean"
+        },
+        "asOfTimestamp": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Query relationship timeline",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "memory_vault_snapshot",
+    "title": "Create a memory vault snapshot",
+    "description": "Uses no credits. Builds a canonical Merkle-rooted memory snapshot, optionally encrypts with AES-256-GCM, and prepares a TON anchor payload.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "passphrase": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Create a memory vault snapshot",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "memory_vault_verify_leaf",
+    "title": "Verify a memory vault leaf",
+    "description": "Uses no credits. Generates and verifies a selective-disclosure Merkle inclusion proof for a single memory leaf hash.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string"
+        },
+        "leafHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshotId",
+        "leafHash"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Verify a memory vault leaf",
+      "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -1099,17 +1337,19 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
       "title": "Luminara Auditor",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -1123,17 +1363,19 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
       "title": "Luminara Fixer",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
@@ -1147,24 +1389,26 @@
       "properties": {
         "projectId": {
           "type": "string",
-          "description": "Project id from list_projects."
+          "description": "Project id from list_projects, or the project domain."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Project domain. Use this or projectId."
         }
       },
-      "required": [
-        "projectId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
       "title": "Luminara Coach",
       "readOnlyHint": true,
+      "openWorldHint": false,
       "destructiveHint": false
     }
   },
   {
     "name": "research_keywords",
     "title": "Research keywords",
-    "description": "Uses paid DataForSEO credits unless BYOK. Discover keyword ideas from up to 5 seed topics. Returns at most 20 rows. Check the research log first. This is a sample, not a full export.",
+    "description": "Uses paid DataForSEO credits unless BYOK. Discover keyword ideas from up to 5 seed topics. Returns at most 20 rows. This is a sample, not a full export.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1188,13 +1432,14 @@
     "annotations": {
       "title": "Research keywords",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": true,
+      "destructiveHint": true
     }
   },
   {
     "name": "get_domain_overview",
     "title": "Domain overview",
-    "description": "Uses paid DataForSEO credits unless BYOK. High-level domain rank overview. Check research log first.",
+    "description": "Uses paid DataForSEO credits unless BYOK. Returns a high-level rank overview for one domain.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1214,13 +1459,14 @@
     "annotations": {
       "title": "Domain overview",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
   {
     "name": "get_serp_results",
     "title": "SERP snapshot",
-    "description": "Uses paid DataForSEO credits unless BYOK. SERP snapshot for one query. Returns at most 10 rows. Check the research log first. This is a sample, not a ranked export.",
+    "description": "Uses paid DataForSEO credits unless BYOK. SERP snapshot for one query. Returns at most 10 rows. This is a sample, not a ranked export.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1241,13 +1487,14 @@
     "annotations": {
       "title": "SERP snapshot",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
   {
     "name": "get_backlinks_overview",
     "title": "Backlink overview",
-    "description": "Uses paid DataForSEO credits unless BYOK. Backlink profile overview. Check research log first.",
+    "description": "Uses paid DataForSEO credits unless BYOK. Returns a backlink profile overview for one domain.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1267,6 +1514,7 @@
     "annotations": {
       "title": "Backlink overview",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
@@ -1308,13 +1556,14 @@
     "annotations": {
       "title": "Visibility snapshot",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
   {
     "name": "get_pagespeed_summary",
     "title": "PageSpeed summary",
-    "description": "Uses paid credits when live. PageSpeed / CWV summary. Returns not_measured until W5 registry wiring.",
+    "description": "Uses paid credits. Returns Google PageSpeed Insights scores and Core Web Vitals (LCP, CLS, INP) for one URL, mobile by default. Says not_measured when PageSpeed returns no data.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1334,6 +1583,7 @@
     "annotations": {
       "title": "PageSpeed summary",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
@@ -1362,6 +1612,7 @@
     "annotations": {
       "title": "Observe a page",
       "readOnlyHint": true,
+      "openWorldHint": true,
       "destructiveHint": false
     }
   },
@@ -1400,13 +1651,14 @@
     "annotations": {
       "title": "Act in the browser",
       "readOnlyHint": false,
-      "destructiveHint": false
+      "openWorldHint": true,
+      "destructiveHint": true
     }
   },
   {
     "name": "browse_goal",
     "title": "Run a browser goal",
-    "description": "Paid (same gate as browse_act). Run a bounded indexed DOM loop for a natural-language goal. Requires independent verifier checks (urlIncludes / textIncludes / titleIncludes). Agent DONE is never proof. Prefer get_project_context first.",
+    "description": "Paid (same gate as browse_act). Run a bounded indexed DOM loop for a natural-language goal. Requires independent verifier checks (urlIncludes / textIncludes / titleIncludes). Agent DONE is never proof.",
     "creditClass": "paid",
     "inputSchema": {
       "type": "object",
@@ -1482,6 +1734,7 @@
     "annotations": {
       "title": "Run a browser goal",
       "readOnlyHint": false,
+      "openWorldHint": true,
       "destructiveHint": true
     }
   },
@@ -1505,7 +1758,86 @@
     "annotations": {
       "title": "Close the browser",
       "readOnlyHint": false,
+      "openWorldHint": true,
       "destructiveHint": true
+    }
+  },
+  {
+    "name": "browser_extract_recipe",
+    "title": "Extract with a browser recipe",
+    "description": "Extract schema-validated structured records from a shared Luminara Browser tab, replay saved column recipes, or request bounded Pi repair on drifted columns.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_id": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "save_recipe": {
+          "type": "boolean"
+        },
+        "repair": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Extract with a browser recipe",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "browser_site_batch",
+    "title": "Run a browser site batch",
+    "description": "Run a bounded, origin-limited multi-page extraction batch across same-origin URLs using the paired Luminara Browser VM node.",
+    "creditClass": "paid",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schema": {
+          "type": "object"
+        },
+        "recipe": {
+          "type": "object"
+        },
+        "concurrency": {
+          "type": "number"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Run a browser site batch",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
     }
   }
 ]

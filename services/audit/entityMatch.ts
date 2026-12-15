@@ -1,7 +1,8 @@
 /**
  * Same-entity check for Instant Audit.
- * A row counts only when the audited hostname or the full legal name is present.
- * A shared stem (Luminara candles, luminara.institute) is a different organization.
+ * Prose names this business only when it contains the domain or the full legal name.
+ * A generic word from that name is not the name. A shared distinctive word is a different organization.
+ * The site hostname alone is a source, not a name.
  */
 
 export type AuditedEntity = {
@@ -9,12 +10,14 @@ export type AuditedEntity = {
   brandName?: string | null;
 };
 
-export type MentionKind = 'same' | 'namesake' | 'other';
+export type MentionKind = 'same' | 'namesake' | 'source' | 'other';
 
 export type MentionRow = {
   url?: string | null;
   title?: string | null;
   text?: string | null;
+  /** Search question to ignore when it is only repeated back. */
+  query?: string | null;
 };
 
 export type WikidataSearchHit = {
@@ -24,12 +27,19 @@ export type WikidataSearchHit = {
 };
 
 const MIN_STEM = 4;
+/** shortcut: agency, digital, realty, suite only, add a word when another brand token false-matches. */
+const GENERIC_NAME_TOKENS = new Set(['agency', 'digital', 'realty', 'suite']);
 
 export const NAMESAKE_OMISSION_NOTE =
   'Omitted search rows about a different organization that only shares the name. They are not this business. Do not cite them or recommend a citation on their domain.';
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Country implied by the host. shortcut: only .au, add a ccTLD when another country name collides. */
+export function hostCountry(host: string): string {
+  return auditedHost(host).endsWith('.au') ? 'Australia' : '';
 }
 
 export function auditedHost(input: string): string {
@@ -76,18 +86,21 @@ function textHasHost(text: string, host: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9-])${escapeRegExp(host)}(?=$|[^a-z0-9.-]|\\.(?![a-z0-9]))`, 'i').test(text);
 }
 
+function brandTokens(brand: string): string[] {
+  return brand.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((token) => token.length > 1);
+}
+
 function distinctPhrase(brand: string, stem: string): string | null {
-  const normalized = brand.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!normalized || normalized === stem) return null;
-  const tokens = normalized.split(/\s+/).filter((token) => token.length > 1);
-  if (tokens.length === 0) return null;
-  if (tokens.length === 1) return tokens[0] === stem ? null : tokens[0];
+  const tokens = brandTokens(brand);
+  if (tokens.length === 0 || tokens.join(' ') === stem) return null;
+  if (tokens.length === 1) return tokens[0] === stem || GENERIC_NAME_TOKENS.has(tokens[0]) ? null : tokens[0];
   return tokens.join(' ');
 }
 
 function phrasePresent(text: string, phrase: string): boolean {
   const words = phrase.split(' ').map(escapeRegExp);
-  return new RegExp(`(?:^|\\W)${words.join('\\W+')}(?:$|\\W)`, 'i').test(text);
+  // A space or a hyphen joins the name. A colon or comma starts another word.
+  return new RegExp(`(?:^|[^a-z0-9])${words.join('(?:\\s+|-)')}(?:$|[^a-z0-9])`, 'i').test(text);
 }
 
 function stemWordPresent(text: string, stem: string): boolean {
@@ -95,9 +108,47 @@ function stemWordPresent(text: string, stem: string): boolean {
   return new RegExp(`(?:^|\\W)${escapeRegExp(stem)}(?:$|\\W)`, 'i').test(text);
 }
 
+/** luminarasuite is luminara + suite. The distinctive word alone is someone else. A generic word is not. */
+function compoundWordPresent(text: string, brand: string, stem: string): boolean {
+  const tokens = brandTokens(brand);
+  if (tokens.join('') !== stem) return false;
+  return tokens.some((token) => (
+    token.length >= MIN_STEM && !GENERIC_NAME_TOKENS.has(token) && stemWordPresent(text, token)
+  ));
+}
+
 function namesakeHostInText(text: string, audited: string): boolean {
   const hosts = text.toLowerCase().match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/g) || [];
   return hosts.some((host) => isNamesakeHost(host, audited));
+}
+
+function queryKey(value: string): string {
+  return value.trim().replace(/^["']+|["']+$/g, '').replace(/[.!?]+$/g, '').trim().toLowerCase();
+}
+
+/** Drop a field only when it is the search question and nothing else. */
+function keepField(value: string | null | undefined, query?: string | null): string {
+  const text = (value || '').trim();
+  const key = queryKey(query || '');
+  if (!text || key.length < 3) return text;
+  return queryKey(text) === key ? '' : text;
+}
+
+/**
+ * "Question: other business" is an echoed label. The body is what gets classified.
+ * A longer sentence that contains the question is left intact.
+ */
+function echoedLabelBody(text: string, phrase: string | null, query?: string | null): string | null {
+  const idx = text.indexOf(':');
+  if (idx < 1 || idx > 80) return null;
+  const left = text.slice(0, idx).trim();
+  const right = text.slice(idx + 1).trim();
+  if (!right) return null;
+  const key = queryKey(query || '');
+  const labelIsQuery = key.length >= 3 && queryKey(left) === key;
+  const labelIsPhrase = Boolean(phrase && phrasePresent(left, phrase) && !phrasePresent(right, phrase));
+  if (!labelIsQuery && !labelIsPhrase) return null;
+  return right;
 }
 
 export function classifyMention(entity: AuditedEntity, row: MentionRow): MentionKind {
@@ -105,17 +156,26 @@ export function classifyMention(entity: AuditedEntity, row: MentionRow): Mention
   if (!audited || !audited.includes('.')) return 'other';
   const stem = audited.split('.')[0] || '';
   const urlHost = hostFromUrl(row.url);
-  if (urlHost && sameSite(urlHost, audited)) return 'same';
-  if (urlHost && isNamesakeHost(urlHost, audited)) return 'namesake';
+  const ownSite = Boolean(urlHost && sameSite(urlHost, audited));
+  const urlNamesake = Boolean(urlHost && isNamesakeHost(urlHost, audited));
+  const title = keepField(row.title, row.query);
+  const text = keepField(row.text, row.query);
+  const blob = `${title} ${text}`.trim();
+  if (textHasHost(blob, audited)) return 'same';
+  if (urlNamesake || namesakeHostInText(blob, audited)) return 'namesake';
 
-  const blob = `${row.title || ''} ${row.text || ''}`;
-  if (textHasHost(blob, audited) || textHasHost(row.url || '', audited)) return 'same';
-
-  const phrase = distinctPhrase(entity.brandName || '', stem);
-  const collided = namesakeHostInText(`${blob} ${row.url || ''}`, audited);
-  if (phrase && phrasePresent(blob, phrase) && !collided) return 'same';
-  if (collided) return 'namesake';
-  if (stemWordPresent(blob, stem)) return 'namesake';
+  const brand = entity.brandName || '';
+  const phrase = distinctPhrase(brand, stem);
+  const body = echoedLabelBody(blob, phrase, row.query);
+  const sharesWord = (value: string): boolean => (
+    stemWordPresent(value, stem) || compoundWordPresent(value, brand, stem)
+  );
+  if (body && !(phrase && phrasePresent(body, phrase)) && (sharesWord(body) || namesakeHostInText(body, audited))) {
+    return 'namesake';
+  }
+  if (phrase && phrasePresent(blob, phrase) && !urlNamesake) return 'same';
+  if (sharesWord(blob) && !ownSite) return 'namesake';
+  if (ownSite) return 'source';
   return 'other';
 }
 

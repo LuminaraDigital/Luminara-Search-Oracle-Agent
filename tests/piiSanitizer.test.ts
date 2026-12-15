@@ -11,10 +11,11 @@ describe('Trust & Security - PII & Secret Redaction Gate', () => {
     expect(result.typesRedacted).toContain('api_key');
   });
 
-  it('redacts JWTs and Bearer authorization tokens', () => {
+  it('redacts JWTs and Bearer authorization tokens cleanly with zero trailing signature leak', () => {
     const text = 'Headers: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
     const result = sanitizePii(text);
-    expect(result.sanitized).toContain('Bearer [REDACTED_TOKEN]');
+    expect(result.sanitized).toBe('Headers: Bearer [REDACTED_TOKEN]');
+    expect(result.sanitized).not.toContain('eyJ');
     expect(result.typesRedacted).toContain('bearer_token');
   });
 

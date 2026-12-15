@@ -12,10 +12,9 @@ object EvaluationEngine {
             "ClaudeBot",
             "Claude-SearchBot",
             "PerplexityBot",
+            "Perplexity-User",
             "Google-Extended",
             "Applebot-Extended",
-            "CCBot",
-            "Bytespider",
         )
 
     private val HOST_REGEX =

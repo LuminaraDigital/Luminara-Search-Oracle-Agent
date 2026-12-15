@@ -26,8 +26,9 @@ import {
   unmeasuredHealthMessage,
 } from '../auditEvidenceGate';
 import { hostedAuthBlocked } from '../../resilience/hostedAuthCircuit';
-import { isHowToType, isOrganizationEntityType, MAX_TARGET_URLS, MIN_WORDS, RULE_IDS } from '../../audit/ruleDefinitions';
-import { countPhrase, findingSummary, joinList, tidySentence, withArticle } from '../../audit/reportSentence';
+import { isHowToType, MAX_TARGET_URLS, MIN_WORDS, RULE_IDS } from '../../audit/ruleDefinitions';
+import { schemaDeclaresOrganization } from '../../audit/brandName';
+import { countPhrase, joinList, tidySentence, withArticle } from '../../audit/reportSentence';
 
 /** Names up to two pages in a finding title and counts the rest, so the reader knows where to look. */
 export function pageList(urls: readonly string[]): string {
@@ -45,6 +46,21 @@ function siteRoot(url: string | undefined): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Collection, catalog, and paginated indexes are short on purpose. A case study is not one of these. */
+export function isListingIndexUrl(url: string): boolean {
+  let path = '';
+  let search = '';
+  try {
+    const parsed = new URL(url);
+    path = parsed.pathname.toLowerCase();
+    search = parsed.search.toLowerCase();
+  } catch {
+    path = url.toLowerCase();
+  }
+  if (/[?&](?:page|p)=\d+/.test(search) || /\/page\/\d+\/?$/.test(path)) return true;
+  return /\/(?:collections?|categories|category|catalog|all-products)(?:\/|$)/.test(path);
 }
 
 /** The page checks can all pass while crawler files fail, so the card says which checks it means. */
@@ -118,10 +134,13 @@ export class PlaybookAuditorAgent {
     if (livePages.length > 0) {
       const typesOn = (page: ScrapedPageEvidence): string[] =>
         [...new Set(page.schemasFound.map((schema) => schema.type.trim().toLowerCase()).filter(Boolean))];
-      const measured = livePages.map((page) => ({ url: page.url, types: typesOn(page) }));
+      const measured = livePages.map((page) => ({
+        url: page.url,
+        types: typesOn(page),
+        hasOrg: page.schemasFound.some((schema) => schemaDeclaresOrganization(schema)),
+      }));
       const schemaTypes = new Set(measured.flatMap((page) => page.types));
-      const hasOrgType = (types: readonly string[]) => types.some((type) => isOrganizationEntityType(type));
-      const covered = measured.some((page) => hasOrgType(page.types));
+      const covered = measured.some((page) => page.hasOrg);
 
       if (!covered) {
         const urlList = joinList(measured.map((page) => page.url).slice(0, 3));
@@ -142,7 +161,7 @@ export class PlaybookAuditorAgent {
           criticConfidence: 0.9,
         });
       } else {
-        const missing = measured.filter((page) => !hasOrgType(page.types));
+        const missing = measured.filter((page) => !page.hasOrg);
         if (missing.length > 0) {
           const quoted = missing.slice(0, 3).map((page) => {
             const seen = page.types.length ? page.types.join(', ') : 'no tags';
@@ -187,7 +206,7 @@ export class PlaybookAuditorAgent {
         });
       }
 
-      const lowWordCountPages = livePages.filter((p) => p.wordCount > 0 && p.wordCount < MIN_WORDS);
+      const lowWordCountPages = livePages.filter((p) => p.wordCount > 0 && p.wordCount < MIN_WORDS && !isListingIndexUrl(p.url));
       if (lowWordCountPages.length > 0) {
         const thin = lowWordCountPages.map((page) => `${page.url} (${page.wordCount} words)`).join('; ');
         findings.push({
@@ -226,9 +245,10 @@ export class PlaybookAuditorAgent {
     const healthScore = healthScoreFromFindings(findings);
     const checklist = healthChecklist(findings, { citationRateKnown: liveSerp.length > 0 });
     // The crawler files are counted apart, so an empty list only speaks for the pages.
-    const pageSummary = findings.length > 0
-      ? findingSummary(findings.map((finding) => finding.title))
-      : 'No page issues were found.';
+    const noteTitles = findings.map((finding) => finding.title).filter(Boolean);
+    const pageSummary = noteTitles.length > 0
+      ? `Page notes, separate from the fix list: ${noteTitles.join('; ')}.`
+      : 'No page notes were recorded.';
 
     emit({
       id: `auditor-done-${Date.now()}`,

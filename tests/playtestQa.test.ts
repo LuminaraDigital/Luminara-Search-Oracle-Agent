@@ -41,13 +41,14 @@ describe('playtest brand name', () => {
 
   it('names the brand once in a sample prompt and in the brief', async () => {
     const named = sampleAiSaidFixtures('https://www.raywhite.com.au', 'Ray White');
-    expect(named[0].prompt).toBe('Best providers like Ray White');
-    expect(named[1].prompt).toBe('Who is recommended instead of Ray White?');
+    expect(named[0].prompt).toBe('Example prompt: who do people ask about for this kind of work?');
+    expect(named.map((row) => `${row.prompt} ${row.excerpt} ${row.note}`).join('\n')).not.toContain('Ray White');
     expect(named.map((row) => `${row.prompt} ${row.excerpt}`).join('\n')).not.toContain('raywhite.com.au');
+    expect(named.every((row) => row.presence === 'example')).toBe(true);
 
     const fallback = sampleAiSaidFixtures('https://www.raywhite.com.au');
-    expect(fallback[0].prompt).toBe('Best providers like Raywhite');
-    expect(fallback[0].prompt).not.toContain('raywhite.com.au');
+    expect(fallback[0].prompt).toBe(named[0].prompt);
+    expect(fallback[0].prompt).not.toContain('Raywhite');
 
     const brief = await executiveTranslatorAgent.execute(
       'https://www.raywhite.com.au',
@@ -126,7 +127,9 @@ describe('playtest llms.txt placeholder', () => {
       findings: [primary],
       commitment: null,
     }));
-    expect(namedHtml).toContain('Best providers like Ray White');
+    expect(namedHtml).toContain('Example prompt: who do people ask about for this kind of work?');
+    expect(namedHtml).not.toContain('is absent');
+    expect(namedHtml).not.toContain('a rival is recommended');
     expect(namedHtml).not.toContain('Your agency name');
     expect(namedHtml).not.toContain('raywhite.com.au customers');
   });

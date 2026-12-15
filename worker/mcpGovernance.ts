@@ -4,11 +4,13 @@
  * Layers a risk-classified tool catalog, a deterministic per-tool policy
  * decision, and a D1-backed action-request approval flow over the existing
  * worker/mcpServer.ts tools/call path. Every decision is recorded through
- * runProvenance / auditLog with payloads passed through redactSensitive.
+ * runProvenance / auditLog. Audit details are the tool name and the outcome,
+ * not the call inputs.
  */
-import type { UserStoreEnv } from './userStore';
+import { resolveAccountId, type UserStoreEnv } from './userStore';
 import { redactSensitive } from './logRedaction';
 import { sha256Hex } from './workerUtils';
+import type { RuleMode } from '../services/orbit/actionRules';
 
 export type ToolRisk = 'read' | 'write' | 'destructive';
 export type ToolStatus = 'active' | 'quarantined';
@@ -22,6 +24,7 @@ export type ToolGovernanceEntry = { risk: ToolRisk; status: ToolStatus };
 export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   // Built-in MCP tools
   whoami: { risk: 'read', status: 'active' },
+  run_site_check: { risk: 'read', status: 'active' },
   get_guide: { risk: 'read', status: 'active' },
   list_industries: { risk: 'read', status: 'active' },
   list_projects: { risk: 'read', status: 'active' },
@@ -49,14 +52,16 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   get_pagespeed_summary: { risk: 'read', status: 'active' },
   // Browser action catalogue
   browse_observe: { risk: 'read', status: 'active' },
-  browse_act: { risk: 'write', status: 'active' },
+  browse_act: { risk: 'destructive', status: 'active' },
   browse_goal: { risk: 'destructive', status: 'active' },
   browse_close: { risk: 'destructive', status: 'active' },
+  browser_extract_recipe: { risk: 'read', status: 'active' },
+  browser_site_batch: { risk: 'read', status: 'active' },
   // Dreaming memory catalogue
   dream_status: { risk: 'read', status: 'active' },
   get_business_memory: { risk: 'read', status: 'active' },
   dream_consolidate: { risk: 'write', status: 'active' },
-  review_dream_proposal: { risk: 'write', status: 'active' },
+  review_dream_proposal: { risk: 'destructive', status: 'active' },
   // Conversion spine & CMS MCP bridge catalogue (0042)
   list_enquiries: { risk: 'read', status: 'active' },
   ingest_enquiry: { risk: 'write', status: 'active' },
@@ -66,21 +71,55 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   classify_cms_remediation: { risk: 'read', status: 'active' },
   prepare_cms_mcp_call: { risk: 'destructive', status: 'active' },
   create_dev_ticket_from_finding: { risk: 'write', status: 'active' },
-  compile_review_to_skill: { risk: 'write', status: 'active' },
   mint_habitat_token: { risk: 'write', status: 'active' },
   draft_fix: { risk: 'read', status: 'active' },
   // Named agents (spec 0031): each reads stored rows for one project
   ask_auditor: { risk: 'read', status: 'active' },
   ask_fixer: { risk: 'read', status: 'active' },
   ask_coach: { risk: 'read', status: 'active' },
+  // Unified Agentic Memory, Temporal Graph, and Anamnesis Vault catalogue (0059)
+  memory_remember: { risk: 'write', status: 'active' },
+  memory_recall: { risk: 'read', status: 'active' },
+  memory_forget: { risk: 'write', status: 'active' },
+  memory_timeline: { risk: 'read', status: 'active' },
+  memory_vault_snapshot: { risk: 'write', status: 'active' },
+  memory_vault_verify_leaf: { risk: 'read', status: 'active' },
+};
+
+/**
+ * Governance entries for dark-launched CRM middle-layer tools (0060).
+ * Kept separate from TOOL_GOVERNANCE while CRM_BRIDGE_ENABLED defaults off so the public
+ * public directory catalogue remains unchanged until launch.
+ */
+export const CRM_BRIDGE_TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
+  crm_activate_workspace: { risk: 'write', status: 'active' },
+  crm_briefing_today: { risk: 'read', status: 'active' },
+  crm_intake_capture: { risk: 'write', status: 'active' },
+  crm_leads_search: { risk: 'read', status: 'active' },
+  crm_contacts_search: { risk: 'read', status: 'active' },
+  crm_products_search: { risk: 'read', status: 'active' },
+  crm_quotes_draft: { risk: 'write', status: 'active' },
+  crm_bridge_connections_list: { risk: 'read', status: 'active' },
+  crm_bridge_pull_context: { risk: 'read', status: 'active' },
+  crm_bridge_sync_preview: { risk: 'read', status: 'active' },
+  // CRM ActionExecutor enforces APPROVAL_ALWAYS + Ledger + Passkey as the single canonical gate
+  // (avoids a double-approval deadlock across Suite and CRM).
+  crm_bridge_push_record: { risk: 'write', status: 'active' },
+  crm_bridge_handoff_packet: { risk: 'read', status: 'active' },
 };
 
 /** What approving does, shown to the owner. Fixed text: never built from a caller's arguments. */
 const APPROVAL_CONSEQUENCES: Record<string, string> = {
+  browse_act: "Luminara's hosted browser will perform an interactive action on the active page.",
   browse_goal: "Luminara's hosted browser will carry out a multi-step goal on the site named below.",
   browse_close: 'The hosted browser session named below will be closed.',
+  review_dream_proposal: 'The pending Luminara Dreaming memory proposal named below will be approved or rejected.',
   decide_booking_signoff: 'The proposed appointment named below will be approved or declined.',
   prepare_cms_mcp_call: "A change to your website's CMS will be prepared from the details below.",
+  mint_habitat_token: 'A short-lived access token will be created that lets an outside agent work on one of your projects until it expires.',
+  set_project_monitor: "Your project's scheduled checks will be switched on or off, and its email digest turned on or off, with the cadence the agent chose.",
+  memory_forget: 'One saved memory will be removed from what Luminara remembers about your business.',
+  crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
 };
 
 export function approvalConsequence(toolName: string): string {
@@ -89,7 +128,7 @@ export function approvalConsequence(toolName: string): string {
 
 /** Unknown tools default to write/active and are still logged. */
 export function governanceFor(toolName: string): ToolGovernanceEntry {
-  return TOOL_GOVERNANCE[toolName] ?? { risk: 'write', status: 'active' };
+  return TOOL_GOVERNANCE[toolName] ?? CRM_BRIDGE_TOOL_GOVERNANCE[toolName] ?? { risk: 'write', status: 'active' };
 }
 
 export type PolicyDecision =
@@ -110,12 +149,29 @@ export type PolicyContext = {
  * 3. write risk on a credit-spending tool without active subscription -> block
  *    (free-credit writes such as create_project and save_report are open to every plan)
  * 4. otherwise allow
+ *
+ * `ruleMode` (Track TM3, ORBIT_RULES) is the project's rule for this tool's action type. Left out
+ * or null it changes nothing, so the flag off gives exactly the decisions above. When given, the
+ * result is the stricter of the decision above and the rule: Block refuses the call, Ask needs an
+ * approved request (the same one-call approval a destructive tool uses), Allow changes nothing.
+ * A rule never turns a block or an approval requirement into an allow.
  */
 export function decideToolCall(
   toolName: string,
   ctx: PolicyContext,
   approved = false,
+  ruleMode: RuleMode | null = null,
 ): PolicyDecision {
+  const base = baseDecision(toolName, ctx, approved);
+  if (ruleMode === null || base.action === 'block') return base;
+  if (ruleMode === 'block') return { action: 'block', reason: 'rule_blocked' };
+  if (ruleMode === 'ask' && base.action === 'allow' && !approved) {
+    return { action: 'require_approval', reason: 'rule_requires_approval' };
+  }
+  return base;
+}
+
+function baseDecision(toolName: string, ctx: PolicyContext, approved: boolean): PolicyDecision {
   const gov = governanceFor(toolName);
   if (gov.status === 'quarantined') {
     return { action: 'block', reason: 'tool_quarantined' };
@@ -275,16 +331,18 @@ async function decide(
   id: string,
   adminId: string,
   status: 'approved' | 'denied',
+  ownerAccountId?: string,
 ): Promise<boolean> {
   if (!env.DB) return false;
+  const ownerId = ownerAccountId ?? (await resolveAccountId(env, adminId));
   const now = Date.now();
-  // An expired request can still be denied, never approved.
+  // An expired request can still be denied, never approved. Scoped to user_id so cross-account updates fail.
   const result = await env.DB.prepare(
     `UPDATE mcp_action_requests
      SET status = ?, decided_by = ?, decided_at = ?
-     WHERE id = ? AND status = 'pending' AND (? = 'denied' OR expires_at > ?)`,
+     WHERE id = ? AND user_id = ? AND status = 'pending' AND (? = 'denied' OR expires_at > ?)`,
   )
-    .bind(status, adminId, now, id, status, now)
+    .bind(status, adminId, now, id, ownerId, status, now)
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
@@ -293,16 +351,18 @@ export function approveActionRequest(
   env: UserStoreEnv,
   id: string,
   adminId: string,
+  ownerAccountId?: string,
 ): Promise<boolean> {
-  return decide(env, id, adminId, 'approved');
+  return decide(env, id, adminId, 'approved', ownerAccountId);
 }
 
 export function denyActionRequest(
   env: UserStoreEnv,
   id: string,
   adminId: string,
+  ownerAccountId?: string,
 ): Promise<boolean> {
-  return decide(env, id, adminId, 'denied');
+  return decide(env, id, adminId, 'denied', ownerAccountId);
 }
 
 /**
@@ -338,4 +398,31 @@ export async function consumeApprovedRequest(
     .bind(userId, toolName, Date.now(), pid, pid, argsHash)
     .run();
   return (result.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * True when an approved, unexpired request exists for exactly this call, without spending it.
+ * The caller checks its other gates first and spends the approval last (consumeApprovedRequest),
+ * so a call refused by a later gate leaves the approval for the retry.
+ */
+export async function hasApprovedRequest(
+  env: UserStoreEnv,
+  userId: string,
+  toolName: string,
+  projectId?: string | null,
+  args?: Record<string, unknown>,
+): Promise<boolean> {
+  if (!env.DB) return false;
+  const pid = projectId ?? null;
+  const argsHash = await hashToolArgs(args);
+  if (!argsHash) return false;
+  const row = await env.DB.prepare(
+    `SELECT id FROM mcp_action_requests
+     WHERE user_id = ? AND tool_name = ? AND status = 'approved' AND kind = 'tool' AND expires_at > ?
+       AND (project_id IS ? OR project_id = ?) AND args_hash = ?
+     LIMIT 1`,
+  )
+    .bind(userId, toolName, Date.now(), pid, pid, argsHash)
+    .first<{ id: string }>();
+  return !!row?.id;
 }

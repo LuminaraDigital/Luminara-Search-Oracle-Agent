@@ -16,12 +16,16 @@ const LINKS = [
   { label: 'Sample report', href: '/sample-report' },
   { label: 'Best tools for real estate', href: '/best/ai-visibility-tools-for-real-estate-agencies' },
   { label: 'Free tools', href: '/free-tools' },
+  { label: 'Learn', href: '/learn' },
   { label: 'What is AEO', href: '/docs/what-is-aeo.html' },
   { label: 'MCP', href: '/docs/mcp.html' },
   { label: 'Windows app', href: '/desktop' },
   { label: 'Telegram', href: TELEGRAM_MINI_APP_PUBLIC_URL, external: true },
   { label: 'Google Play', href: PLAY_STORE_URL, external: true },
+  { label: 'Why', href: '/why' },
   { label: 'Support', href: '/contact' },
+  { label: 'Security', href: '/security' },
+  { label: 'Subprocessors', href: '/legal/subprocessors' },
   { label: 'Privacy', href: '/privacy' },
   { label: 'Terms', href: '/terms' },
 ] as const;
@@ -68,7 +72,7 @@ export const MarketingFooter: React.FC<MarketingFooterProps> = ({
         >
           Luminara Digital
         </a>
-        {` · ${OPERATOR_LINE}`}
+        {` · ${OPERATOR_LINE} · Founded 2025`}
       </p>
     </div>
   </footer>

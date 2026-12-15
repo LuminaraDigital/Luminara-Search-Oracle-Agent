@@ -34,7 +34,12 @@ export function CitedSourceList({ sources }: { sources: CitedSource[] }) {
   );
 }
 
-export const FreeAiAnswerCard: React.FC<{ suburb: string; state: string; brandName: string }> = ({ suburb, state, brandName }) => {
+export const FreeAiAnswerCard: React.FC<{ suburb: string; state: string; brandName: string; domain?: string }> = ({
+  suburb,
+  state,
+  brandName,
+  domain = '',
+}) => {
   const [answer, setAnswer] = useState<FreeAnswer | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -43,7 +48,7 @@ export const FreeAiAnswerCard: React.FC<{ suburb: string; state: string; brandNa
     void workerFetchWithAuthRetry(`${apiBase()}/api/audit/free-answer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ suburb, state, brandName }),
+      body: JSON.stringify({ suburb, state, brandName, domain }),
     })
       .then(async (res) => (res.ok ? (await res.json()) as FreeAnswer : null))
       .then((body) => {
@@ -55,7 +60,7 @@ export const FreeAiAnswerCard: React.FC<{ suburb: string; state: string; brandNa
     return () => {
       live = false;
     };
-  }, [suburb, state, brandName]);
+  }, [suburb, state, brandName, domain]);
 
   if (!answer || answer.hidden || !answer.answer || !answer.fix) return null;
 

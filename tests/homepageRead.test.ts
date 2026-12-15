@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readPageHead, robotsSaysNoindex } from '../worker/pageHead';
+import { readBusinessSignals, readPageHead, robotsSaysNoindex } from '../worker/pageHead';
 import { handleProbeCrawlRoute, readHomepage, summarizeProbeCrawl } from '../worker/probeCrawlRoute';
 import { loadCrawlerSnapshot } from '../worker/llmCrawlerRoute';
 import { resolvesToPublicAddress } from '../worker/security';
@@ -262,7 +262,7 @@ describe('probe-crawl route with the homepage read', () => {
     const res = await probe('agency.com.au');
     const body = (await res.json()) as { page: HomepageHead; pageReason: null; checkedAt: string };
     expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('public, max-age=120');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(body.pageReason).toBeNull();
     expect(body.page.title).toBe('Smith & Co – Hawthorn real estate');
     expect(Number.isNaN(Date.parse(body.checkedAt))).toBe(false);
@@ -323,7 +323,7 @@ describe('probe-crawl route with the homepage read', () => {
     // A site that turned the check away is reused briefly; an unreachable one is never cached.
     vi.stubGlobal('fetch', fakeNet((url) => (url.endsWith('/') ? new Response('down', { status: 503 }) : new Response('', { status: 404 }))));
     const walled = await probe('other-site.com');
-    expect(walled.headers.get('cache-control')).toBe('public, max-age=30');
+    expect(walled.headers.get('cache-control')).toBe('private, no-store');
     expect(store.size).toBe(2);
     vi.stubGlobal('fetch', fakeNet((url) => {
       if (url.endsWith('/')) throw new TypeError('connection reset');
@@ -491,5 +491,14 @@ describe('security review fixes', () => {
       // The quadratic version took seconds on these inputs; linear parsing takes a few milliseconds.
       expect(performance.now() - started, page.slice(0, 20)).toBeLessThan(500);
     }
+  });
+});
+
+describe('business name from JSON-LD', () => {
+  it('reads a Dentist name and does not read a Pediatric specialty', () => {
+    const dentist = '<script type="application/ld+json">{"@type":"Dentist","name":"Ada Clinic","address":{"addressLocality":"Richmond"}}</script>';
+    expect(readBusinessSignals(dentist, null)).toMatchObject({ agencyName: 'Ada Clinic', suburb: 'Richmond' });
+    const pediatric = '<script type="application/ld+json">{"@type":"Pediatric","name":"Child Health"}</script>';
+    expect(readBusinessSignals(pediatric, null).agencyName).toBe('');
   });
 });

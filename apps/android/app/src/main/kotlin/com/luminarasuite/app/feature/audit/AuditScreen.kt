@@ -59,14 +59,20 @@ import com.luminarasuite.app.core.designsystem.probeBeacons
 import com.luminarasuite.app.core.designsystem.probeCaption
 import com.luminarasuite.app.core.designsystem.toneColor
 import com.luminarasuite.app.core.designsystem.toneForStatus
+import com.luminarasuite.app.core.model.AiAnswerSample
 import com.luminarasuite.app.core.model.BotDirectiveStatus
 import com.luminarasuite.app.core.model.CrewResult
 import com.luminarasuite.app.core.model.QuotaStatus
 import com.luminarasuite.app.core.model.ReadinessCheck
 import com.luminarasuite.app.core.model.auditUsageLine
+import com.luminarasuite.app.core.model.normalizePublicBrowserUrl
 import com.luminarasuite.app.core.network.AuditRead
+import com.luminarasuite.app.core.network.BrowserMeshGateway
 import com.luminarasuite.app.core.network.InstantAuditReport
 import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
+import com.luminarasuite.app.feature.browser.PairedBrowserCheckCard
+import com.luminarasuite.app.feature.browser.RenderedCheckUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,13 +90,24 @@ data class AuditUiState(
     val isExplaining: Boolean = false,
     val aiRead: AuditRead? = null,
     val savedToStudio: Boolean = false,
+    val browserNodeOnline: Boolean = false,
+    val renderedCheck: RenderedCheckUiState = RenderedCheckUiState(),
 )
 
 class AuditViewModel(
     private val repository: LuminaraRepository,
+    private val browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AuditUiState())
     val uiState: StateFlow<AuditUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            browserMesh.statusFlow.collect { status ->
+                _uiState.update { it.copy(browserNodeOnline = status?.online == true) }
+            }
+        }
+    }
 
     fun updateDomainInput(value: String) {
         _uiState.update { it.copy(domainInput = value, errorMessage = null) }
@@ -222,8 +239,50 @@ class AuditViewModel(
                 errorMessage = null,
                 aiRead = null,
                 savedToStudio = false,
+                renderedCheck = RenderedCheckUiState(),
             )
         }
+    }
+
+    fun runLiveRenderedCheck(overrideUrl: String? = null) {
+        val raw = (overrideUrl ?: _uiState.value.domainInput).trim()
+        val normalizedUrl = normalizePublicBrowserUrl(raw)
+        if (normalizedUrl == null) {
+            _uiState.update {
+                it.copy(renderedCheck = RenderedCheckUiState(errorMessage = "Enter a valid public domain or URL."))
+            }
+            return
+        }
+        if (browserMesh.statusFlow.value?.online != true) {
+            fallbackToHostedAudit(raw, normalizedUrl, "Paired browser is offline. Running hosted Worker crawl instead.")
+            return
+        }
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(isRunning = true, targetUrl = normalizedUrl))
+        }
+        viewModelScope.launch {
+            browserMesh.runRenderedAudit(normalizedUrl)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(renderedCheck = RenderedCheckUiState(targetUrl = normalizedUrl, result = res))
+                    }
+                }
+                .onFailure { err ->
+                    val prefix = err.message ?: "Paired browser unavailable."
+                    fallbackToHostedAudit(raw, normalizedUrl, "$prefix Falling back to hosted Worker crawl.")
+                }
+        }
+    }
+
+    private fun fallbackToHostedAudit(
+        rawDomain: String,
+        normalizedUrl: String,
+        note: String,
+    ) {
+        _uiState.update {
+            it.copy(renderedCheck = RenderedCheckUiState(targetUrl = normalizedUrl, fallbackNote = note))
+        }
+        runAudit(rawDomain)
     }
 }
 
@@ -237,6 +296,27 @@ private fun reportAsText(report: InstantAuditReport): String =
         } ?: appendLine(report.verdict)
         report.evaluation.checks.forEach { appendLine("- ${it.label}: ${it.status}. ${it.detail}") }
         appendLine("This week: ${report.oneMoveThisWeek}")
+        report.aiSample?.let { sample ->
+            appendLine(sample.label)
+            if (sample.status == "measured") {
+                appendLine(
+                    if (sample.named) {
+                        "The agency name or domain appears in this sample."
+                    } else {
+                        "The agency name and domain do not appear in this sample."
+                    },
+                )
+                sample.prompts.forEach { row ->
+                    appendLine("Asked: ${row.prompt}")
+                    appendLine(row.answer)
+                    val cited = if (row.citedDomains.isEmpty()) "none" else row.citedDomains.joinToString(", ")
+                    appendLine("Other domains cited: $cited")
+                }
+            } else if (sample.reason.isNotBlank()) {
+                appendLine(sample.reason)
+            }
+            if (sample.nextStep.isNotBlank()) appendLine(sample.nextStep)
+        }
     }
 
 private fun shareReport(
@@ -260,6 +340,7 @@ fun AuditScreen(
     signedIn: Boolean = false,
     onSignIn: () -> Unit = {},
     onAskAbout: (String) -> Unit = {},
+    onOpenBrowserVm: (String?) -> Unit = {},
     onShareLink: suspend (String, String?) -> Result<String> = { _, _ ->
         Result.failure(IllegalStateException("Sign in to create a link."))
     },
@@ -321,7 +402,25 @@ fun AuditScreen(
                 enabled = !state.isLoading,
                 testTag = "run_audit_button",
             )
+            if (state.browserNodeOnline) {
+                GhostPillButton(
+                    text = if (state.renderedCheck.isRunning) {
+                        "Rendering in Paired Browser..."
+                    } else {
+                        "Run Live Rendered Check via Paired Browser"
+                    },
+                    onClick = { viewModel.runLiveRenderedCheck() },
+                    enabled = !state.renderedCheck.isRunning && !state.isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "audit_rendered_check_button",
+                )
+            }
         }
+
+        PairedBrowserCheckCard(
+            state = state.renderedCheck,
+            onOpenBrowserVm = { url -> onOpenBrowserVm(url) },
+        )
 
         if (state.isLoading || state.report != null) {
             ProbeWell(
@@ -376,6 +475,36 @@ fun AuditScreen(
 }
 
 @Composable
+private fun AiSampleCard(sample: AiAnswerSample) {
+    WorkbenchCard(emphasized = true, modifier = Modifier.testTag("audit_ai_sample")) {
+        EyebrowKicker("Does AI name this agency?")
+        MeasurementStatusBadge(sample.status)
+        Text(text = sample.label, style = LuminaraTextStyles.Body)
+        if (sample.status == "measured") {
+            Text(
+                text = if (sample.named) {
+                    "The agency name or domain appears in this sample."
+                } else {
+                    "The agency name and domain do not appear in this sample."
+                },
+                style = LuminaraTextStyles.Body,
+            )
+            sample.prompts.forEach { row ->
+                Text(text = "Asked: ${row.prompt}", style = LuminaraTextStyles.Body, color = LuminaraColors.Ink2)
+                Text(text = row.answer, style = LuminaraTextStyles.Body)
+                val cited = if (row.citedDomains.isEmpty()) "none" else row.citedDomains.joinToString(", ")
+                Text(text = "Other domains cited: $cited", style = LuminaraTextStyles.Body, color = LuminaraColors.Ink2)
+            }
+        } else if (sample.reason.isNotBlank()) {
+            Text(text = sample.reason, style = LuminaraTextStyles.Body)
+        }
+        if (sample.nextStep.isNotBlank()) {
+            Text(text = sample.nextStep, style = LuminaraTextStyles.Body, color = LuminaraColors.GoldLight)
+        }
+    }
+}
+
+@Composable
 private fun AuditReportContent(
     report: InstantAuditReport,
     state: AuditUiState,
@@ -400,6 +529,7 @@ private fun AuditReportContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        report.aiSample?.let { sample -> AiSampleCard(sample) }
         WorkbenchCard(emphasized = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

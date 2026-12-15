@@ -14,12 +14,17 @@ import {
   BUDGET_OVERRIDE_TOOL,
   approveBudgetResume,
   budgetWindowFor,
+  calculateTokenCostMicrocents,
+  checkPlanMonthlyCap,
   countWindowSpend,
   getBudgetPolicy,
   getBudgetStatus,
   isBudgetHalted,
   recordBudgetIncident,
   recordCostEvent,
+  recordTokenUsageCost,
+  reserveBudgetForCall,
+  settleBudgetReservation,
   upsertBudgetPolicy,
 } from '../worker/budgets';
 import { handleMcpRequest } from '../worker/mcpServer';
@@ -307,7 +312,7 @@ describe('hard stop and approve-once resume', () => {
 
   it('enforcement fails open when the budget tables are missing (H1)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const env = makeEnv(new Map(), { DB: createSqliteD1({ skipMigrations: ['0012', '0013', '0019'] }) });
+    const env = makeEnv(new Map(), { DB: createSqliteD1({ skipMigrations: ['0012', '0013', '0019', '0061'] }) });
     expect(await isBudgetHalted(env, 'acct_x', MAY_15)).toBe(false);
   });
 
@@ -369,12 +374,19 @@ describe('MCP gate integration', () => {
     expect(body.result?.structuredContent?.reason).toBe('budget_exhausted');
 
     const audit = await env.DB!.prepare(
-      `SELECT action, target_id FROM org_audit_logs WHERE org_id = ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT action, target_id, details FROM org_audit_logs WHERE org_id = ? ORDER BY created_at DESC LIMIT 1`,
     )
       .bind('org_acct_gate')
-      .first<{ action: string; target_id: string }>();
+      .first<{ action: string; target_id: string; details: string }>();
     expect(audit?.action).toBe('mcp_tool_block');
     expect(audit?.target_id).toBe('get_pagespeed_summary');
+    expect(audit?.details).not.toContain('https://x.test');
+    expect(audit?.details).not.toContain('p1');
+    expect(JSON.parse(audit?.details || '{}')).toEqual({
+      tool: 'get_pagespeed_summary',
+      decision: 'block',
+      reason: 'budget_exhausted',
+    });
   });
 
   it('budget block wins over destructive require_approval too', async () => {
@@ -472,6 +484,81 @@ describe('MCP gate integration', () => {
       .bind('org_acct_gate')
       .first<{ n: number }>();
     expect(alertAudit?.n).toBe(1);
+  });
+
+  it('H-08: atomic reserveBudgetForCall prevents TOCTOU overspend under Promise.all and settles/releases cleanly', async () => {
+    const env = makeEnv();
+    await upsertBudgetPolicy(env, {
+      accountId: 'acct_race',
+      monthlyBudgetCents: 3,
+      hardStopEnabled: true,
+      now: MAY_15,
+    });
+
+    const attempts = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        reserveBudgetForCall(env, {
+          accountId: 'acct_race',
+          estimatedCents: 1,
+          toolName: `paid_tool_${i}`,
+          now: MAY_15,
+        }),
+      ),
+    );
+    const allowed = attempts.filter((r) => r.ok);
+    const halted = attempts.filter((r) => !r.ok && r.halted);
+    expect(allowed).toHaveLength(3);
+    expect(halted).toHaveLength(7);
+    expect(await countWindowSpend(env, 'acct_race', budgetWindowFor(MAY_15))).toBe(3);
+
+    // Releasing one reservation (actualCents = 0) deletes the row and frees 1 cent.
+    const firstId = allowed[0].ok ? allowed[0].reservationId! : '';
+    expect(firstId).toBeTruthy();
+    await settleBudgetReservation(env, firstId, 0);
+    expect(await countWindowSpend(env, 'acct_race', budgetWindowFor(MAY_15))).toBe(2);
+
+    // Next reservation now succeeds, and settling to actualCents updates the row.
+    const next = await reserveBudgetForCall(env, {
+      accountId: 'acct_race',
+      estimatedCents: 1,
+      toolName: 'paid_tool_after_release',
+      now: MAY_15,
+    });
+    expect(next.ok).toBe(true);
+    if (next.ok && next.reservationId) {
+      await settleBudgetReservation(env, next.reservationId, 1);
+    }
+    expect(await countWindowSpend(env, 'acct_race', budgetWindowFor(MAY_15))).toBe(3);
+  });
+
+  it('H-08: concurrent MCP paid tool calls cannot exceed hard monthly budget cap', async () => {
+    const kv = new Map(agencyKv);
+    kv.set('mcp:context_loaded:acct_gate:p1', String(Date.now()));
+    const env = makeEnv(kv);
+    await upsertBudgetPolicy(env, {
+      accountId: 'acct_gate',
+      monthlyBudgetCents: 2,
+      hardStopEnabled: true,
+      now: Date.now(),
+    });
+
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        handleMcpRequest(
+          mcpCall('get_pagespeed_summary', { projectId: 'p1', url: 'https://x.test' }, i + 1),
+          env,
+          user,
+        ),
+      ),
+    );
+    const bodies = await Promise.all(
+      responses.map((r) => r.json() as Promise<{ result?: { isError?: boolean; structuredContent?: { code?: string } } }>),
+    );
+    const okCount = bodies.filter((b) => !b.result?.isError).length;
+    const budgetBlockedCount = bodies.filter((b) => b.result?.structuredContent?.code === 'BUDGET_EXHAUSTED').length;
+    expect(okCount).toBe(2);
+    expect(budgetBlockedCount).toBe(4);
+    expect(await countWindowSpend(env, 'acct_gate', budgetWindowFor(Date.now()))).toBe(2);
   });
 });
 
@@ -627,5 +714,106 @@ describe('budget routes', () => {
       ctx,
     );
     expect(res.status).toBe(401);
+  });
+
+  it('calculateTokenCostMicrocents and recordTokenUsageCost meter hosted vs BYOK calls', async () => {
+    expect(calculateTokenCostMicrocents('luminara', 'luminara-code', 1000, 500)).toBe(50);
+    expect(calculateTokenCostMicrocents('luminara', 'luminara-pro:v5', 1000, 500)).toBe(225);
+    expect(calculateTokenCostMicrocents('groq', 'llama', 0, 0)).toBe(0);
+
+    const db = createSqliteD1();
+    const env = { DB: db, BUDGET_ENFORCEMENT: 'hard' } as unknown as Env;
+    const hosted = await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    expect(hosted.microcents).toBe(450);
+    expect(hosted.billedCents).toBe(0);
+
+    // Three calls totaling 1350 microcents accumulate into 1 full cent in countWindowSpend.
+    await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+    });
+    expect(await countWindowSpend(env, 'acc_meter_1', budgetWindowFor(Date.now()))).toBe(1);
+
+    const byok = await recordTokenUsageCost(env, {
+      accountId: 'acc_meter_1',
+      provider: 'luminara',
+      modelId: 'luminara-pro:v5',
+      promptTokens: 2000,
+      completionTokens: 1000,
+      apiKeyId: 'apk_meter_1',
+      byok: true,
+    });
+    expect(byok.billedCents).toBe(0);
+    expect(byok.microcents).toBe(0);
+  });
+
+  it('checkPlanMonthlyCap enforces Starter A$79/Growth A$229/Agency A$549 hosted caps and reports soft mode spend', async () => {
+    const db = createSqliteD1();
+    const now = Date.UTC(2026, 11, 5, 12);
+    const hardEnv = { DB: db, BUDGET_ENFORCEMENT: 'hard' } as unknown as Env;
+    await recordCostEvent(hardEnv, {
+      accountId: 'acc_cap_1',
+      toolName: 'chat_completions',
+      provider: 'luminara',
+      billedCents: 1500,
+      creditClass: 'paid',
+      credentialKind: 'api_key',
+      credentialId: 'apk_cap_1',
+      now,
+    });
+
+    const starterCap = await checkPlanMonthlyCap(hardEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'starter',
+      apiKeyId: 'apk_cap_1',
+      now,
+    });
+    expect(starterCap.ok).toBe(false);
+    if (!starterCap.ok) {
+      expect(starterCap.code).toBe('PLAN_BUDGET_CAP_REACHED');
+      expect(starterCap.capCents).toBe(1500);
+    }
+
+    const perKeyCap = await checkPlanMonthlyCap(hardEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'growth',
+      apiKeyId: 'apk_cap_1',
+      apiKeyMonthlyBudgetCents: 1000,
+      now,
+    });
+    expect(perKeyCap.ok).toBe(false);
+    if (!perKeyCap.ok) {
+      expect(perKeyCap.code).toBe('API_KEY_BUDGET_CAP_REACHED');
+    }
+
+    const softEnv = { DB: db, BUDGET_ENFORCEMENT: 'soft' } as unknown as Env;
+    const softStatus = await checkPlanMonthlyCap(softEnv, {
+      accountId: 'acc_cap_1',
+      plan: 'starter',
+      apiKeyId: 'apk_cap_1',
+      now,
+    });
+    expect(softStatus.ok).toBe(true);
+    expect(softStatus.usedCents).toBe(1500);
+    expect(softStatus.remainingCents).toBe(0);
   });
 });

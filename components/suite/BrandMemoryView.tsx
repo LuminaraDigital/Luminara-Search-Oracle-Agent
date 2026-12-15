@@ -5,7 +5,7 @@ import { brandMemoryVaultService, type BrandMemoryEvent } from '../../services/m
 import { auditHistoryService, type AuditHistoryEntry } from '../../services/audit/auditHistoryService';
 import { formatAuDate } from '../../utils/formatAuDate';
 import { labsVisible } from '../../services/ui/labsAccess';
-import { auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
+import { CHECKLIST_POINTS_LABEL, CHECKLIST_POINTS_NOTE, auditDiffService, type AuditPeriodDiff } from '../../services/audit/auditDiffService';
 import { auditQueryService } from '../../services/audit/auditQueryService';
 import {
   agencyWorkspaceService,
@@ -22,14 +22,16 @@ import { mem0MemoryEngine } from '../../services/agentCore/mem0MemoryEngine';
 import { MemoryFact } from '../../services/agentCore/types';
 import { useAsyncLock } from '../../hooks/useAsyncLock';
 import { DreamingMemoryHub } from './DreamingMemoryHub';
+import { UnifiedAgentMemoryPanel } from './UnifiedAgentMemoryPanel';
 
 interface Props {
   dna: BusinessDNA | null;
   onNavigate: (view: AppView) => void;
   onOpenPaywall?: () => void;
+  initialTab?: 'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0';
 }
 
-export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall }) => {
+export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywall, initialTab }) => {
   const [events, setEvents] = useState<BrandMemoryEvent[]>([]);
   const [audits, setAudits] = useState<AuditHistoryEntry[]>([]);
   const [diff, setDiff] = useState<AuditPeriodDiff | null>(null);
@@ -46,11 +48,12 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
   const [sentinelMsg, setSentinelMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const showDreaming = labsVisible();
-  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(showDreaming ? 'dreaming' : 'diff');
+  const [tab, setTab] = useState<'dreaming' | 'timeline' | 'diff' | 'query' | 'watch' | 'agency' | 'mem0'>(initialTab ?? (showDreaming ? 'dreaming' : 'diff'));
   const [mem0Facts, setMem0Facts] = useState<MemoryFact[]>([]);
 
   const planId = quota?.plan || 'free';
   const entitlements = entitlementsFor(planId);
+  const agencyLocked = entitlements.agencyClientLimit <= 0;
   const primaryDomain = audits[0]?.domain || '';
 
   const refresh = () => {
@@ -194,11 +197,11 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
         <div>
           <span className="text-[10px] font-black uppercase tracking-[0.3em] text-gold">Brand Memory Vault</span>
           <h2 className="text-2xl md:text-3xl font-bold text-white mt-1">What this workspace remembers</h2>
-          <p className="text-sm text-gray-400 mt-2 max-w-2xl">
+          <p className="text-sm text-gray-400 mt-2 max-w-2xl tabular-nums">
             Audits, chat notes, and competitor mentions stay in this workspace.
             Plan: <span className="text-gold-light font-semibold">{entitlements.title}</span>
             {' · '}
-            {entitlements.domainLimit} domains · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
+            Plan limit: {entitlements.domainLimit} {entitlements.domainLimit === 1 ? 'domain' : 'domains'} · <span title="Sentinel">{entitlements.sentinelLimit} watch slots</span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -266,11 +269,11 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               <div key={a.id} className="p-4 rounded-2xl border border-white/10 bg-white/[0.02]">
                 <div className="flex justify-between gap-3 text-xs">
                   <span className="text-gold-light font-bold">{a.title}</span>
-                  <span className="text-gray-400 font-mono">{formatAuDate(a.measuredAt)}</span>
+                  <span className="text-gray-400 font-mono tabular-nums">{formatAuDate(a.measuredAt)}</span>
                 </div>
                 <p className="text-[11px] text-gray-400 mt-2 line-clamp-2">{a.summary}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-gray-400">
-                  <span>Score {a.healthScore ?? 'n/a'}</span>
+                <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-gray-400 tabular-nums">
+                  <span title={CHECKLIST_POINTS_NOTE}>{CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'}</span>
                   <span>Citation {a.citationRatePercent ?? 'n/a'}%</span>
                   {a.competitorsMentioned.slice(0, 4).map((c) => (
                     <span key={c} className="text-gold/80">
@@ -282,6 +285,9 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             ))
           )}
           <h3 className="text-sm font-bold text-white pt-4">Vault events</h3>
+          {events.length === 0 && (
+            <p className="text-[11px] text-gray-400">No vault events recorded yet.</p>
+          )}
           {events.map((ev) => (
             <div key={ev.id} className="p-3 rounded-xl border border-white/5 bg-black/30 text-[11px] text-gray-400">
               <span className="text-gold uppercase tracking-wider text-[9px] font-black mr-2">{ev.type}</span>
@@ -297,7 +303,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             What changed{diff?.domain ? ` for ${diff.domain}` : ''}
           </h3>
           <p className="text-[11px] text-gray-400">
-            {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'} in memory. Each comparison stays on one domain.
+            Saved: {domainOptions.length} {domainOptions.length === 1 ? 'domain' : 'domains'}. Each comparison stays on one domain. {CHECKLIST_POINTS_NOTE}
           </p>
           {!diff?.after ? (
             <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02] space-y-3">
@@ -309,7 +315,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               <button
                 type="button"
                 onClick={() => onNavigate(AppView.INSTANT_AUDIT)}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-dark text-black text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-md shadow-gold/20"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-dark text-black text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-md shadow-gold/20 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
               >
                 Run Instant Audit →
               </button>
@@ -321,7 +327,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                 {diff.metrics.map((m) => (
                   <div key={m.key} className="p-4 rounded-2xl border border-white/10 bg-white/[0.02]">
                     <div className="text-[10px] uppercase tracking-wider text-gray-400">{m.label}</div>
-                    <div className="text-lg font-bold text-white mt-1">
+                    <div className="text-lg font-bold text-white mt-1 tabular-nums">
                       {m.after ?? 'n/a'}
                       {m.delta != null && (
                         <span className={`ml-2 text-xs ${m.delta >= 0 ? 'text-success-400' : 'text-danger-400'}`}>
@@ -330,7 +336,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-gray-400 mt-1">Was {m.before ?? 'n/a'}</div>
+                    <div className="text-[10px] text-gray-400 mt-1 tabular-nums">Was {m.before ?? 'n/a'}</div>
                   </div>
                 ))}
               </div>
@@ -375,10 +381,10 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             </button>
           </div>
           {queryError && <p className="text-xs text-danger-400">{queryError}</p>}
-          <p className="text-[10px] text-gray-400">{queryHits.length} match(es)</p>
+          <p className="text-[10px] text-gray-400 tabular-nums">{queryHits.length} match(es)</p>
           {queryHits.map((a) => (
-            <div key={a.id} className="p-3 rounded-xl border border-white/10 text-xs text-gray-300">
-              {a.domain} · {a.focus} · score {a.healthScore ?? 'n/a'} · {formatAuDate(a.measuredAt)}
+            <div key={a.id} className="p-3 rounded-xl border border-white/10 text-xs text-gray-300 tabular-nums">
+              {a.domain} · {a.focus} · {CHECKLIST_POINTS_LABEL} {a.healthScore ?? 'not saved'} · {formatAuDate(a.measuredAt)}
             </div>
           ))}
         </div>
@@ -399,6 +405,9 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               Add
             </button>
           </div>
+          {watch.length === 0 && (
+            <p className="text-[11px] text-gray-400">No competitors in watchlist yet.</p>
+          )}
           {watch.map((w) => (
             <div key={w.id} className="flex justify-between items-center p-3 rounded-xl border border-white/10 text-xs">
               <span className="text-white">[[{w.name}]] <span className="text-gray-400">for {w.brandDomain}</span></span>
@@ -432,15 +441,27 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
             Agency unlocks up to {entitlements.agencyClientLimit || 10} client workspaces (DNA + history).
             Current plan allows {entitlements.agencyClientLimit}.
           </p>
+          {agencyLocked && (
+            <p id="agency-add-locked" className="text-[11px] text-gray-400">
+              Add client stays off. This list is saved in the browser and needs the Agency plan. Clients on the dashboard are the account workspace.
+            </p>
+          )}
           <div className="flex gap-2">
             <input
               aria-label="New client workspace name"
+              aria-describedby={agencyLocked ? 'agency-add-locked' : undefined}
               value={newClientName}
               onChange={(e) => setNewClientName(e.target.value)}
-              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+              disabled={agencyLocked}
+              className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
               placeholder="Client name"
             />
-            <button type="button" onClick={handleCreateClient} className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none">
+            <button
+              type="button"
+              onClick={handleCreateClient}
+              disabled={agencyLocked}
+              className="px-4 py-2 rounded-xl bg-gold text-black text-xs font-black uppercase focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none"
+            >
               Add client
             </button>
           </div>
@@ -449,7 +470,9 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               <span className="text-2xl block mb-1">🏢</span>
               <p className="text-xs font-bold text-white">No Client Workspaces Created Yet</p>
               <p className="text-[11px] text-gray-400 max-w-sm mx-auto">
-                Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.
+                {agencyLocked
+                  ? 'Nothing is saved in this browser yet.'
+                  : 'Saved in this browser: client Brand DNA, competitor watchlists, and citation histories. Type a client name above to create your first client workspace.'}
               </p>
             </div>
           )}
@@ -490,7 +513,7 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
               </div>
             </div>
           ))}
-          {entitlements.agencyClientLimit <= 0 && (
+          {agencyLocked && (
             <button
               type="button"
               onClick={() => onOpenPaywall?.()}
@@ -507,10 +530,10 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <span>🧠</span> Autonomous 4-Tier Knowledge Graph
+                <span>🧠</span> Autonomous 4-Tier Knowledge Graph &amp; Verifiable Vault
               </h3>
               <p className="text-xs text-gray-400">
-                Mem0-inspired multi-tier memory. Learns silently from audits and chats, extracting facts and auto-resolving conflicts.
+                Mem0 + Letta + Graphiti + OriginTrail DKG + Anamnesis memory layer. Syncs scoped facts, bi-temporal entity edges, and AES-256-GCM Merkle snapshots anchored on TON.
               </p>
             </div>
             {mem0Facts.length > 0 && (
@@ -522,10 +545,15 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                 }}
                 className="px-3 py-1 bg-danger-500/20 hover:bg-danger-500/30 text-danger-300 border border-danger-500/30 rounded-lg text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
               >
-                Clear All Facts
+                Clear Local Cache
               </button>
             )}
           </div>
+
+          <UnifiedAgentMemoryPanel
+            domain={primaryDomain || dna?.name?.toLowerCase().replace(/\s+/g, '') || 'account'}
+            onRefreshParent={refresh}
+          />
 
           {mem0Facts.length === 0 ? (
             <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02]">
@@ -552,8 +580,11 @@ export const BrandMemoryView: React.FC<Props> = ({ dna, onNavigate, onOpenPaywal
                       </span>
                     </div>
                     <div className="text-xs font-mono text-info-300 font-semibold mb-1">
-                      {fact.key}
+                      {fact.key === 'latest_health_score' ? CHECKLIST_POINTS_LABEL : fact.key}
                     </div>
+                    {fact.key === 'latest_health_score' && (
+                      <p className="text-[10px] text-gray-400 mb-1">{CHECKLIST_POINTS_NOTE}</p>
+                    )}
                     <p className="text-xs text-slate-200 leading-relaxed font-sans">
                       {fact.value}
                     </p>

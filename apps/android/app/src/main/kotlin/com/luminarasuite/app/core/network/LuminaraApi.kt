@@ -11,7 +11,17 @@ import com.luminarasuite.app.core.model.AuditRunResponse
 import com.luminarasuite.app.core.model.AuthCredentialsRequest
 import com.luminarasuite.app.core.model.AuthTokenResponse
 import com.luminarasuite.app.core.model.BootResponse
+import com.luminarasuite.app.core.model.BrowserMeshPairStartRequest
+import com.luminarasuite.app.core.model.BrowserMeshPairStartResponse
+import com.luminarasuite.app.core.model.BrowserMeshRevokeResponse
+import com.luminarasuite.app.core.model.BrowserMeshRpcRequest
+import com.luminarasuite.app.core.model.BrowserMeshStatus
+import com.luminarasuite.app.core.model.BrowserRenderedAuditRequest
+import com.luminarasuite.app.core.model.BrowserRenderedAuditResult
 import com.luminarasuite.app.core.model.CrawlerFilesResponse
+import com.luminarasuite.app.core.model.CrmApprovalDecisionRequest
+import com.luminarasuite.app.core.model.CrmBridgeStatus
+import com.luminarasuite.app.core.model.CrmPromoteResponse
 import com.luminarasuite.app.core.model.EnquiryCreateRequest
 import com.luminarasuite.app.core.model.EnquiryDeskResponse
 import com.luminarasuite.app.core.model.EnquiryTakeoverRequest
@@ -213,6 +223,20 @@ interface LuminaraApi {
         @Body body: AppointmentDecisionRequest,
     ): JsonObject
 
+    @GET("api/crm/status")
+    suspend fun getCrmBridgeStatus(): CrmBridgeStatus
+
+    @POST("api/crm/enquiries/{id}/promote")
+    suspend fun promoteEnquiryToCrm(
+        @Path("id") id: String,
+    ): CrmPromoteResponse
+
+    @POST("api/crm/approvals/{callId}/decide")
+    suspend fun decideCrmApproval(
+        @Path("callId") callId: Long,
+        @Body body: CrmApprovalDecisionRequest,
+    ): JsonObject
+
     @GET("api/boot")
     suspend fun getAccountBoot(): BootResponse
 
@@ -276,4 +300,27 @@ interface LuminaraApi {
     suspend fun getIdea(
         @Path("id") id: String,
     ): IdeaDetailResponse
+
+    @GET("api/browser/status")
+    suspend fun getBrowserMeshStatus(): BrowserMeshStatus
+
+    @POST("api/browser/pair/start")
+    suspend fun startBrowserMeshPairing(
+        @Body body: BrowserMeshPairStartRequest = BrowserMeshPairStartRequest(),
+    ): BrowserMeshPairStartResponse
+
+    @POST("api/browser/pair/revoke")
+    suspend fun revokeBrowserMeshPairing(
+        @Body body: JsonObject = JsonObject(emptyMap()),
+    ): BrowserMeshRevokeResponse
+
+    @POST("api/browser/rpc")
+    suspend fun invokeBrowserMeshRpc(
+        @Body body: BrowserMeshRpcRequest,
+    ): JsonObject
+
+    @POST("api/browser/rendered-audit")
+    suspend fun runBrowserRenderedAudit(
+        @Body body: BrowserRenderedAuditRequest,
+    ): BrowserRenderedAuditResult
 }

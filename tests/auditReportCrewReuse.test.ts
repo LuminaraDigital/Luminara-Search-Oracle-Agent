@@ -144,8 +144,8 @@ describe('prefetched citation scoring', () => {
     );
     expect(summary.measurementStatus).toBe('measured');
     expect(summary.totalQueriesTested).toBe(3);
-    expect(summary.queriesCitedCount).toBe(2);
-    expect(summary.citationRatePercent).toBe(67);
+    expect(summary.queriesCitedCount).toBe(1);
+    expect(summary.citationRatePercent).toBe(33);
     expect(summary.topCitedCompetitor).toBe('Rival');
     expect(search).not.toHaveBeenCalled();
   });
@@ -155,7 +155,7 @@ describe('prefetched citation scoring', () => {
     vi.spyOn(configService, 'isLocalSerpEnabled').mockReturnValue(false);
     const search = vi.spyOn(tavilyService, 'search').mockImplementation(async (query: string) => ({
       query,
-      results: [{ title: 'Example', url: 'https://example.com', content: 'Example homepage', score: 0.9 }],
+      results: [{ title: 'Example', url: 'https://example.com', content: 'Example homepage at example.com', score: 0.9 }],
     }));
     const summary = await empiricalCitationService.probeDomainCitations('https://example.com', 'Example');
     expect(search).toHaveBeenCalledTimes(3);
@@ -219,7 +219,7 @@ describe('generateAuditReport crew evidence', () => {
     expect(prompt()).toContain('Example official site');
     expect(prompt()).not.toContain('FALLBACK_PACK_MARKER');
     expect(result.empiricalSummary?.measurementStatus).toBe('measured');
-    expect(result.empiricalSummary?.citationRatePercent).toBe(67);
+    expect(result.empiricalSummary?.citationRatePercent).toBe(33);
     expect(result.empiricalSummary?.topCitedCompetitor).toBe('Rival');
     expect(result.sources.some((source) => source.uri === 'https://rival.test/vs')).toBe(true);
   });
@@ -267,7 +267,7 @@ describe('generateAuditReport crew evidence', () => {
     expect(search).not.toHaveBeenCalled();
     expect(probe).not.toHaveBeenCalled();
     expect(result.empiricalSummary?.measurementStatus).toBe('measured');
-    expect(result.empiricalSummary?.citationRatePercent).toBe(67);
+    expect(result.empiricalSummary?.citationRatePercent).toBe(33);
     expect(prompt()).toContain('FALLBACK_PACK_MARKER');
     expect(prompt()).toContain('Example official site');
   });

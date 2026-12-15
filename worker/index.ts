@@ -33,6 +33,8 @@
  */
 
 import type { Env } from './env';
+import { orbitShellHealth } from './orbitShell';
+import { handleActivityRoute } from './orbitActivity';
 import type { HostedIdentity } from './userTypes';
 import { validateInitData, createTelegramSessionToken } from './telegramAuth';
 import { bearerFromAuthorization, verifyFirebaseIdToken } from './firebaseAuth';
@@ -58,6 +60,7 @@ import { resolveChainNetwork } from './chainNetwork';
 import { probeXdcRpcCached } from './chain/xdcRpc';
 import { activateLicenseKey, generateLicenseKeys, importLicenseKeys } from './licenseService';
 import { TERMS_HTML, buildTermsHtml } from './termsPolicy';
+import { trustPageResponse } from './trustPages';
 import { DELETE_ACCOUNT_HTML, maybeServeAndroidLegalHtml } from './androidLegalHtml';
 import { isAndroidPlayClientSearch } from '../services/legal/playClient';
 import { markdownForPath } from '../services/marketing/agentMarkdown';
@@ -94,6 +97,7 @@ import { getActiveSubscription, mapHostedEntitlement, readQuotaSnapshot } from '
 import { handleReferralRoute } from './referrals';
 import { handleIdeaScoutRoute } from './ideaScout';
 import { proxySidecar, isSidecarConfigured, type SidecarId } from './sidecarRelay';
+import { handleBrowserMeshRoute, isBrowserMeshConfigured } from './browserMeshRoute';
 import { proxyProvider, PROVIDERS } from './providerRelay';
 import { runSentinelScan, handleSentinelRoute } from './sentinel';
 import { handleEntityEnrichment } from './enrichmentService';
@@ -105,7 +109,6 @@ import {
   identifiedForRequest,
   buildSessionCookie,
   buildLogoutCookie,
-  verifyWebhookSignature,
   refuseCrossSiteSessionWrite,
   mintOpaqueSession,
   revokeOpaqueSession,
@@ -121,7 +124,8 @@ import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
-import { handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { declaredKeysOf, handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { actionTypeForRequest } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -145,13 +149,19 @@ import {
 } from './auditQueue';
 import { handleAuditScoutRun } from './auditScoutRun';
 import { dispatchQueueBatch } from './queueDispatch';
-import { MCP_OAUTH_PUBLIC_CORS, handleMcpOAuthRoute, handleMcpRegistryAuth, handleOAuthDiscovery, listAgentConnections, revokeAgentConnection } from './mcpOAuth';
+import { MCP_OAUTH_PUBLIC_CORS, handleMcpOAuthRoute, listAgentConnections, revokeAgentConnection } from './mcpOAuth';
+import { handleDeviceOAuthRoute } from './deviceOAuth';
+import { handleMcpRegistryAuth, handleOAuthDiscovery } from './mcpOAuthDiscovery';
 import { pruneMcpOAuthRefreshRows } from './mcpOAuthRefresh';
 import { enforceMcpOauthIpLimit, MCP_OAUTH_REGISTER_PER_MIN, MCP_OAUTH_TOKEN_PER_MIN } from './mcpLimits';
 import { executeOracleGatewayTask, type OracleGatewayRequest } from './oracleGateway';
-import { createMemoryFact, listMemoryFacts } from './memoryService';
-import { compileFeedbackIntoSkillRule, handleAgentHabitatRoute } from './selfDrivingHabitat';
-import { handlePrivacyRoute, purgeExpiredPrivacyDeletes } from './privacyService';
+import { confirmMemoryFact, createMemoryFact, listMemoryFacts } from './memoryService';
+import { handleUnifiedMemoryRoute } from './unifiedMemoryRouter';
+import { handleMemoryVaultRoute } from './memoryVaultService';
+import { handleAgentHabitatRoute } from './selfDrivingHabitat';
+import { compileDenialRule } from './denialRule';
+import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
+import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
 import { handleWeeklyDecisionsRoute, sendWeeklyDecisionDigest } from './weeklyDecisionService';
@@ -163,6 +173,8 @@ import { handleRsiRoute } from './rsiRoutes';
 import { handleEnquiryDeskRoute } from './enquiryDeskService';
 import { handleRecoveryRoute, sweepDueRecoveryRuns } from './recoveryCampaignService';
 import { handleCmsMcpRoute } from './cmsMcpRelay';
+import { handleCrmBridgeRoute, handleCrmOutcomeWebhook } from './crmRoutes';
+import { crmBridgeOrigin, isCrmBridgeEnabled } from './crmBridgeClient';
 import { runRsiSkillCurator } from './rsiCurator';
 import { runPostingReflection } from './rsiPosting';
 import { handleLaunchpadRoute } from './launchpadService';
@@ -170,12 +182,12 @@ import { handleTrustReceiptsRoute, isTrustReceiptsEnabled, revokeGatewayIssuedRe
 import { handleCitationWatchRoute, runCitationWatchTick } from './citationWatch';
 import { handleAuditReceiptRoute, revokeSignedAuditReceipt } from './auditReceipts';
 import { own } from '../services/own';
-import { enforceRequestSigning, isRequestSigningRequired } from './requestSigning';
+import { enforceRequestSigning, isRequestSigningRequired, verifyAuthWebhookFallback } from './requestSigning';
 import { handleDomainVerificationRoute, isDomainVerifyEnabled, recheckVerifiedDomains } from './domainVerification';
 import { isReceiptSigningConfigured } from './receiptSigning';
 import { handleMemoryRagRoute } from './memoryRag';
 import { handleBudgetReconcileRoute } from './invoiceReconcile';
-import { handleCreateStripeCheckoutSession, handleStripeWebhook, isStripeCheckoutLive } from './stripePayment';
+import { handleCreateStripeCheckoutSession, handleStripeSessionStatus, handleBillingSummary, handleStripeWebhook, isStripeCheckoutLive } from './stripePayment';
 import { enforceAppCheckRequest } from './appCheck';
 import { bindWorkerSentry, reportWorkerException } from './sentry';
 import {
@@ -202,12 +214,15 @@ import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
 import { handleProjectHistoryRoute } from './projectHistoryRoute';
 import { handleProjectMonitorRoute, runProjectMonitorTick } from './projectMonitor';
+import { handleProjectActionRulesRoute } from './projectActionRulesRoute';
 import { runOutcomeFollowUpTick } from './outcomeFollowups';
 import { getProjectContext, updateProjectContext, seedContextFromDna } from './projectContextService';
 import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlForAccount } from './agentReportService';
 import { reportBrandForAccount } from './reportBrand';
-import { createApiKey, listApiKeys, revokeApiKey } from './apiKeyService';
+import { createApiKey, listApiKeys, resolveRequestApiKey, revokeApiKey } from './apiKeyService';
+import { normalizePlanId as normalizeEntitlementPlanId, entitlementsFor } from '../services/plans/planEntitlements';
 import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
 
@@ -287,11 +302,7 @@ async function auditAccountLink(
   });
 }
 
-/**
- * A denial with a reason becomes a review rule, scoped to the denied call. The domain in the
- * request is only a fallback: it names the page on screen, which may be another client's.
- * The denial has already committed, so a failure here loses the rule and never the response.
- */
+/** Reads the owner's reason from the deny request, then hands plain values to the shared helper (worker/denialRule.ts). */
 async function compileDenialIntoRule(
   request: Request,
   env: Env,
@@ -306,34 +317,7 @@ async function compileDenialIntoRule(
 ): Promise<{ ruleText: string; factId: string } | null> {
   const read = await readBody(request, MAX_SMALL_BODY_BYTES);
   const body = (read.ok && read.value ? read.value : {}) as { reason?: unknown; domain?: unknown };
-  if (typeof body.reason !== 'string' || !body.reason.trim()) return null;
-
-  let domain: string | null = null;
-  if (denial.argsJson) {
-    try {
-      const args = JSON.parse(denial.argsJson) as { domain?: unknown };
-      if (typeof args.domain === 'string') domain = args.domain;
-    } catch {
-      /* malformed args only lose the domain */
-    }
-  }
-  if (!domain && !denial.projectId && typeof body.domain === 'string') domain = body.domain;
-
-  try {
-    const compiled = await compileFeedbackIntoSkillRule(env, {
-      accountId: denial.accountId,
-      userId: denial.userId,
-      domain,
-      projectId: denial.projectId,
-      reason: body.reason,
-      targetToolOrAsset: denial.toolName,
-      sourceRef: `mcp_deny:${denial.requestId}`,
-    });
-    return compiled.ok ? { ruleText: compiled.ruleText, factId: compiled.factId } : null;
-  } catch (err) {
-    console.error('[habitat] denial rule failed:', err);
-    return null;
-  }
+  return compileDenialRule(env, { ...denial, reason: body.reason, screenDomain: body.domain });
 }
 
 /** Public MCP OAuth posts. Separate buckets: hosted agents share egress IPs. */
@@ -373,7 +357,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }),
     );
   };
-  if (path !== '/telegram/webhook') {
+  const bearerTok = bearerFromAuthorization(request.headers.get('authorization'));
+  const isApiKeySurface =
+    path.startsWith('/providers/') || path === '/mcp' || path.startsWith('/mcp/');
+  const skipKeyResolve = path.startsWith('/providers/') && Boolean(request.headers.get('x-provider-key')?.trim());
+  const validApiKey =
+    isApiKeySurface && !skipKeyResolve && bearerTok?.startsWith('lm_live_')
+      ? await resolveRequestApiKey(request, env, bearerTok)
+      : null;
+
+  if (path !== '/telegram/webhook' && !validApiKey) {
     const hit = limited('api', RATE_API_PER_MIN);
     if (hit) return hit;
 
@@ -395,7 +388,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     path === '/audit/run' ||
     path === '/enrichment/entity' ||
     path === '/pagespeed';
-  if (isHighCostPath) {
+  if (isHighCostPath && !validApiKey) {
     const edgeHigh = await enforceEdgeBindingLimit(env.HIGH_COST_RATE_LIMITER, `hc:${ip}:${path.split('/')[1] || 'root'}`, {
       action: 'high_cost_edge',
       limit: RATE_HIGH_COST_EDGE,
@@ -403,6 +396,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     });
     if (!edgeHigh.ok) return withCors(edgeHigh.response);
   }
+
+  // Per-project approval rules (Track TM3, ORBIT_RULES). Runs before the guard because it has its own auth:
+  // agent tokens may read the rules, never write them.
+  const actionRules = await handleProjectActionRulesRoute(request, env, path);
+  if (actionRules) return withCors(actionRules);
 
   // Universal Edge Route Guard: intercepts unauthenticated requests to protected endpoints
   const guard = await guardApiRoute(request, env, path);
@@ -429,6 +427,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   const wifSmoke = await handleWifSmokeRoute(request, env, path);
   if (wifSmoke) return withCors(wifSmoke);
 
+  if (path === '/health/deep') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(await deepHealth(env));
+  }
+
+  if (path === '/csp-report') return handleCspReport(request);
+
   if (path === '/health') {
     if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
     const adminCheck = isAdminAuthorized(env, request);
@@ -444,7 +449,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         // The public Stars catalogue. The account panel in the Mini App builds its plan buttons
         // from this; without it the panel has nothing to list.
         plans: publicPlanCatalogue(),
-        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+        stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
         trust: { receiptsEnabled: isTrustReceiptsEnabled(env), domainVerifyEnabled: isDomainVerifyEnabled(env) },
       }));
     }
@@ -470,6 +475,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         languagetool: isSidecarConfigured(env, 'languagetool'),
         umami: isSidecarConfigured(env, 'umami'),
       },
+      browserMesh: isBrowserMeshConfigured(env),
+      browserMeshUrl: (env.BROWSER_MESH_URL || 'https://browser.luminarasuite.com').replace(/\/+$/, ''),
       telegram: Boolean(env.BOT_TOKEN),
       firebase: Boolean(env.FIREBASE_PROJECT_ID),
       appCheckRequired: String(env.REQUIRE_APP_CHECK || '').toLowerCase() === 'true',
@@ -483,7 +490,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       tonPricing: TON_PRICING,
       jettonPricing: JETTON_PRICING,
       jettonCheckout: JETTON_CHECKOUT_LIVE,
-      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true',
+      stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
       chainNetwork,
       xdcRpcOk,
       proofAnchorEnabled: String(env.PROOF_ANCHOR_ENABLED || '').toLowerCase() === 'true',
@@ -726,14 +733,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const refused = await enforceRequestSigning(env, request, path, read.text);
       if (refused) return withCors(refused);
     } else {
-      if (!env.AUTH_WEBHOOK_SECRET) {
-        return withCors(json({ ok: false, error: 'AUTH_WEBHOOK_SECRET is not configured on the server' }, 503));
-      }
-      const signature = request.headers.get('x-auth-signature') || request.headers.get('svix-signature') || '';
-      const isValid = await verifyWebhookSignature(read.text, signature, env.AUTH_WEBHOOK_SECRET);
-      if (!isValid) {
-        return withCors(json({ ok: false, error: 'Invalid webhook signature' }, 401));
-      }
+      const refused = await verifyAuthWebhookFallback(env, request, read.text);
+      if (refused) return withCors(refused);
     }
     let payload: any = {};
     try {
@@ -747,13 +748,28 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const data = payload.data || payload.user || {};
     if (event === 'user.deleted' && data.id) {
       const targetId = String(data.id);
+      const rawUid = targetId.replace(/^fb:/, '');
+      const accountIds = new Set<string>([targetId, `fb:${rawUid}`]);
       if (env.DB) {
-        await env.DB.prepare(`DELETE FROM users WHERE id = ? OR firebase_uid = ?`).bind(targetId, targetId.replace(/^fb:/, '')).run();
+        const existing = await env.DB.prepare(`SELECT account_id FROM users WHERE id = ? OR firebase_uid = ?`)
+          .bind(targetId, rawUid)
+          .all<{ account_id: string | null }>()
+          .catch(() => ({ results: [] as Array<{ account_id: string | null }> }));
+        for (const row of existing.results ?? []) {
+          if (row.account_id) accountIds.add(row.account_id);
+        }
+        await env.DB.prepare(`DELETE FROM users WHERE id = ? OR firebase_uid = ?`).bind(targetId, rawUid).run();
+      }
+      const { revokeAllApiKeys } = await import('./apiKeyService');
+      const { revokeAccountOAuthKvTokens } = await import('./opaqueSession');
+      for (const acctId of accountIds) {
+        await revokeAllApiKeys(env, acctId).catch(() => undefined);
+        await revokeAccountOAuthKvTokens(env, acctId).catch(() => undefined);
       }
       if (env.LUMINARA_KV) {
         await env.LUMINARA_KV.delete(`user:${targetId}`);
         // Without this the user's sessions stay valid and the next request re-creates the users row.
-        await revokeSessionsForDeletedUser(env, targetId.replace(/^fb:/, ''));
+        await revokeSessionsForDeletedUser(env, rawUid);
       }
     } else if ((event === 'user.created' || event === 'user.updated') && (data.uid || data.id)) {
       const uid = String(data.uid || data.id).replace(/^fb:/, '');
@@ -1011,17 +1027,19 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
   const m = path.match(/^\/providers\/([a-z]+)(\/.*)$/);
   if (m) {
-    const hit = limited('relay', RATE_PROVIDER_PER_MIN);
-    if (hit) return hit;
-    const who = await identify(request, env);
-    const dual = await enforceDualRateLimit(env, {
-      action: 'provider_relay',
-      accountId: who.user ? billingId(who.user) : null,
-      ip,
-      limitPerKey: RATE_PROVIDER_PER_MIN,
-      windowSec: 60,
-    });
-    if (!dual.ok) return withCors(dual.response);
+    if (!validApiKey) {
+      const hit = limited('relay', RATE_PROVIDER_PER_MIN);
+      if (hit) return hit;
+      const who = await identify(request, env);
+      const dual = await enforceDualRateLimit(env, {
+        action: 'provider_relay',
+        accountId: who.user ? billingId(who.user) : null,
+        ip,
+        limitPerKey: RATE_PROVIDER_PER_MIN,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
     return withCors(proxyProvider(request, env, m[1], m[2]));
   }
 
@@ -1031,6 +1049,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const hit = limited('relay', RATE_PROVIDER_PER_MIN);
     if (hit) return hit;
     return withCors(proxySidecar(request, env, s[1] as SidecarId, s[2]));
+  }
+
+  if (path === '/browser' || path.startsWith('/browser/')) {
+    const res = await handleBrowserMeshRoute(request, env, path);
+    return res.status === 101 ? res : withCors(res);
   }
 
   if (path === '/telegram/webhook') {
@@ -1241,6 +1264,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return withCors(handleStripeWebhook(request, env));
   }
 
+  if (path === '/stripe/session-status') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(handleStripeSessionStatus(request, env));
+  }
+
+  if (path === '/billing/summary') {
+    if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    return withCors(handleBillingSummary(request, env));
+  }
+
   // Temporary License Key Activation (growth trial passes & enterprise licenses)
   if (path === '/license/activate') {
     if (request.method !== 'POST') return withCors(json({ error: 'Method not allowed' }, 405));
@@ -1261,8 +1294,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (!read.ok) return withCors(json({ error: read.error }, read.status));
     const { key } = (read.value || {}) as { key?: string };
     if (!key) return withCors(json({ error: 'License key is required' }, 400));
-    const result = await activateLicenseKey(env, who.user.id, key);
-    return withCors(json(result, result.ok ? 200 : 400));
+    const result = await activateLicenseKey(env, who.user.id, key, { identity: who.user });
+    const { status, ...payload } = result;
+    return withCors(json(payload, result.ok ? 200 : (status ?? 400)));
   }
 
   // Admin License Key Generation
@@ -1444,6 +1478,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       const body = (read.value || {}) as { promptBody?: string; modelHint?: string; notes?: string };
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
+      }
+      const foreignBrands = findForeignBrands(body.promptBody);
+      if (foreignBrands.length) {
+        return withCors(json({
+          ok: false,
+          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+          code: 'PROMPT_NAMES_OTHER_BRAND',
+        }, 400));
       }
       try {
         const { version } = await upsertAgentSkillVersion(env, {
@@ -1670,16 +1712,108 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (oauthRes) return withCors(oauthRes);
   }
 
+  // RFC 8628 Device Authorization Grant (code & token public/rate-limited; lookup & approve need session)
+  if (path.startsWith('/oauth/device')) {
+    if (request.method === 'POST' && (path === '/oauth/device/code' || path === '/oauth/device/token')) {
+      const dual = await enforceDualRateLimit(env, {
+        action: path === '/oauth/device/code' ? 'device_oauth_code' : 'device_oauth_token',
+        accountId: null,
+        ip,
+        limitPerKey: path === '/oauth/device/code' ? 20 : 30,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    } else if (path === '/oauth/device/lookup' || path === '/oauth/device/approve') {
+      const caller = identifiedForRequest(request);
+      const dual = await enforceDualRateLimit(env, {
+        action: path === '/oauth/device/lookup' ? 'device_oauth_lookup' : 'device_oauth_approve',
+        accountId: caller?.user ? billingId(caller.user) : null,
+        ip,
+        limitPerKey: 20,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
+    const devRes = await handleDeviceOAuthRoute(request, env, path);
+    if (devRes) return withCors(devRes);
+  }
+
   // Hosted memory facts (W8 incremental) + RAG / chat→facts
-  if (path === '/memory/facts' || path === '/memory/search' || path === '/memory/extract') {
-    const who = await identify(request, env);
+  // Hosted memory facts (W8 incremental) + RAG / chat->facts + Unified Agentic Memory + Anamnesis Vault
+  if (
+    path === '/memory/facts' ||
+    /^\/memory\/facts\/[^/]+\/confirm$/.test(path) ||
+    path === '/memory/search' ||
+    path === '/memory/extract' ||
+    path === '/memory/context' ||
+    path.startsWith('/memory/unified/') ||
+    path.startsWith('/memory/vault/')
+  ) {
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
     if (who.error || !who.user) {
       return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    if (request.method === 'POST' && (path.startsWith('/memory/unified/') || path.startsWith('/memory/vault/'))) {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'memory_agentic',
+        accountId: billingId(who.user),
+        ip,
+        limitPerKey: 30,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
+    if (path.startsWith('/memory/unified/')) {
+      const unifiedRes = await handleUnifiedMemoryRoute(request, env, who.user, path);
+      if (unifiedRes) return withCors(unifiedRes);
+    }
+    if (path.startsWith('/memory/vault/')) {
+      const vaultRes = await handleMemoryVaultRoute(request, env, who.user, path);
+      if (vaultRes) return withCors(vaultRes);
+    }
+    // Account memory for every signed-in plan: the web app's chat reads context before a reply
+    // and sends the user's message for extraction after it. Both are rate limited per account.
+    if ((path === '/memory/extract' || path === '/memory/context') && request.method === 'POST') {
+      const limits =
+        path === '/memory/extract'
+          ? [
+              { action: 'memory_extract', limitPerKey: 6, windowSec: 60 },
+              { action: 'memory_extract_day', limitPerKey: 300, windowSec: 86_400 },
+            ]
+          : [{ action: 'memory_context', limitPerKey: 60, windowSec: 60 }];
+      for (const limit of limits) {
+        const dual = await enforceDualRateLimit(env, { ...limit, accountId: billingId(who.user), ip });
+        if (!dual.ok) return withCors(dual.response);
+      }
+      if (path === '/memory/context') {
+        const { handleMemoryContextRoute } = await import('./memoryRecall');
+        return withCors(await handleMemoryContextRoute(request, env, who.user));
+      }
+      const { handleMemoryExtractRoute } = await import('./memoryExtract');
+      return withCors(await handleMemoryExtractRoute(request, env, who.user));
+    }
+    const confirmMatch = path.match(/^\/memory\/facts\/([^/]+)\/confirm$/);
+    if (confirmMatch && request.method === 'POST') {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'memory_create',
+        accountId: billingId(who.user),
+        ip,
+        limitPerKey: 20,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+      let factId: string;
+      try {
+        factId = decodeURIComponent(confirmMatch[1]);
+      } catch {
+        return withCors(json({ ok: false, error: 'Invalid fact id' }, 400));
+      }
+      return withCors(await confirmMemoryFact(env, who.user, factId));
     }
     const rag = await handleMemoryRagRoute(request, env, who.user, path);
     if (rag) return withCors(rag);
     if (path === '/memory/facts') {
-      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user));
+      if (request.method === 'GET') return withCors(await listMemoryFacts(env, who.user, request));
       if (request.method === 'POST') {
         const dual = await enforceDualRateLimit(env, {
           action: 'memory_create',
@@ -1709,6 +1843,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       windowSec: 60,
     });
     if (!dual.ok) return withCors(dual.response);
+    if (path === '/privacy/training-consent') {
+      const { handleTrainingConsentRoute } = await import('./trainingFlywheel');
+      return withCors(await handleTrainingConsentRoute(request, env, who.user));
+    }
     const privacyRes = await handlePrivacyRoute(request, env, who.user, path);
     if (privacyRes) return withCors(privacyRes);
   }
@@ -1801,6 +1939,38 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       (await handleRecoveryRoute(request, env, who.user, path)) ??
       (await handleCmsMcpRoute(request, env, who.user, path));
     if (res) return withCors(res);
+  }
+
+  // Luminara CRM Agentic Middle Layer bridge (0060). Dark-launched behind CRM_BRIDGE_ENABLED === 'true'.
+  if (path === '/crm/webhooks/outcome' && request.method === 'POST') {
+    if (!isCrmBridgeEnabled(env)) {
+      return withCors(json({ ok: false, code: 'CRM_BRIDGE_DISABLED', error: 'CRM bridge is disabled.' }, 503));
+    }
+    const hit = limited('crm_outcome_webhook', 120);
+    if (hit) return hit;
+    return withCors(await handleCrmOutcomeWebhook(request, env));
+  }
+  if (path === '/crm' || path.startsWith('/crm/')) {
+    if (!isCrmBridgeEnabled(env)) {
+      if (path === '/crm/status' && request.method === 'GET') {
+        return withCors(json({ ok: true, enabled: false, activated: false, link: null }, 200));
+      }
+      return withCors(json({ ok: false, code: 'CRM_BRIDGE_DISABLED', error: 'CRM bridge is not enabled on this deployment.' }, 503));
+    }
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    const dual = await enforceDualRateLimit(env, {
+      action: 'crm_bridge',
+      accountId: billingId(who.user),
+      ip: clientIp(request),
+      limitPerKey: 60,
+      windowSec: 60,
+    });
+    if (!dual.ok) return withCors(dual.response);
+    const crmRes = await handleCrmBridgeRoute(request, env, who.user, path);
+    if (crmRes) return withCors(crmRes);
   }
 
   // Trust Network TN1/TN2 (migration 0020). Flag-gated inside each handler.
@@ -1929,6 +2099,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return withCors(json({ error: 'Method not allowed' }, 405));
   }
 
+  // Orbit Home feed (Track TM). Null when ORBIT_ACTIVITY is off, so the route answers like an unknown one.
+  const activity = await handleActivityRoute(request, env, path);
+  if (activity) return withCors(activity);
+
   // MCP action-request approve/deny (suite-10x M3 / P5). Account owner only.
   if (path === '/mcp-action-requests' || path.startsWith('/mcp-action-requests/')) {
     const who = await identify(request, env);
@@ -1971,6 +2145,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             args: shownArgs(row.args_json),
             argsTruncated: cannotReview(row.args_json),
             consequence: approvalConsequence(row.tool_name),
+            // A label for the client (which kind of action this is); it changes no decision.
+            actionType: actionTypeForRequest(
+              row.tool_name,
+              row.args_json,
+              declaredKeysOf(row.tool_name),
+            ),
             status: row.status,
             expiresAt: row.expires_at,
           },
@@ -2003,8 +2183,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }
       const ok =
         decision === 'approve'
-          ? await approveActionRequest(env, requestId, who.user.id)
-          : await denyActionRequest(env, requestId, who.user.id);
+          ? await approveActionRequest(env, requestId, who.user.id, accountId)
+          : await denyActionRequest(env, requestId, who.user.id, accountId);
       if (!ok) {
         return withCors(json({ ok: false, error: 'Could not update action request', code: 'UPDATE_FAILED' }, 409));
       }
@@ -2065,14 +2245,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (path === '/mcp' || path.startsWith('/mcp/')) {
     const resolved = await resolveMcpUser(request, env);
     if ('response' in resolved) return withCors(resolved.response);
-    const dual = await enforceDualRateLimit(env, {
-      action: 'mcp',
-      accountId: billingId(resolved.user),
-      ip,
-      limitPerKey: RATE_MCP_PER_MIN,
-      windowSec: 60,
-    });
-    if (!dual.ok) return withCors(dual.response);
+    // API keys already enforce plan-tiered/custom RPM (20/60/180/600) in resolveMcpUser;
+    // keep the fixed RATE_MCP_PER_MIN ceiling for cookie/OAuth credentials.
+    if (resolved.credential.kind !== 'api_key') {
+      const dual = await enforceDualRateLimit(env, {
+        action: 'mcp',
+        accountId: billingId(resolved.user),
+        ip,
+        limitPerKey: RATE_MCP_PER_MIN,
+        windowSec: 60,
+      });
+      if (!dual.ok) return withCors(dual.response);
+    }
     return withCors(handleMcpRequest(request, env, resolved.user, resolved.credential));
   }
 
@@ -2124,6 +2308,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         name: typeof raw.name === 'string' ? raw.name : undefined,
         clientId,
         industryId,
+        maxClients: slot.limit,
       });
       if (!created.ok) return withCors(json({ ok: false, error: created.error }, created.status));
       if (raw.dna && typeof raw.dna === 'object') {
@@ -2235,8 +2420,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
             headers: {
               'content-type': 'text/html; charset=utf-8',
               'content-security-policy':
-                "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; sandbox allow-popups allow-popups-to-escape-sandbox",
+                "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; sandbox allow-popups; form-action 'none'; base-uri 'none'",
               'x-content-type-options': 'nosniff',
+              'cache-control': 'private, no-store',
             },
           }),
         );
@@ -2277,19 +2463,25 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     // Only minting needs Growth or Agency: a lapsed plan still lists and revokes its keys.
     const sub = await getActiveSubscription(env, who.user);
     const caps = planCapsFor(sub?.plan);
+    const activePlan = normalizeEntitlementPlanId(sub && sub.expiresAt && sub.expiresAt > Date.now() ? sub.plan : 'free');
+    const ent = entitlementsFor(activePlan);
     if (path === '/api-keys' && request.method === 'GET') {
       return withCors(json({
         ok: true,
         mcpAccess: caps.mcpAccess,
+        plan: activePlan,
+        allowedScopes: ent.allowedKeyScopes,
+        apiKeyRpmLimit: ent.apiKeyRpmLimit,
+        monthlyHostedCapCents: ent.monthlyHostedCapCents,
         keys: await listApiKeys(env, who.user),
-        tools: listMcpToolCatalogue(),
+        tools: listMcpToolCatalogue({ includeCrmBridge: isCrmBridgeEnabled(env) }),
       }));
     }
     if (path === '/api-keys' && request.method === 'POST') {
       if (!caps.mcpAccess) {
         return withCors(
           json(
-            { ok: false, error: 'API keys require Growth or Agency', code: 'MCP_ACCESS_REQUIRED' },
+            { ok: false, error: 'API key creation is not enabled on your current plan.', code: 'MCP_ACCESS_REQUIRED' },
             403,
           ),
         );
@@ -2304,9 +2496,24 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (!dual.ok) return withCors(dual.response);
       const body = await readBody(request, MAX_SMALL_BODY_BYTES);
       if (!body.ok) return withCors(json({ error: body.error }, body.status));
-      const raw = (body.value || {}) as { name?: string };
-      const created = await createApiKey(env, who.user, raw.name || 'MCP key');
-      if (!created.ok) return withCors(json({ ok: false, error: created.error }, created.status));
+      const raw = (body.value || {}) as {
+        name?: string;
+        scopes?: unknown;
+        expiresAt?: unknown;
+        rpmLimit?: unknown;
+        monthlyBudgetCents?: unknown;
+      };
+      const created = await createApiKey(env, who.user, raw.name || 'MCP key', {
+        scopes: raw.scopes,
+        expiresAt: raw.expiresAt,
+        rpmLimit: raw.rpmLimit,
+        monthlyBudgetCents: raw.monthlyBudgetCents,
+        allowedScopes: ent.allowedKeyScopes,
+        maxRpmLimit: ent.apiKeyRpmLimit,
+      });
+      if (!created.ok) {
+        return withCors(json({ ok: false, error: created.error, ...(created.code ? { code: created.code } : {}) }, created.status));
+      }
       return withCors(withRateLimitHeaders(json({ ok: true, key: created.key, meta: created.meta }), dual.headers));
     }
     const keyMatch = path.match(/^\/api-keys\/([^/]+)$/);
@@ -2356,7 +2563,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   }
 
   const oracleSessionMatch = path.match(
-    /^\/oracle\/session\/([^/]+)\/(events|approval|callback|state(?:\/patch)?|history)$/,
+    /^\/oracle\/session\/([^/]+)\/(events|approval|callback|state(?:\/patch)?|history|checkpoint)$/,
   );
   if (oracleSessionMatch) {
     if (!isOracleServerEnabled(env)) {
@@ -2475,8 +2682,9 @@ const SHORT_PATH_REDIRECTS: Record<string, { path: string; hash?: string }> = {
 const handler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const crmOrigin = crmBridgeOrigin(env);
     const guard = async (res: Response) => {
-      const secured = withSecurityHeaders(res);
+      const secured = withSecurityHeaders(res, crmOrigin);
       const html = await decoratePublicHtml(secured, env.ASSETS);
       const flagged = await withHeroAbFlag(html, heroAbEnabled(env));
       return applyHostRobots(url, env.ENVIRONMENT, flagged);
@@ -2490,6 +2698,9 @@ const handler = {
 
     const assetLinks = handleAssetLinks(request, env);
     if (assetLinks) return guard(assetLinks);
+
+    const securityTxt = handleSecurityTxt(request);
+    if (securityTxt) return guard(securityTxt);
 
     // Canonical redirect: redirect naked domain to www.luminarasuite.com for web/marketing traffic in production
     if (env.ENVIRONMENT === 'production' && url.hostname === 'luminarasuite.com' && !url.pathname.startsWith('/api/')) {
@@ -2519,6 +2730,9 @@ const handler = {
         return guard(json({ error: 'Internal error' }, 500));
       }
     }
+
+    const trustPage = trustPageResponse(url.pathname);
+    if (trustPage) return guard(trustPage);
 
     if (
       url.pathname === '/terms' ||
@@ -2679,7 +2893,7 @@ const handler = {
     const contentType = assetResponse.headers.get('content-type') || '';
     const isStaticFile =
       url.pathname.startsWith('/assets/') ||
-      /\.(ico|png|jpe?g|gif|svg|webp|avif|webmanifest|json|xml|txt|map|css|js|woff2?|ttf|otf|eot|wasm)$/i.test(
+      /\.(ico|png|jpe?g|gif|svg|webp|avif|pdf|webmanifest|json|xml|txt|map|css|js|woff2?|ttf|otf|eot|wasm)$/i.test(
         url.pathname,
       );
     if (isStaticFile && assetResponse.ok && contentType.includes('text/html')) {
@@ -2722,7 +2936,15 @@ const handler = {
       return;
     }
     if (jobs.includes('sentinel')) ctx.waitUntil(runSentinelScan(env));
-    if (jobs.includes('privacy_purge')) ctx.waitUntil(purgeExpiredPrivacyDeletes(env).then(() => undefined));
+    if (jobs.includes('privacy_purge')) {
+      // Expired export files go in the same job; a failed delete pass must not skip them.
+      ctx.waitUntil(
+        purgeExpiredPrivacyDeletes(env)
+          .catch((err) => console.error(`[privacy] delete purge failed: ${err instanceof Error ? err.message : err}`))
+          .then(() => purgeExpiredPrivacyExports(env))
+          .then(() => undefined),
+      );
+    }
     if (jobs.includes('domain_recheck')) ctx.waitUntil(recheckVerifiedDomains(env).then(() => undefined));
     if (jobs.includes('stars_charge_sweep')) ctx.waitUntil(runStarsChargeSweep(env).then(() => undefined));
     if (jobs.includes('payment_support_sweep')) ctx.waitUntil(runPaymentSupportSweep(env).then(() => undefined));

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ICONS } from '../../constants';
 import {
@@ -10,6 +10,7 @@ import {
   replayTour,
   tourCopy,
   tourIsWaiting,
+  tourShouldFinish,
   tourStepToShow,
   type TourAnchors,
   type TourFlag,
@@ -58,17 +59,18 @@ export function ReplayTourButton({ onDone, goToAudit }: { onDone: () => void; go
   );
 }
 
-export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
+export function FirstRunTour({ signedInWeb, running = false }: { signedInWeb: boolean; running?: boolean }) {
   const web = signedInWeb && !isInTelegram();
   const [flag, setFlag] = useState<TourFlag>(() => readTourFlag());
-  const [anchors, setAnchors] = useState<TourAnchors>(EMPTY_ANCHORS);
+  const [domAnchors, setDomAnchors] = useState<TourAnchors>(EMPTY_ANCHORS);
+  const anchors = useMemo<TourAnchors>(() => ({ ...domAnchors, running }), [domAnchors, running]);
   const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const step = tourStepToShow({ signedInWeb: web, flag, anchors });
 
-  const save = (next: TourFlag) => {
+  const save = useCallback((next: TourFlag) => {
     persistTourFlag(next, { push: noteWorkspaceDirty });
     setFlag(next);
-  };
+  }, []);
 
   useEffect(() => {
     const sync = () => setFlag(readTourFlag());
@@ -84,7 +86,7 @@ export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
     if (!web || flag === 'done') return;
     const read = () => {
       const next = readAnchors();
-      setAnchors((prev) => (sameAnchors(prev, next) ? prev : next));
+      setDomAnchors((prev) => (sameAnchors(prev, next) ? prev : next));
     };
     read();
     const timer = window.setInterval(read, 500);
@@ -94,7 +96,7 @@ export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
   useEffect(() => {
     if (step == null) return;
     const el = document.getElementById(tourCopy(step).anchorId);
-    el?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [step]);
 
   useLayoutEffect(() => {
@@ -116,6 +118,11 @@ export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
       window.clearInterval(timer);
     };
   }, [step, anchors]);
+
+  useEffect(() => {
+    if (!web || !tourShouldFinish({ flag, anchors })) return;
+    save('done');
+  }, [web, flag, anchors, save]);
 
   const onSkip = () => save('done');
   const onNext = () => {
@@ -148,7 +155,7 @@ export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-4 left-4 z-[90] w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-gold/50 bg-black p-4 text-gray-100 shadow-2xl"
+        className={`fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl ${box != null && box.top > window.innerHeight * 0.55 ? 'top-3' : 'bottom-3'} left-3`}
       >
         <p className="text-[11px] font-semibold tracking-wide text-gold-light">{progressLabel(2)}</p>
         <p className="mt-1 text-sm leading-relaxed text-gray-200">Waiting for your result.</p>
@@ -193,7 +200,7 @@ export function FirstRunTour({ signedInWeb }: { signedInWeb: boolean }) {
         tabIndex={-1}
         data-tour-step={step}
         data-tour-blocks-primary="false"
-        className="pointer-events-auto fixed bottom-4 left-4 z-[90] w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-gold/50 bg-black p-4 text-gray-100 shadow-2xl outline-none focus-visible:ring-2 focus-visible:ring-gold"
+        className={`pointer-events-auto fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl outline-none focus-visible:ring-2 focus-visible:ring-gold ${box != null && box.top > window.innerHeight * 0.55 ? 'top-3' : 'bottom-3'} left-3`}
       >
         <p className="text-[11px] font-semibold tracking-wide text-gold-light">{progressLabel(step)}</p>
         <h2 id="first-run-tour-title" className="mt-1 text-base font-semibold text-white">{copy.title}</h2>

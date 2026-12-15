@@ -410,6 +410,8 @@ describe('Instant Audit public target', () => {
   it('rejects localhost, IP literals, and special-use suffixes before a hosted run', () => {
     expect(validateAuditTargetUrl('')).toMatch(/website address/i);
     expect(validateAuditTargetUrl('https://stripe.com/pricing')).toBeNull();
+    expect(validateAuditTargetUrl('not a url !!')).toBe('That is not a website address. Use a domain such as yourbrand.com.');
+    expect(validateAuditTargetUrl('not a url !!')).not.toMatch(/local hosts/i);
     for (const host of ['localhost', 'http://127.0.0.1/', '10.0.0.1', '169.254.169.254', '192.168.1.9', '8.8.8.8', 'printer.local', 'db.internal', '[::1]']) {
       expect(validateAuditTargetUrl(host), host).toMatch(/public website/i);
     }
@@ -710,7 +712,7 @@ describe('guest full audit sign-in', () => {
     expect(guestNeedsFullAuditSignIn('byok_or_signin')).toBe(true);
     expect(guestNeedsFullAuditSignIn('signed_in_hosted')).toBe(false);
     requestGuestFullAuditSignIn('clinic.example');
-    expect(seen[0]?.detail).toEqual({ mode: 'signin' });
+    expect(seen[0]?.detail).toEqual({ mode: 'signin', guestAudit: true });
     expect(draftPersistenceService.getDraft(DRAFT_KEYS.AUDIT_URL)).toBe('clinic.example');
     storage.luminara_groq_key = 'gsk_test';
     expect(guestNeedsFullAuditSignIn('byok_or_signin')).toBe(false);

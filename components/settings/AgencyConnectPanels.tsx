@@ -61,7 +61,6 @@ export const WeeklyReportToggle: React.FC = () => {
   );
 };
 
-/** Search Console connect. The route answers 404 while the flag is off. */
 export const GscConnectPanel: React.FC = () => {
   const [mode, setMode] = useState<'loading' | 'off' | 'ready' | 'connected'>('loading');
   const [note, setNote] = useState<string | null>(null);
@@ -70,15 +69,15 @@ export const GscConnectPanel: React.FC = () => {
     const base = apiBase();
     if (!base) return;
     void workerFetchWithAuthRetry(`${base}/api/gsc/status`).then(async (res) => {
-      if (res.status === 404) {
-        setMode('off');
-        return;
-      }
       if (!res.ok) {
         setMode('off');
         return;
       }
-      const data = (await res.json()) as { connected?: boolean };
+      const data = (await res.json()) as { connected?: boolean; enabled?: boolean };
+      if (data.enabled === false) {
+        setMode('off');
+        return;
+      }
       setMode(data.connected ? 'connected' : 'ready');
     });
   }, []);

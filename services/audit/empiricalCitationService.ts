@@ -110,10 +110,11 @@ export class EmpiricalCitationService {
 
       results.forEach((res, idx) => {
         const contentLower = (res.content + ' ' + res.title).toLowerCase();
-        const isMatch = classifyMention(
+        const kind = classifyMention(
           { domain: targetDomain, brandName: brandName },
-          { url: res.url, title: res.title, text: res.content },
-        ) === 'same';
+          { url: res.url, title: res.title, text: res.content, query: item.query },
+        );
+        const isMatch = kind === 'same';
         webResultsTotal += 1;
         if (isMatch) webResultsMentioned += 1;
 
@@ -135,7 +136,14 @@ export class EmpiricalCitationService {
       });
 
       if (!brandCited) {
-        snippet = `Not cited in top ${results.length} search results. Leading citation: "${results[0].title}" (${results[0].url})`;
+        const lead = results[0];
+        const leadKind = classifyMention(
+          { domain: targetDomain, brandName: brandName },
+          { url: lead.url, title: lead.title, text: lead.content, query: item.query },
+        );
+        snippet = leadKind === 'namesake'
+          ? `Not cited in top ${results.length} search results. The first result is a different business that shares the name.`
+          : `Not cited in top ${results.length} search results. Leading result: "${lead.title}" (${lead.url})`;
       }
 
       evidenceList.push({

@@ -69,9 +69,9 @@ export function corsHeaders(env: Env, request: Request): Record<string, string> 
         'Access-Control-Allow-Origin': origin,
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers':
-          'content-type, accept, authorization, x-firebase-appcheck, x-telegram-init-data, x-provider-key, x-accept-fallback, x-audit-run, x-audit-domain, x-goog-api-key, x-goog-api-client, x-share-password, mcp-session-id, MCP-Protocol-Version, Mcp-Method, Mcp-Name',
+          'content-type, accept, authorization, x-firebase-appcheck, x-telegram-init-data, x-provider-key, x-accept-fallback, x-audit-run, x-audit-domain, x-goog-api-key, x-goog-api-client, x-share-password, x-luminara-confirm-token, x-luminara-model, x-request-id, mcp-session-id, MCP-Protocol-Version, Mcp-Method, Mcp-Name',
         'Access-Control-Expose-Headers':
-          'x-quota-limit, x-quota-remaining, x-quota-reset, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, retry-after, mcp-session-id, x-scout-receipt, x-quota-bonus, x-provider-fallback, x-provider-fallback-model, x-provider-fallback-reason',
+          'x-quota-limit, x-quota-remaining, x-quota-reset, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, retry-after, mcp-session-id, x-scout-receipt, x-quota-bonus, x-provider-fallback, x-provider-fallback-model, x-provider-fallback-reason, x-luminara-routed-model, x-request-id',
         'Access-Control-Allow-Credentials': 'true',
         'Vary': 'Origin',
       }
@@ -107,12 +107,22 @@ export function getSessionCookieToken(request: Request): string | null {
   }
 }
 
-/** Constant-time string comparison for shared secrets (webhook token). */
+/** Constant-time string comparison for shared secrets without length-leak short-circuiting. */
 export function secretEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  const len = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (i < a.length ? a.charCodeAt(i) : 0) ^ (i < b.length ? b.charCodeAt(i) : 0);
+  }
   return diff === 0;
+}
+
+/** Settles with the task's value, or with `fallback` if it rejects or is still running after `ms`. */
+export function withinBudget<T>(task: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    task.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
+  });
 }
 
 export async function sha256Hex(data: string): Promise<string> {
@@ -246,6 +256,15 @@ export async function identify(request: Request, env: Env): Promise<{
           name: result.user.name,
           emailVerified: result.user.emailVerified === true,
         };
+    }
+  }
+
+  if (telegramUser && env.DB) {
+    const { isErasedSubject } = await import('./accountMirror');
+    if (await isErasedSubject(env.DB, telegramUser.id, telegramUser.id)) {
+      const { ACCOUNT_ERASED_ERROR } = await import('./accountDeletion');
+      if (!firebaseUser) return pack({ user: null, error: ACCOUNT_ERASED_ERROR });
+      telegramUser = null;
     }
   }
 
