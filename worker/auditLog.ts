@@ -5,7 +5,7 @@
  * and enterprise security observability (SOC 2, ISO 27001, HIPAA).
  */
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import type { UserStoreEnv } from './userStore';
 import type { AuditLogEntry } from './userTypes';
 import { sha256Hex } from './workerUtils';
@@ -112,7 +112,7 @@ export async function recordAuditLog(
     user_agent?: string;
   },
 ): Promise<AuditLogEntry> {
-  let now = Date.now();
+  const now = Date.now();
   const id = `log_${crypto.randomUUID()}`;
   // Redact secrets out of details before they are persisted or returned.
   const safeDetails = redactForAudit(params.details) as Record<string, unknown> | string | undefined;
@@ -121,71 +121,21 @@ export async function recordAuditLog(
     : JSON.stringify(safeDetails || {});
   const targetId = params.target_id || '';
 
-  let prevHash = GENESIS_HASH;
+  const prevHash = GENESIS_HASH;
 
   if (env.DB) {
     // Fork-proof append. D1 has no interactive transactions, so "read head, then
     // insert" lets two concurrent writers link to the same prev_hash and fork the
-    // chain. The insert below lands only if the head is still the hash we linked
-    // to; otherwise it writes nothing and we re-read the head and retry.
-    let currentHash = '';
-    let appended = false;
-    for (let attempt = 0; attempt < AUDIT_APPEND_ATTEMPTS && !appended; attempt++) {
+    // chain. The insert lands only if the head is still the one it linked to;
+    // otherwise it writes nothing and we re-read the head and retry.
+    for (let attempt = 0; attempt < AUDIT_APPEND_ATTEMPTS; attempt++) {
       if (attempt > 0) await auditBackoff(attempt);
-      const head = await readAuditHead(env.DB, params.org_id);
-      prevHash = head?.hash || GENESIS_HASH;
-      // Keep created_at monotonic along the chain so chronological reads match link order.
-      now = Math.max(Date.now(), head ? Number(head.created_at) || 0 : 0);
-      currentHash = await computeAuditHash(
-        prevHash,
-        params.org_id,
-        params.actor_id,
-        params.action,
-        targetId,
-        now,
-        detailsJson,
-      );
-      const res = await env.DB.prepare(
-        `INSERT INTO org_audit_logs (id, org_id, actor_id, action, target_id, details, ip_address, user_agent, prev_hash, hash, created_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-         WHERE COALESCE((${AUDIT_HEAD_SQL}), ?) = ?`,
-      )
-        .bind(
-          id,
-          params.org_id,
-          params.actor_id,
-          params.action,
-          targetId || null,
-          detailsJson,
-          params.ip_address || null,
-          params.user_agent || null,
-          prevHash,
-          currentHash,
-          now,
-          params.org_id,
-          GENESIS_HASH,
-          prevHash,
-        )
-        .run();
-      appended = Number(res.meta?.changes || 0) > 0;
+      const prepared = await prepareAuditInsert(env, params);
+      if (!prepared) break;
+      const res = await prepared.statement.run();
+      if (Number(res.meta?.changes || 0) > 0) return prepared.entry;
     }
-    if (!appended) {
-      throw new Error(`audit chain head moved ${AUDIT_APPEND_ATTEMPTS} times for ${params.org_id}; entry not written`);
-    }
-
-    return {
-      id,
-      org_id: params.org_id,
-      actor_id: params.actor_id,
-      action: params.action,
-      target_id: targetId || undefined,
-      details: safeDetails,
-      ip_address: params.ip_address,
-      user_agent: params.user_agent,
-      prev_hash: prevHash,
-      hash: currentHash,
-      created_at: now,
-    };
+    throw new Error(`audit chain head moved ${AUDIT_APPEND_ATTEMPTS} times for ${params.org_id}; entry not written`);
   }
 
   // Fallback for tests or KV runtimes
@@ -276,4 +226,73 @@ export async function getAuditChainEntries(
     .all<AuditLogEntry>();
   const rows = results || [];
   return { entries: rows.slice(0, AUDIT_CHAIN_VERIFY_MAX_ROWS), truncated: rows.length > AUDIT_CHAIN_VERIFY_MAX_ROWS };
+}
+
+type AuditParams = {
+  org_id: string;
+  actor_id: string;
+  action: string;
+  target_id?: string;
+  details?: Record<string, unknown> | string;
+  ip_address?: string;
+  user_agent?: string;
+};
+
+/**
+ * The one INSERT for the audit chain, as a prepared statement plus the entry it writes. It lands
+ * only while the chain head is still the one it linked to, so a caller checks the change count and
+ * retries. recordAuditLog runs it alone; a caller that must commit it in the same D1 batch as
+ * another change (the rule write) takes the statement. Null without a database.
+ */
+export async function prepareAuditInsert(
+  env: UserStoreEnv,
+  params: AuditParams,
+): Promise<{ statement: D1PreparedStatement; entry: AuditLogEntry } | null> {
+  if (!env.DB) return null;
+  const id = `log_${crypto.randomUUID()}`;
+  // Redact secrets out of details before they are persisted or returned.
+  const safeDetails = redactForAudit(params.details) as Record<string, unknown> | string | undefined;
+  const detailsJson = typeof safeDetails === 'string' ? safeDetails : JSON.stringify(safeDetails || {});
+  const targetId = params.target_id || '';
+  const head = await readAuditHead(env.DB, params.org_id);
+  const prevHash = head?.hash || GENESIS_HASH;
+  // Keep created_at monotonic along the chain so chronological reads match link order.
+  const now = Math.max(Date.now(), head ? Number(head.created_at) || 0 : 0);
+  const hash = await computeAuditHash(prevHash, params.org_id, params.actor_id, params.action, targetId, now, detailsJson);
+  const statement = env.DB.prepare(
+    `INSERT INTO org_audit_logs (id, org_id, actor_id, action, target_id, details, ip_address, user_agent, prev_hash, hash, created_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE COALESCE((${AUDIT_HEAD_SQL}), ?) = ?`,
+  ).bind(
+    id,
+    params.org_id,
+    params.actor_id,
+    params.action,
+    targetId || null,
+    detailsJson,
+    params.ip_address || null,
+    params.user_agent || null,
+    prevHash,
+    hash,
+    now,
+    params.org_id,
+    GENESIS_HASH,
+    prevHash,
+  );
+  return {
+    statement,
+    entry: {
+      id,
+      org_id: params.org_id,
+      actor_id: params.actor_id,
+      action: params.action,
+      target_id: targetId || undefined,
+      details: safeDetails,
+      ip_address: params.ip_address,
+      user_agent: params.user_agent,
+      prev_hash: prevHash,
+      hash,
+      created_at: now,
+    },
+  };
 }

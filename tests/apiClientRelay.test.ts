@@ -144,7 +144,7 @@ describe('the header that asks the Worker for a fallback answer', () => {
     const circuit = await import('../services/resilience/hostedAuthCircuit');
     circuit.resetHostedAuthCircuit();
     await api.loadServerHealth();
-    const res = await api.providerFetch('firecrawl', '/scrape', 'https://api.firecrawl.dev/v1/scrape', init(), { userKey: 'proxy' });
+    const res = await api.providerFetch('firecrawl', '/scrape', 'https://api.firecrawl.dev/v2/scrape', init(), { userKey: 'proxy' });
     expect(res.status).toBe(403);
     expect(providerCalls).toBe(1);
     expect(circuit.hostedAuthBlocked()).toBe(false);

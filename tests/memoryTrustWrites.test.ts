@@ -196,6 +196,34 @@ describe('replacing a fact (T3, T4)', () => {
     await saved(off(db), 'Prices start at ten pounds', AGENT, { supersedesFactId: id });
     expect(fact(db, id).status).toBe('superseded');
   });
+
+  it('with either switch state, a fact replaced by someone else meanwhile is not replaced twice', async () => {
+    for (const env of [off, on]) {
+      const db = createSqliteD1();
+      const id = await saved(env(db), 'Prices start at forty pounds');
+      const elsewhere = () =>
+        db.sqlite.prepare(`UPDATE memory_facts SET status = 'superseded', superseded_by = 'mem_other' WHERE id = ?`).run(id);
+      const raced = { ...env(db), DB: racedDb(db, /SELECT id, kind, project_id, trust_tier FROM memory_facts/, elsewhere) } as unknown as Env;
+      const res = await rememberScopedFact(raced, { accountId: ACC, text: 'Prices start at ten pounds', trust: AGENT, supersedesFactId: id });
+      expect(res.ok === false && res.code).toBe('SUPERSEDE_TARGET_NOT_ACTIVE');
+      expect(fact(db, id).superseded_by).toBe('mem_other');
+      expect(activeCount(db)).toBe(0);
+    }
+  });
+
+  it('with either switch state, a vector index error keeps the fact (the row is written first)', async () => {
+    for (const env of [off, on]) {
+      const db = createSqliteD1();
+      const MEMORY_VECTORS = { upsert: async () => { throw new Error('index unavailable'); } };
+      const res = await rememberScopedFact({ ...env(db), MEMORY_VECTORS } as unknown as Env, {
+        accountId: ACC,
+        text: 'Our office is in Leeds',
+        trust: OWNER_STAMPS.unifiedRemember,
+      });
+      expect(res.ok && res.vectorProvider).toBe('none');
+      expect(res.ok && fact(db, res.fact.id)).toMatchObject({ status: 'active', tier: 'owner_stated' });
+    }
+  });
 });
 
 describe('deleting a fact (T3)', () => {
@@ -309,6 +337,18 @@ describe('edges (T2, T3, T6)', () => {
       { origin: 'mcp:api_key', derivation: mcpDerivation },
     ]);
   });
+
+  it('with either switch state, an edge closed by someone else meanwhile is not closed twice', async () => {
+    for (const env of [off, on]) {
+      const db = createSqliteD1();
+      await edge(env(db), 'Leeds');
+      const elsewhere = () => db.sqlite.prepare(`UPDATE memory_edges SET valid_to = 1, superseded_by = 'edge_other'`).run();
+      const raced = { ...env(db), DB: racedDb(db, /FROM memory_edges\s+WHERE account_id = \?/, elsewhere) } as unknown as Env;
+      const res = await edge(raced, 'York');
+      expect(res.ok === false && res.code).toBe('SUPERSEDE_TARGET_NOT_ACTIVE');
+      expect(edges(db)).toEqual([{ o: 'Leeds', valid_to: 1, source_ref: null, tier: 'agent_written' }]);
+    }
+  });
 });
 
 describe('owner rules (W3)', () => {
@@ -420,6 +460,22 @@ describe('Confirm (MT3-6)', () => {
     expect((await confirmMemoryFact(off(db), owner, rule.id)).status).toBe(200);
     expect(db.sqlite.prepare(`SELECT trust_tier AS tier, origin FROM memory_edges WHERE predicate = 'never_bring_up'`).all()).toEqual([
       { tier: 'owner_stated', origin: 'app:confirm' },
+    ]);
+  });
+
+  it('finds the edge of a rule whose target contains a bracket', async () => {
+    const db = createSqliteD1();
+    await compileFeedbackIntoSkillRule(off(db), {
+      accountId: ACC,
+      userId: 'u',
+      reason: '[draft] Never promise rankings',
+      targetToolOrAsset: 'Ads]v2',
+      trust: AGENT,
+    });
+    const rule = db.sqlite.prepare(`SELECT id FROM memory_facts WHERE kind = 'constraint'`).get() as { id: string };
+    expect((await confirmMemoryFact(off(db), owner, rule.id)).status).toBe(200);
+    expect(db.sqlite.prepare(`SELECT trust_tier AS tier, object_entity AS object FROM memory_edges WHERE predicate = 'never_bring_up'`).all()).toEqual([
+      { tier: 'owner_stated', object: '[draft] Never promise rankings' },
     ]);
   });
 

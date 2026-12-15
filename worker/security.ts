@@ -202,7 +202,7 @@ export const HOSTED_FIRECRAWL_MAX_DEPTH = 2;
 
 export function clampHostedFirecrawlCrawlBody(body: unknown): { ok: true; body: unknown } | { ok: false; error: string } {
   if (body === undefined || body === null) {
-    return { ok: true, body: { limit: 6, maxDepth: HOSTED_FIRECRAWL_MAX_DEPTH } };
+    return { ok: true, body: { limit: 6, maxDiscoveryDepth: HOSTED_FIRECRAWL_MAX_DEPTH } };
   }
   if (typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, error: 'Request body must be a JSON object' };
@@ -214,15 +214,27 @@ export function clampHostedFirecrawlCrawlBody(body: unknown): { ok: true; body: 
     : 6;
   b.limit = limit;
 
-  const depthRaw = Number(b.maxDepth ?? b.maxDiscoveryDepth);
+  // The v2 API rejects the old maxDepth key; link depth is maxDiscoveryDepth.
+  const depthRaw = Number(b.maxDiscoveryDepth ?? b.maxDepth);
   const depth = Number.isFinite(depthRaw) && depthRaw > 0
     ? Math.min(Math.floor(depthRaw), HOSTED_FIRECRAWL_MAX_DEPTH)
     : HOSTED_FIRECRAWL_MAX_DEPTH;
-  b.maxDepth = depth;
-  if (b.maxDiscoveryDepth !== undefined) b.maxDiscoveryDepth = depth;
+  delete b.maxDepth;
+  b.maxDiscoveryDepth = depth;
 
   // Never follow external sites on hosted crawls.
   b.allowExternalLinks = false;
+
+  // Hosted crawls forward only the crawl options the app uses.
+  for (const key of ['webhook', 'allowSubdomains', 'crawlEntireDomain', 'maxConcurrency']) delete b[key];
+  const scrape = b.scrapeOptions && typeof b.scrapeOptions === 'object' && !Array.isArray(b.scrapeOptions)
+    ? (b.scrapeOptions as Record<string, unknown>)
+    : {};
+  const kept: Record<string, unknown> = {};
+  for (const key of ['formats', 'onlyMainContent', 'maxAge']) {
+    if (key in scrape) kept[key] = scrape[key];
+  }
+  b.scrapeOptions = kept;
   return { ok: true, body: b };
 }
 

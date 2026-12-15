@@ -408,10 +408,16 @@ describe('repo guard: every memory INSERT sets the trust columns', () => {
     sql.replace(/\$\{(\w+)\}/g, (whole, name: string) => new RegExp(`const ${name} = \`([^\`]*)\``).exec(src)?.[1] ?? whole);
   const inserts = files.flatMap((file) => {
     const src = readFileSync(join(workerDir, file), 'utf8');
-    return [...src.matchAll(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(memory_facts|memory_edges)\b[\s\S]*?\)\s*(?:VALUES|SELECT)/gi)].map((m) => ({
+    const literal = [...src.matchAll(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(memory_facts|memory_edges)\b[\s\S]*?\)\s*(?:VALUES|SELECT)/gi)].map((m) => ({
       where: `${file} (${m[1]})`,
       sql: resolveConstants(m[0], src),
     }));
+    // The shared writer (memoryTrustedWrites.insertReplacing) takes its column list from the caller.
+    const shared = [...src.matchAll(/insertReplacing\(env,\s*(FACT_TABLE|EDGE_TABLE)[\s\S]*?\bcolumns(?::\s*(\w+))?,/g)].map((m) => ({
+      where: `${file} (${m[1]} via insertReplacing)`,
+      sql: resolveConstants(`\${${m[2] ?? 'columns'}}`, src),
+    }));
+    return [...literal, ...shared];
   });
 
   it('finds the known writers', () => {

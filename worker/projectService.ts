@@ -237,6 +237,14 @@ export async function deleteProject(
     console.error('[projects] delete failed', err instanceof Error ? err.message : err);
     return { ok: false, error: 'Could not delete project', status: 500 };
   }
+  // Approval rules go after the project is gone, as their own statement, so the delete never depends on
+  // that table existing. A missing table is fine; any other failure is logged and does not fail the delete.
+  try {
+    await db.prepare(`DELETE FROM project_action_rules WHERE project_id = ?`).bind(id).run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/no such table/i.test(message)) console.error('[projects] rule cleanup failed', message);
+  }
   await recordAuditLogBestEffort(env, {
     org_id: auditOrgIdFor(accountId),
     actor_id: actorId,

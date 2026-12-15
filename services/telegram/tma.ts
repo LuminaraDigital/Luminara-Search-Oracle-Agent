@@ -19,7 +19,9 @@ import {
   swipeBehavior,
   closingBehavior,
   shareURL,
+  openLink,
 } from '@telegram-apps/sdk-react';
+import { TELEGRAM_THEME_FALLBACK } from '../../shared/tokens/telegramTheme.generated';
 import { initTelegramAnalytics } from './analytics';
 import { clipPlain } from '../../utils/clipPlain';
 import { normalizeStarsStatus, openStarsInvoice, type TelegramInvoiceHost } from './starsInvoice';
@@ -237,10 +239,12 @@ export async function initTelegram(timeoutMs = 1200): Promise<boolean> {
       themeParams.mount();
       miniApp.mount();
       themeParams.bindCssVars();
-      // The product is dark obsidian; keep Telegram's chrome consistent with it.
-      if (miniApp.setHeaderColor.isAvailable()) miniApp.setHeaderColor('#000000');
-      if (miniApp.setBackgroundColor.isAvailable()) miniApp.setBackgroundColor('#000000');
-      if (miniApp.setBottomBarColor.isAvailable()) miniApp.setBottomBarColor('#000000');
+      // The product is dark obsidian; keep Telegram's chrome consistent with it, from the shared tokens
+      // (the web tokens have not applied yet when these run).
+      const chrome = TELEGRAM_THEME_FALLBACK.bg_color;
+      if (miniApp.setHeaderColor.isAvailable()) miniApp.setHeaderColor(chrome);
+      if (miniApp.setBackgroundColor.isAvailable()) miniApp.setBackgroundColor(chrome);
+      if (miniApp.setBottomBarColor.isAvailable()) miniApp.setBottomBarColor(chrome);
     }
     // Tell Telegram the shell is alive before viewport work. viewport.mount can hang
     // forever on macOS Desktop and some WebK builds (tma.js #694 / issues #79).
@@ -360,6 +364,30 @@ export async function shareExternalLink(url: string, text: string): Promise<'tel
   }
   haptic('error');
   return 'failed';
+}
+
+/**
+ * Opens an https page outside the Mini App through the SDK's link API (Orbit's receipt link). Telegram needs
+ * a tap to allow it, so call it from a click handler. Falls back to the native bridge, then a new tab.
+ */
+export function openExternalLink(url: string): void {
+  if (!/^https:\/\//i.test(url)) return;
+  if (insideTelegram) {
+    try {
+      if (openLink.isAvailable()) {
+        openLink(url);
+        return;
+      }
+    } catch { /* fall through to the native bridge */ }
+    try {
+      const wa = (window as unknown as { Telegram?: { WebApp?: { openLink?: (link: string) => void } } }).Telegram?.WebApp;
+      if (wa?.openLink) {
+        wa.openLink(url);
+        return;
+      }
+    } catch { /* fall through to a new tab */ }
+  }
+  window.open(url, '_blank', 'noopener');
 }
 
 export function haptic(kind: 'light' | 'medium' | 'success' | 'error' = 'light') {

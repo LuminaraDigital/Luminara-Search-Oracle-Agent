@@ -120,6 +120,15 @@ describe('what stays out of chat (T8)', () => {
     expect(shown.every((l) => /^\d+\. \[fact · /.test(l))).toBe(true);
   });
 
+  it('the V2-off keyword path filters before taking five, so left-out lines do not shrink the block', async () => {
+    const webPages = Array.from({ length: 5 }, (_, i) => ({ id: `w${i}`, text: `bakery web page ${i}`, tier: 'external', origin: 'audit:finding', created: 100 + i }));
+    const owners = Array.from({ length: 5 }, (_, i) => ({ id: `o${i}`, text: `bakery owner fact ${i}`, created: i + 1 }));
+    const { block } = await recallBlock(labelsOn(seed([...webPages, ...owners]), { MEMORY_RECALL_V2: 'false' }), ACC, 'bakery');
+    const shown = lines(block);
+    expect(shown).toHaveLength(5);
+    expect(shown.join('\n')).not.toContain('web page');
+  });
+
   it('an edge entity with a line break cannot print a second, owner-looking line', async () => {
     const db = seed([]);
     db.sqlite

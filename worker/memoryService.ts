@@ -8,6 +8,7 @@ import { putCounterBestEffort } from './securityHardening';
 import { randomId } from '../services/projects/projectUtils';
 import { OWNER_STAMPS, toTrustTier, trustWritesEnabled } from './memoryTrust';
 import { appendMemoryHistory } from './memoryRag';
+import { ruleEdgeObject } from './scopedMemory';
 import { rememberScopedFact } from './unifiedMemoryRouter';
 
 const DAILY_INSERT_CAP = 100;
@@ -192,7 +193,7 @@ export async function confirmMemoryFact(env: Env, user: HostedIdentity, factId: 
         `UPDATE memory_edges SET trust_tier = ?, origin = ?
          WHERE account_id = ? AND COALESCE(domain, '') = COALESCE(?, '') AND predicate = 'never_bring_up'
            AND object_entity = ? AND valid_to IS NULL`,
-      ).bind(tier, origin, accountId, row.domain, row.text.replace(/^\[[^\]]*\] /, '').slice(0, 200)),
+      ).bind(tier, origin, accountId, row.domain, ruleEdgeObject(row.text)),
     );
   }
   const [confirmed] = await env.DB.batch(statements);

@@ -3,6 +3,9 @@
  * Telegram Stars payments for plans, and subscription records in KV.
  */
 import type { Env } from './index';
+import { telegramApi } from './telegramApi';
+import { orbitTelegramOn } from './orbitShell';
+import { APPROVALS_COMMAND_RE, HOME_COMMAND_RE, handleApprovalsCommand, handleHomeCommand, handleOrbitCallback } from './telegramOrbit';
 import { resolveAccountId, writeSubscriptionRecord, listAllUsers, getWorkspace } from './userStore';
 import { memoryRecallV2Enabled, NO_RECALL, recallBlock } from './memoryRecall';
 import { extractChatFacts, memoryLlmExtractEnabled } from './memoryExtract';
@@ -219,29 +222,7 @@ export function planCapsFor(planId: string | null | undefined): {
   };
 }
 
-export const api = async (
-  env: Env,
-  method: string,
-  payload: Record<string, unknown>,
-): Promise<{ ok: boolean; result?: any; description?: string }> => {
-  if (!env.BOT_TOKEN) return { ok: false, description: 'BOT_TOKEN is not configured' };
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = (await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }))) as {
-      ok: boolean;
-      result?: any;
-      description?: string;
-    };
-    return data;
-  } catch (err: any) {
-    console.error(`[Telegram API] ${method} failed`, err);
-    return { ok: false, description: err?.message || 'Network error communicating with Telegram' };
-  }
-};
+export const api = telegramApi;
 
 /** Telegram's limit for one message, counted in UTF-16 units like a JS string length. */
 const TELEGRAM_MESSAGE_MAX = 4096;
@@ -399,6 +380,12 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
     if (isTelegramPaymentUpdate(update)) {
       // The webhook route awaits payment updates itself; this keeps direct callers working.
       await handleTelegramPaymentUpdate(update, env);
+      return;
+    }
+
+    // Orbit card buttons (TM2). Ignored, as before, unless ORBIT_TELEGRAM is on.
+    if (update.callback_query) {
+      await handleOrbitCallback(env, update.callback_query);
       return;
     }
 
@@ -678,6 +665,11 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
       return;
     }
 
+    // Orbit commands (TM2): each answers false, and falls through to 'Unknown command', unless ORBIT_TELEGRAM is on.
+    if (HOME_COMMAND_RE.test(text) && (await handleHomeCommand(env, msg))) return;
+    const approvalsMatch = APPROVALS_COMMAND_RE.exec(text);
+    if (approvalsMatch && (await handleApprovalsCommand(env, msg, approvalsMatch[1]))) return;
+
     if (text.startsWith('/help')) {
       await api(env, 'sendMessage', {
         chat_id: chatId,
@@ -696,6 +688,9 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
           '• /missions - This week\'s audit missions (you ask; the bot does not blast)\n' +
           '• /idea - Open Idea Scout (no domain required)\n' +
           '• /pulse <niche> - Store a Niche Pulse reminder (you ask; the bot does not send it on a schedule)\n' +
+          (orbitTelegramOn(env)
+            ? '• /home - What needs you and what is running now\n• /approvals on|off - Get a message when an agent asks for your OK (off by default)\n'
+            : '') +
           '• /help - Display this command overview\n\n' +
           '*Direct AI Chat:*\n' +
           'You can ask any question, query your competitors, or send a URL directly in this chat! Oracle Agent will answer right here.\n\n' +

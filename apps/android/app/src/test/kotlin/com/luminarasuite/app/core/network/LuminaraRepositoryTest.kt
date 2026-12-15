@@ -21,6 +21,13 @@ import com.luminarasuite.app.core.model.AuditRunResponse
 import com.luminarasuite.app.core.model.AuthCredentialsRequest
 import com.luminarasuite.app.core.model.AuthTokenResponse
 import com.luminarasuite.app.core.model.BootResponse
+import com.luminarasuite.app.core.model.BrowserMeshPairStartRequest
+import com.luminarasuite.app.core.model.BrowserMeshPairStartResponse
+import com.luminarasuite.app.core.model.BrowserMeshRevokeResponse
+import com.luminarasuite.app.core.model.BrowserMeshRpcRequest
+import com.luminarasuite.app.core.model.BrowserMeshStatus
+import com.luminarasuite.app.core.model.BrowserRenderedAuditRequest
+import com.luminarasuite.app.core.model.BrowserRenderedAuditResult
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerFilesResponse
 import com.luminarasuite.app.core.model.CrawlerFilesSnapshot
@@ -457,6 +464,57 @@ class FakeLuminaraApi : LuminaraApi {
         callId: Long,
         body: CrmApprovalDecisionRequest,
     ): JsonObject = kotlinx.serialization.json.buildJsonObject {}
+
+    var browserMeshStatusResult: () -> BrowserMeshStatus = {
+        BrowserMeshStatus(ok = true, configured = true, paired = false, online = false)
+    }
+    var browserPairStartResult: (BrowserMeshPairStartRequest) -> BrowserMeshPairStartResponse = {
+        BrowserMeshPairStartResponse(
+            ok = true,
+            code = "654321",
+            nodeId = "lbn_demo1",
+            expiresAt = 9_999_999_999L,
+            cliPairCommand = "py -3.12 -m forge mesh-pair --hub https://browser.luminarasuite.com --code 654321",
+            cliConnectCommand = "py -3.12 -m forge mesh-connect",
+        )
+    }
+    var browserRevokeResult: () -> BrowserMeshRevokeResponse = {
+        BrowserMeshRevokeResponse(ok = true, revoked = true)
+    }
+    val browserRpcCalls = mutableListOf<BrowserMeshRpcRequest>()
+    var browserRpcResult: (BrowserMeshRpcRequest) -> JsonObject = {
+        kotlinx.serialization.json.buildJsonObject {
+            put("ok", kotlinx.serialization.json.JsonPrimitive(true))
+        }
+    }
+    var browserRenderedAuditResult: (BrowserRenderedAuditRequest) -> BrowserRenderedAuditResult = { req ->
+        BrowserRenderedAuditResult(
+            ok = true,
+            measurementStatus = "measured",
+            url = req.url,
+            title = "Example Rendered",
+            textExcerpt = "Rendered content for ${req.url} with enough words to count.",
+            elementCount = 12,
+            receiptId = "LUM-SIG-1",
+            screenshotBase64 = "AQID",
+        )
+    }
+
+    override suspend fun getBrowserMeshStatus(): BrowserMeshStatus = browserMeshStatusResult()
+
+    override suspend fun startBrowserMeshPairing(body: BrowserMeshPairStartRequest): BrowserMeshPairStartResponse =
+        browserPairStartResult(body)
+
+    override suspend fun revokeBrowserMeshPairing(body: JsonObject): BrowserMeshRevokeResponse =
+        browserRevokeResult()
+
+    override suspend fun invokeBrowserMeshRpc(body: BrowserMeshRpcRequest): JsonObject {
+        browserRpcCalls += body
+        return browserRpcResult(body)
+    }
+
+    override suspend fun runBrowserRenderedAudit(body: BrowserRenderedAuditRequest): BrowserRenderedAuditResult =
+        browserRenderedAuditResult(body)
 
     override suspend fun chatGroq(
         providerKey: String?,

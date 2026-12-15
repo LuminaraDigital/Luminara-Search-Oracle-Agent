@@ -14,22 +14,14 @@ import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { factIdFromVectorId, resolveVectorProvider, searchActiveMemory, searchMemoryVectors } from './memoryRag';
 import { memoryLlmExtractEnabled } from './memoryExtract';
-import {
-  OWNER_TIERS_SQL,
-  RECALL_GUIDANCE,
-  isOwnerTier,
-  keepInProactiveRecall,
-  renderRecallLine,
-  toTrustTier,
-  trustLabelsEnabled,
-  type TrustTier,
-} from './memoryTrust';
+import { OWNER_TIERS_SQL, isOwnerTier, toTrustTier, type TrustTier } from './memoryTrust';
+import { recallStyle, type RecallStyle } from './memoryRecallStyle';
 import { flagEnabled } from './preprodFlags';
 import { billingId, json, withinBudget } from './workerUtils';
 import { wrapUntrustedContent } from '../utils/untrustedContent';
 
 export type RecallBudget = { maxItems: number; maxChars: number; timeoutMs: number };
-export type RecallHit = { id: string; text: string; kind: string; score: number; trustTier?: TrustTier; origin?: string };
+export type RecallHit = { id: string; text: string; kind: string; score: number; trustTier: TrustTier; origin: string | null };
 /**
  * `facts` are the recalled texts. `honestyFacts` are the ones the reply's number check may treat
  * as the owner's: with MEMORY_TRUST_LABELS on, only facts at `chat_extracted` or above (T10).
@@ -38,6 +30,8 @@ export type RecallBlock = { block: string; facts: string[]; honestyFacts: string
 
 export const DEFAULT_RECALL_BUDGET: RecallBudget = { maxItems: 5, maxChars: 1200, timeoutMs: 400 };
 export const NO_RECALL: RecallBlock = { block: '', facts: [], honestyFacts: [] };
+/** V2-off labelled recall searches this many, filters, then keeps five. */
+const V2_OFF_LABELLED_CANDIDATES = 10;
 
 /** Standard RRF constant: higher k flattens the weight between ranks. */
 export const RRF_K = 60;
@@ -110,15 +104,11 @@ export function applyRecallBudget<T extends { text: string }>(hits: T[], budget:
 const RECALLABLE = `f.account_id = ? AND f.status = 'active' AND f.kind <> 'constraint'
        AND (f.expires_at IS NULL OR f.expires_at > ?) AND (f.project_id IS NULL OR f.project_id = ?)`;
 
-type FactRow = { id: string; text: string; kind: string | null; trust_tier?: string | null; origin?: string | null };
+type FactRow = { id: string; text: string; kind: string | null; trust_tier: string | null; origin: string | null };
+const FACT_COLUMNS = 'f.id AS id, f.text AS text, f.kind AS kind, f.trust_tier AS trust_tier, f.origin AS origin';
 
-function toHit(r: FactRow, score: number, withTrust: boolean): RecallHit {
-  const hit: RecallHit = { id: r.id, text: r.text, kind: r.kind || 'fact', score };
-  if (withTrust) {
-    hit.trustTier = toTrustTier(r.trust_tier);
-    hit.origin = r.origin ?? undefined;
-  }
-  return hit;
+function toHit(r: FactRow, score: number): RecallHit {
+  return { id: r.id, text: r.text, kind: r.kind || 'fact', score, trustTier: toTrustTier(r.trust_tier), origin: r.origin };
 }
 
 /** `tiers` 'owner' or 'other' splits the search by tier, so each group gets its own candidates (T9). */
@@ -132,10 +122,9 @@ async function ftsHits(
   const match = ftsQueryFromText(query);
   if (!match) return [];
   const tierFilter = tiers ? ` AND f.trust_tier ${tiers === 'owner' ? 'IN' : 'NOT IN'} (${OWNER_TIERS_SQL})` : '';
-  const trustColumns = tiers ? ', f.trust_tier AS trust_tier, f.origin AS origin' : '';
   const rows = await db
     .prepare(
-      `SELECT f.id AS id, f.text AS text, f.kind AS kind${trustColumns}, bm25(memory_facts_fts) AS rank
+      `SELECT ${FACT_COLUMNS}, bm25(memory_facts_fts) AS rank
        FROM memory_facts_fts
        JOIN memory_facts f ON f.id = memory_facts_fts.fact_id
        WHERE memory_facts_fts MATCH ? AND ${RECALLABLE}${tierFilter}
@@ -145,7 +134,7 @@ async function ftsHits(
     .bind(match, accountId, Date.now(), projectId, CANDIDATES_PER_LIST)
     .all<FactRow & { rank: number }>();
   // bm25 is lower-is-better; flip the sign so a bigger score means a better match.
-  return (rows.results || []).map((r) => toHit(r, -r.rank, Boolean(tiers)));
+  return (rows.results || []).map((r) => toHit(r, -r.rank));
 }
 
 /**
@@ -158,22 +147,22 @@ async function vectorHits(
   accountId: string,
   query: string,
   projectId: string | null,
-  withTrust = false,
+  /** Labelled recall: more candidates, ids only (Vectorize returns at most 20 with metadata), scored by similarity. */
+  split = false,
 ): Promise<RecallHit[]> {
   if (resolveVectorProvider(env) === 'none') return [];
-  const wanted = withTrust ? VECTOR_CANDIDATES_BY_TIER : CANDIDATES_PER_LIST;
-  const found = await searchMemoryVectors(env, accountId, query, wanted, { idsOnly: withTrust });
+  const wanted = split ? VECTOR_CANDIDATES_BY_TIER : CANDIDATES_PER_LIST;
+  const found = await searchMemoryVectors(env, accountId, query, wanted, { idsOnly: split });
   const ids = found.map((h) => factIdFromVectorId(accountId, h.id));
   if (!ids.length) return [];
-  const trustColumns = withTrust ? ', f.trust_tier AS trust_tier, f.origin AS origin' : '';
   const rows = await db
-    .prepare(`SELECT f.id AS id, f.text AS text, f.kind AS kind${trustColumns} FROM memory_facts f WHERE f.id IN (${ids.map(() => '?').join(',')}) AND ${RECALLABLE}`)
+    .prepare(`SELECT ${FACT_COLUMNS} FROM memory_facts f WHERE f.id IN (${ids.map(() => '?').join(',')}) AND ${RECALLABLE}`)
     .bind(...ids, accountId, Date.now(), projectId)
     .all<FactRow>();
   const byId = new Map((rows.results || []).map((r) => [r.id, r]));
   return ids.flatMap((id, rank) => {
     const row = byId.get(id);
-    return row ? [toHit({ ...row, id }, withTrust ? found[rank].score : wanted - rank, withTrust)] : [];
+    return row ? [toHit({ ...row, id }, split ? found[rank].score : wanted - rank)] : [];
   });
 }
 
@@ -187,8 +176,8 @@ export function fillTrustSlots(
   relevant: (hit: RecallHit) => boolean,
   maxItems: number,
 ): Array<RecallHit & { rrfScore: number }> {
-  const owner = ranked.filter((h) => h.trustTier && isOwnerTier(h.trustTier) && relevant(h));
-  const other = ranked.filter((h) => !(h.trustTier && isOwnerTier(h.trustTier)));
+  const owner = ranked.filter((h) => isOwnerTier(h.trustTier) && relevant(h));
+  const other = ranked.filter((h) => !isOwnerTier(h.trustTier));
   const ownerSlots = Math.ceil(maxItems * OWNER_SLOT_SHARE);
   let ownerCount = Math.min(ownerSlots, owner.length);
   let otherCount = Math.min(Math.max(0, maxItems - ownerSlots), other.length);
@@ -207,7 +196,15 @@ function median(values: number[]): number {
 }
 
 /** Labelled recall (MEMORY_TRUST_LABELS): tier-split candidates, T8 filters and T9 slots. */
-async function recallWithTrust(env: Env, db: D1Database, accountId: string, query: string, projectId: string | null, budget: RecallBudget) {
+async function recallWithTrust(
+  env: Env,
+  db: D1Database,
+  accountId: string,
+  query: string,
+  projectId: string | null,
+  budget: RecallBudget,
+  style: RecallStyle,
+) {
   const logged = (event: string) => (err: unknown): RecallHit[] => {
     console.warn(JSON.stringify({ event, error: String(err) }));
     return [];
@@ -217,7 +214,7 @@ async function recallWithTrust(env: Env, db: D1Database, accountId: string, quer
     ftsHits(db, accountId, query, projectId, 'other').catch(logged('memory_recall_fts_failed')),
     vectorHits(env, db, accountId, query, projectId, true).catch(logged('memory_recall_vector_failed')),
   ]);
-  const keep = (hits: RecallHit[]) => hits.filter((h) => keepInProactiveRecall({ text: h.text, trustTier: h.trustTier ?? 'unknown', origin: h.origin }));
+  const keep = (hits: RecallHit[]) => hits.filter(style.keepProactive);
   const [owned, others, vectors] = [keep(ftsOwner), keep(ftsOther), keep(vec)];
   const ftsIds = new Set([...owned, ...others].map((h) => h.id));
   const floor = median(vectors.map((h) => h.score));
@@ -228,7 +225,7 @@ async function recallWithTrust(env: Env, db: D1Database, accountId: string, quer
   const chosen = fillTrustSlots(ranked, relevant, budget.maxItems).map(({ rrfScore, ...hit }) => ({ ...hit, score: rrfScore }));
   // The character cap takes the owner's facts first, so long agent facts cannot push them out;
   // the kept lines are then shown in rank order.
-  const isOwner = (h: RecallHit) => Boolean(h.trustTier && isOwnerTier(h.trustTier));
+  const isOwner = (h: RecallHit) => isOwnerTier(h.trustTier);
   const kept = new Set(applyRecallBudget([...chosen.filter(isOwner), ...chosen.filter((h) => !isOwner(h))], budget));
   return chosen.filter((h) => kept.has(h));
 }
@@ -251,8 +248,9 @@ export async function recallMemory(
     console.warn(JSON.stringify({ event, error: String(err) }));
     return [];
   };
-  const work = trustLabelsEnabled(env)
-    ? recallWithTrust(env, db, accountId, query, projectId, budget)
+  const style = recallStyle(env);
+  const work = style.labels
+    ? recallWithTrust(env, db, accountId, query, projectId, budget, style)
     : Promise.all([
     ftsHits(db, accountId, query, projectId).catch(logged('memory_recall_fts_failed')),
     vectorHits(env, db, accountId, query, projectId).catch(logged('memory_recall_vector_failed')),
@@ -270,23 +268,8 @@ export async function recallMemory(
   return hits;
 }
 
-/** The labelled memory block (MEMORY_TRUST_LABELS): one label per line, guidance above the fence (T7, T11). */
-function labelledBlock(hits: Array<{ text: string; kind: string; trustTier: TrustTier; origin?: string | null }>, fence?: { nonce: true; maxChars: number }): RecallBlock {
-  if (!hits.length) return NO_RECALL;
-  const lines = hits.map((h, i) => renderRecallLine(i + 1, h)).join('\n');
-  return {
-    block: `${BLOCK_HEADING}\n${RECALL_GUIDANCE}\n${wrapUntrustedContent('ACCOUNT_MEMORY', lines, fence)}`,
-    facts: hits.map((h) => h.text),
-    honestyFacts: hits.filter((h) => isOwnerTier(h.trustTier)).map((h) => h.text),
-  };
-}
-
-/** Trust columns for keyword or vector hits from the V2-off path; a hit with no live row is dropped. */
-async function withTrustColumns(
-  env: Env,
-  accountId: string,
-  hits: Array<{ id: string; text: string }>,
-): Promise<Array<{ text: string; kind: string; trustTier: TrustTier; origin: string | null }>> {
+/** A hit with no live row is dropped. Used by the V2-off path, whose search returns text only. */
+async function withTrustColumns(env: Env, accountId: string, hits: Array<{ id: string; text: string }>): Promise<RecallHit[]> {
   if (!env.DB || !hits.length) return [];
   const ids = hits.map((h) => factIdFromVectorId(accountId, h.id));
   const rows = await env.DB.prepare(
@@ -297,8 +280,19 @@ async function withTrustColumns(
   const byId = new Map((rows.results || []).map((r) => [r.id, r]));
   return hits.flatMap((h, i) => {
     const row = byId.get(ids[i]);
-    return row ? [{ text: h.text, kind: row.kind || 'fact', trustTier: toTrustTier(row.trust_tier), origin: row.origin }] : [];
+    return row ? [toHit({ ...row, id: ids[i], text: h.text }, 0)] : [];
   });
+}
+
+/** Lines, recalled texts and the owner's texts for one block in the given style. */
+function styledBlock(style: RecallStyle, hits: RecallHit[], fence?: { nonce: true; maxChars: number }): RecallBlock {
+  if (!hits.length) return NO_RECALL;
+  const lines = hits.map((h, i) => style.factLine(i + 1, h)).join('\n');
+  return {
+    block: `${style.heading(BLOCK_HEADING)}\n${wrapUntrustedContent('ACCOUNT_MEMORY', lines, fence)}`,
+    facts: hits.map((h) => h.text),
+    honestyFacts: hits.filter((h) => style.countsAsOwner(h.trustTier)).map((h) => h.text),
+  };
 }
 
 /**
@@ -314,31 +308,22 @@ export async function recallBlock(
   query: string,
   opts: { projectId?: string | null } = {},
 ): Promise<RecallBlock> {
-  const labels = trustLabelsEnabled(env);
+  const style = recallStyle(env);
   if (memoryRecallV2Enabled(env)) {
     const hits = await recallMemory(env, accountId, query, opts);
     // Success counts, so logs show recall working (no text, no account id).
     console.log(JSON.stringify({ event: 'memory_recall', hits: hits.length }));
-    if (!hits.length) return NO_RECALL;
-    const fence = { nonce: true as const, maxChars: DEFAULT_RECALL_BUDGET.maxChars + 200 };
-    if (labels) {
-      return labelledBlock(hits.map((h) => ({ ...h, trustTier: h.trustTier ?? 'unknown' })), fence);
-    }
-    const lines = hits.map((h, i) => `${i + 1}. [${h.kind}] ${h.text}`).join('\n');
-    const facts = hits.map((h) => h.text);
-    return {
-      block: `${BLOCK_HEADING}\n${wrapUntrustedContent('ACCOUNT_MEMORY', lines, fence)}`,
-      facts,
-      honestyFacts: facts,
-    };
+    return styledBlock(style, hits, { nonce: true, maxChars: DEFAULT_RECALL_BUDGET.maxChars + 200 });
+  }
+  if (style.labels) {
+    // Filtered before the top five are taken, so left-out lines do not shrink the block.
+    const found = await searchActiveMemory(env, accountId, query, V2_OFF_LABELLED_CANDIDATES);
+    const kept = (await withTrustColumns(env, accountId, found)).filter(style.keepProactive).slice(0, 5);
+    const block = styledBlock(style, kept);
+    return block.block ? { ...block, block: block.block.trim() } : NO_RECALL;
   }
   const hits = await searchActiveMemory(env, accountId, query, 5);
   if (!hits.length) return NO_RECALL;
-  if (labels) {
-    const labelled = (await withTrustColumns(env, accountId, hits)).filter(keepInProactiveRecall);
-    const block = labelledBlock(labelled);
-    return block.block ? { ...block, block: block.block.trim() } : NO_RECALL;
-  }
   const lines = hits.map((h, i) => `${i + 1}. (${h.score.toFixed(2)}) ${h.text}`).join('\n');
   const facts = hits.map((h) => h.text);
   // Memory may contain attacker-influenced chat extracts; fence before system prompt merge.

@@ -20,16 +20,33 @@ export interface ActionRequestRow {
 
 const POLL_MS = 60_000;
 
-const ACTION_QUESTIONS: Record<string, string> = {
-  prepare_cms_mcp_call: 'Prepare a change to your website?',
-  browse_goal: 'Let the hosted browser carry out a goal on your site?',
-  browse_close: 'Close a hosted browser session?',
-  decide_booking_signoff: 'Decide on a proposed appointment?',
-};
+const ROW_STATUSES = ['pending', 'approved', 'denied', 'consumed'];
+const ROW_KINDS = ['tool', 'budget_override'];
 
-/** The action as a question to the owner. Unknown tools fall back to their name. */
-export function actionQuestion(row: Pick<ActionRequestRow, 'tool_name'>): string {
-  return ACTION_QUESTIONS[row.tool_name] ?? `Run “${row.tool_name.replace(/_/g, ' ').trim()}” once?`;
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The Worker's list, checked row by row: a row that is not usable is dropped. */
+export function parseRequestRows(raw: unknown): ActionRequestRow[] {
+  return Array.isArray(raw) ? raw.flatMap((r) => parseRequestRow(r) ?? []) : [];
+}
+
+/** One row of the Worker's list, checked. Null when it is not usable, so the row is dropped. */
+export function parseRequestRow(raw: unknown): ActionRequestRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !r.id || typeof r.tool_name !== 'string' || !r.tool_name) return null;
+  if (typeof r.status !== 'string' || !ROW_STATUSES.includes(r.status)) return null;
+  if (typeof r.kind !== 'string' || !ROW_KINDS.includes(r.kind)) return null;
+  if (!isTime(r.expires_at) || !isTime(r.created_at)) return null;
+  return {
+    id: r.id,
+    project_id: typeof r.project_id === 'string' ? r.project_id : null,
+    tool_name: r.tool_name,
+    status: r.status as ActionRequestRow['status'],
+    kind: r.kind as ActionRequestRow['kind'],
+    expires_at: r.expires_at,
+    created_at: r.created_at,
+  };
 }
 
 export function isOpen(row: Pick<ActionRequestRow, 'status' | 'expires_at'>, now = Date.now()): boolean {
@@ -47,7 +64,7 @@ export function useActionRequests(signedIn: boolean) {
     try {
       const res = await workerFetchWithAuthRetry(`${apiBase()}/api/mcp-action-requests?limit=50`);
       const body = res.ok ? await res.json() : null;
-      setRows(Array.isArray(body?.requests) ? body.requests : []);
+      setRows(parseRequestRows(body?.requests));
       setState(res.ok ? 'ready' : 'error');
     } catch {
       setState('error');

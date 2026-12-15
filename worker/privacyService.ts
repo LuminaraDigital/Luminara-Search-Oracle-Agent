@@ -624,6 +624,12 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   );
   await drop('mcp_oauth_refresh_family', `DELETE FROM mcp_oauth_refresh_family WHERE account_id = ?`);
   await drop('project_industries', `DELETE FROM project_industries WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
+  // Approval rules go with their projects; a rule this person saved on any project is anonymised.
+  await drop('project_action_rules', `DELETE FROM project_action_rules WHERE project_id IN (SELECT id FROM projects WHERE account_id = ?)`);
+  await drop(
+    'project_action_rules_actor',
+    `UPDATE project_action_rules SET updated_by = '${ERASED_ACCOUNT_PLACEHOLDER}' WHERE updated_by = ? OR updated_by IN (SELECT id FROM users WHERE account_id = ?)`,
+  );
   await drop('projects', `DELETE FROM projects WHERE account_id = ?`);
   await drop('account_industries', `DELETE FROM account_industries WHERE account_id = ?`);
   await drop(
@@ -667,6 +673,8 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   );
   const { revokeAllApiKeys } = await import('./apiKeyService');
   counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
+  const { deleteAccountTrainingTraces } = await import('./trainingFlywheel');
+  counts.training_traces_deleted = await deleteAccountTrainingTraces(env, accountId);
   for (const table of ERASED_TABLES) await drop(table, `DELETE FROM ${table} WHERE account_id = ?`);
   for (const [table, sql] of Object.entries(ERASE_PSEUDONYMIZED)) {
     await run(`${table}_pseudonymized`, sql, ERASED_ACCOUNT_PLACEHOLDER, accountId).catch((err) => {

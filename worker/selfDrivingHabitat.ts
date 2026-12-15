@@ -18,12 +18,14 @@ import { billingId, json, sha256Hex } from './workerUtils';
 import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { randomId } from '../services/projects/projectUtils';
 import {
+  composeRuleText,
   forgetConstraint,
   listActiveRules,
   normalizeMemoryDomain,
   rememberConstraint,
   rememberRuleEdge,
   resolveProjectScope,
+  ruleEdgeObject,
   type ScopedRule,
 } from './scopedMemory';
 import {
@@ -197,7 +199,7 @@ export async function compileFeedbackIntoSkillRule(
   const { accountId } = input;
   const scope = await resolveProjectScope(env, accountId, { projectId: input.projectId, domain: input.domain });
   const target = input.targetToolOrAsset ? scrubEmDashes(input.targetToolOrAsset).slice(0, 60) : null;
-  const ruleText = `${target ? `[Rule from ${target}]` : '[Review rule]'} ${cleanReason}`;
+  const ruleText = composeRuleText(target, cleanReason);
   const sourceRef = input.sourceRef || 'review_compiler';
   const subjectEntity = scope.domain || 'workspace';
 
@@ -209,7 +211,7 @@ export async function compileFeedbackIntoSkillRule(
       ...scope,
       accountId,
       subjectEntity,
-      objectEntity: cleanReason.slice(0, 200),
+      objectEntity: ruleEdgeObject(ruleText),
       sourceRef,
       trust: input.trust,
     }),

@@ -64,3 +64,10 @@ Every phase runs the `/loop` verification pipeline:
 4. `./gradlew assembleRelease bundleRelease` (R8 minification, resource shrinking, and 4096-bit RSA release signing)
 5. `apksigner verify` + `jarsigner -verify -strict` on the produced APK and AAB
 6. Root Cloudflare Worker & web gates: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`
+
+## 4. Orbit (Track TM5) notes
+
+- The Orbit UI is behind the `orbit.android` flag on `/api/health`; the app remembers the last clean answer, and a person can choose "Use the classic app" in Settings (stored on the phone).
+- Approval requests of kind `budget_override` are not listed in the app. They are decided on the web, where the run asked for them.
+- The brand fonts (Instrument Serif and Outfit) are still to be added; the app keeps Playfair Display and Plus Jakarta Sans until then.
+- The app holds no tool names. An approval's details may carry `actionType` (`read`, `draft`, `publish`, `spend`, `send` or `delete`). `read` and `draft` approve with one tap; anything else, a missing value or an unrecognised value needs the named button and a confirm. Until the Worker sends the field, every approval needs the confirm.

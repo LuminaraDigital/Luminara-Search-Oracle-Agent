@@ -146,9 +146,26 @@ Key files: [`App.tsx`](App.tsx) (shell and routing), [`electron/`](electron/) (W
 
 Secrets never belong in git. Use `.env` / `.dev.vars` (gitignored) and `wrangler secret put` for production. GitHub secret scanning, push protection, Dependabot security updates, and branch protection on `main` are enabled. Local hooks and CI run `secrets:check` as a second line of defense. After clone, run `npm install` once so hooks install.
 
+## Orbit
+
+Orbit is the redesigned Luminara app: Home, Teammates and an Inbox where connected agents ask for your OK, with the same cards in the Telegram bot and the desktop tray. Every part sits behind a Worker switch (`wrangler.jsonc`), so it can be turned on one layer at a time.
+
+| Switch | What it turns on | Staging | Production |
+| --- | --- | --- | --- |
+| `ORBIT_SHELL` | The Orbit app shell for web accounts created on or after `ORBIT_SHELL_SINCE` | on | on |
+| `ORBIT_SHELL_SINCE` | First day (UTC) of account creation that gets Orbit | 2026-12-10 | 2026-12-10 |
+| `ORBIT_STAGE` | The mission-control stage, command bar, week tiles and decision cards on Home (needs the shell) | on | off |
+| `ORBIT_ACTIVITY` | `GET /api/activity`, the Home feed | on | off |
+| `ORBIT_TELEGRAM` | Orbit in the Telegram Mini App, `/home` and approval pushes (needs the shell) | on | off |
+| `ORBIT_ANDROID` | The Android Orbit app (needs `ORBIT_ACTIVITY`) | on | off |
+| `ORBIT_RULES` | Per-project approval rules; run migration 0073 first | off | off |
+
+How to check it by hand: [`docs/verify/orbit.md`](docs/verify/orbit.md). The shared card format: [`shared/README.md`](shared/README.md). The desktop tray and notifications: [`docs/desktop.md`](docs/desktop.md).
+
 ## Reliability and quality
 
 - **CI on every PR and push:** secrets scan, env schema validation, typecheck, ESLint, Vitest with coverage thresholds, `npm audit`, production build, bundle secret-leak guard, smoke dry-run, Wrangler staging/production dry-run.
+- **Scoped API keys & Device CLI:** Free (`20` RPM, daily quota) and paid (`60`/`180`/`600` RPM, monthly USD hosted caps) `lm_live_*` keys plus `npm run cli -- login` (`RFC 8628` `/device` approval UI) and opt-in clean-room telemetry (`opt_in` OFF by default). Verify recipe: [`docs/verify/unified-api-flywheel.md`](docs/verify/unified-api-flywheel.md).
 - **Protected `main`:** pull requests required; force pushes and branch deletion blocked; CI status check required.
 - **Hosted Worker:** staging and production deploy workflows with live verification; see `.github/workflows/deploy-cloudflare.yml`.
 - **Honesty gates:** Labs and simulated metrics are labeled in the UI; audits report `not measured` when evidence is missing.

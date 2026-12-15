@@ -28,6 +28,12 @@ export function parsePaymentReturn(search: string): PaymentReturn | null {
   return { kind: 'success', planId: isPaidPlanId(plan) ? plan : null };
 }
 
+export function parseStripeSessionId(search: string): string | null {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const raw = (params.get('session_id') || '').trim();
+  return /^cs_[A-Za-z0-9_]{8,128}$/.test(raw) ? raw : null;
+}
+
 /** A dashboard remount happens after the checkout query is stripped. Keep the return already read. */
 export function nextPaymentReturn(search: string, held: PaymentReturn | null): PaymentReturn | null {
   return parsePaymentReturn(search) ?? held;

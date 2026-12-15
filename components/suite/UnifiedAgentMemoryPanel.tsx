@@ -115,6 +115,15 @@ export const UnifiedAgentMemoryPanel: React.FC<UnifiedAgentMemoryPanelProps> = (
     void loadAll();
   }, [domain, loadAll]);
 
+  // Agents save facts from other apps, so the list reloads when the owner comes back to this tab.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void loadAll();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [loadAll]);
+
   const handleAddOrSupersedeFact = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFactText.trim() || submittingFact) return;

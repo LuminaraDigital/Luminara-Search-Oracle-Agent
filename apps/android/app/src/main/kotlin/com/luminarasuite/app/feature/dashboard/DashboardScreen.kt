@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
@@ -46,6 +47,7 @@ import com.luminarasuite.app.core.designsystem.toneColor
 import com.luminarasuite.app.core.designsystem.toneForStatus
 import com.luminarasuite.app.core.model.AuditFinding
 import com.luminarasuite.app.core.model.AuditHistoryEntry
+import com.luminarasuite.app.core.model.BrowserMeshStatus
 import com.luminarasuite.app.core.model.fixesShipped
 import com.luminarasuite.app.core.network.LuminaraRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,11 +122,13 @@ class DashboardViewModel(
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     isSignedIn: Boolean = false,
+    browserStatus: BrowserMeshStatus? = null,
     onRunAudit: (String?) -> Unit = {},
     onAskAbout: (String) -> Unit = {},
     onOpenMemory: () -> Unit = {},
     onOpenScout: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
+    onOpenBrowserVm: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -186,6 +190,13 @@ fun DashboardScreen(
             icon = Icons.Outlined.Headphones,
             onClick = onOpenStudio,
         )
+        DoorRow(
+            title = "Browser VM",
+            subtitle = browserVmSubtitle(isSignedIn, browserStatus),
+            icon = Icons.Outlined.DesktopWindows,
+            onClick = onOpenBrowserVm,
+            testTag = "home_browser_vm_door",
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -209,6 +220,18 @@ fun DashboardScreen(
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
+
+private fun browserVmSubtitle(
+    isSignedIn: Boolean,
+    status: BrowserMeshStatus?,
+): String =
+    when {
+        !isSignedIn -> "Sign in to pair your Luminara Browser node over Cloudflare Mesh."
+        status?.online == true ->
+            "Node online (${status.nodeId ?: "paired"}). Watch live frames and run rendered audits."
+        status?.paired == true -> "Node paired (offline). Open to monitor or reconnect your desktop."
+        else -> "Generate a 6-digit pairing code for your desktop Chromium VM."
+    }
 
 @Composable
 private fun FirstRunHero(onRunAudit: () -> Unit) {

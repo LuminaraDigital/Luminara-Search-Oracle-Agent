@@ -7,6 +7,7 @@ import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { billingId, json, sha256Hex } from './workerUtils';
 import type { TrustStamp } from './memoryTrust';
+import { NO_ACTIVE_FACT_TWIN } from './memoryTrustedWrites';
 
 export type VectorProvider = 'vectorize' | 'azure' | 'gcp' | 'none';
 
@@ -190,6 +191,33 @@ export async function upsertMemoryVector(
   }
 
   return { provider: 'none', vectorId: null };
+}
+
+/**
+ * Writes the vector after the row is saved and records it on the row. A vector error leaves the
+ * row saved (still found by keyword search) and is logged.
+ */
+export async function attachMemoryVector(
+  env: Env,
+  accountId: string,
+  factId: string,
+  text: string,
+  meta: Record<string, unknown>,
+): Promise<string> {
+  try {
+    const vector = await upsertMemoryVector(env, accountId, factId, text, meta);
+    if (vector.provider !== 'none' && env.DB) {
+      await env.DB.prepare(
+        `UPDATE memory_facts SET embedding_provider = ?, vector_id = ? WHERE id = ? AND account_id = ?`,
+      )
+        .bind(vector.provider, vector.vectorId, factId, accountId)
+        .run();
+    }
+    return vector.provider;
+  } catch (err) {
+    console.warn(JSON.stringify({ event: 'memory_vector_write_failed', error: String(err) }));
+    return 'none';
+  }
 }
 
 /** Most hits a memory search returns, and most a Vectorize query with metadata may ask for. */
@@ -427,35 +455,43 @@ export async function storeChatFacts(
       continue;
     }
 
-    room -= 1;
     const factId = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
-    const vector = await upsertMemoryVector(env, accountId, factId, c.text, { source: 'chat', kind: c.kind });
+    // The duplicate check sits inside the INSERT, so the same fact extracted twice at the same
+    // moment is stored once (MT3b). The vector follows the row, so a lost race leaves no vector.
+    const inserted = await db
+      .prepare(
+        `INSERT INTO memory_facts (
+          id, account_id, project_id, kind, text, source, importance, confidence, content_sha256,
+          status, expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json,
+          trust_tier, origin
+        ) SELECT ?, ?, ?, ?, ?, 'chat', 0.5, ?, ?, 'active', ?, ?, ?, NULL, NULL, ?, ?, ?
+          WHERE ${NO_ACTIVE_FACT_TWIN}`,
+      )
+      .bind(
+        factId,
+        accountId,
+        projectId,
+        c.kind,
+        c.text,
+        c.confidence,
+        contentSha256,
+        c.kind === 'event' ? now + EVENT_FACT_TTL_MS : null,
+        now,
+        now,
+        JSON.stringify({ sessionId: opts.sessionId || null, extractor: opts.extractor }),
+        opts.trust.tier,
+        opts.trust.origin,
+        accountId,
+        contentSha256,
+      )
+      .run();
+    if (Number(inserted.meta?.changes ?? 0) === 0) {
+      result.duplicates += 1;
+      continue;
+    }
+    room -= 1;
+    const provider = await attachMemoryVector(env, accountId, factId, c.text, { source: 'chat', kind: c.kind });
     await db.batch([
-      db
-        .prepare(
-          `INSERT INTO memory_facts (
-            id, account_id, project_id, kind, text, source, importance, confidence, content_sha256,
-            status, expires_at, created_at, updated_at, embedding_provider, vector_id, metadata_json,
-            trust_tier, origin
-          ) VALUES (?, ?, ?, ?, ?, 'chat', 0.5, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          factId,
-          accountId,
-          projectId,
-          c.kind,
-          c.text,
-          c.confidence,
-          contentSha256,
-          c.kind === 'event' ? now + EVENT_FACT_TTL_MS : null,
-          now,
-          now,
-          vector.provider === 'none' ? null : vector.provider,
-          vector.vectorId,
-          JSON.stringify({ sessionId: opts.sessionId || null, extractor: opts.extractor }),
-          opts.trust.tier,
-          opts.trust.origin,
-        ),
       db
         .prepare(
           `INSERT INTO memory_history (id, account_id, memory_fact_id, event, text_snapshot, metadata_json, created_at)
@@ -466,7 +502,7 @@ export async function storeChatFacts(
           accountId,
           factId,
           c.text.slice(0, 2000),
-          JSON.stringify({ source: 'chat', extractor: opts.extractor, kind: c.kind, confidence: c.confidence, provider: vector.provider }),
+          JSON.stringify({ source: 'chat', extractor: opts.extractor, kind: c.kind, confidence: c.confidence, provider }),
           now,
         ),
       db

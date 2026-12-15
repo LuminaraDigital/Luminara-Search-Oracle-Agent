@@ -28,6 +28,9 @@ TYPESAFE_API_KEY=
 NVIDIA_API_KEY=
 NVIDIA_ORG_ID=
 OLLAMA_API_KEY=
+# Luminara Edge Gateway (Option A Worker-to-Worker proxy to luminara-code-distill)
+LUMINARA_EDGE_URL=
+# LUMINARA_EDGE_SERVICE_TOKEN=
 # Self-hosted helpers (see README "Writing check and results tracking"). URLs are plain config;
 # the key and password are secrets. Umami: set UMAMI_API_KEY, or UMAMI_USERNAME + UMAMI_PASSWORD.
 LANGUAGETOOL_URL=
@@ -49,6 +52,20 @@ COMMUNITY_FEED_ENABLED=false
 LUMENS_ENABLED=false
 # "true" lets hosted chat use the Luminara Social prompt. Off: chat stays the Oracle.
 CREW_SOCIAL_ENABLED=false
+# "true" offers the Orbit app shell to web accounts created on or after ORBIT_SHELL_SINCE. Off: everyone keeps the current app.
+ORBIT_SHELL=false
+# First day (YYYY-MM-DD, UTC) of account creation that gets Orbit. Empty: no account by age.
+ORBIT_SHELL_SINCE=
+# "true" adds the stage, command bar, week tiles and decision cards to Orbit Home (needs ORBIT_SHELL too).
+ORBIT_STAGE=false
+# "true" turns on GET /api/activity, the Orbit Home feed. Off: the route answers 404.
+ORBIT_ACTIVITY=false
+# "true" lets the Android app show Orbit (needs ORBIT_ACTIVITY too). /api/health reports orbit.android.
+ORBIT_ANDROID=false
+# "true" shows Orbit inside the Telegram Mini App and sends Orbit cards from the bot (needs ORBIT_SHELL too).
+ORBIT_TELEGRAM=false
+# "true" turns on per-project approval rules for connected agents. Run migration 0073 first.
+ORBIT_RULES=false
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet
@@ -77,3 +94,5 @@ PROOF_XDC_ENABLED=false
 LAUNCHPAD_MAINNET_ENABLED=false
 # Testnet-only: skip on-chain deployment check at registration while no factory is deployed
 # LAUNCHPAD_SKIP_CHAIN_VERIFY=true
+# Optional R2 bucket binding for strictly opt-in, 2-pass redacted Apache-2.0 training trajectories:
+# TRAINING_TRACES_R2 (configured via [[r2_buckets]] in wrangler.jsonc when ready)
