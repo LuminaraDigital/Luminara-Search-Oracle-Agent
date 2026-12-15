@@ -17,7 +17,7 @@ import {
 
 const CONTRACT_PATH = path.resolve(__dirname, '../docs/contracts/approval-receipt.v1.json');
 /** sha256 of docs/contracts/approval-receipt.v1.json, bytes including the trailing newline. */
-const CONTRACT_SHA256 = '19f52b16547ab61bbd2ba79e34d6da02b8aeedef93808f2e1cb9ecfe1d61f6f8';
+const CONTRACT_SHA256 = 'f72fcd970a9c3d7f9fc456d399297dc8c5f91a5ce2b548db66df3d2acc40f390';
 
 const SECRET = 'approval-receipt-test-secret';
 const NOW = 1_700_000_000;
@@ -107,9 +107,29 @@ describe('approval receipt contract file', () => {
     expect(new RegExp(human, 'u').test('agent_1')).toBe(false);
     expect(new RegExp(human, 'u').test('bot_1')).toBe(false);
     expect(new RegExp(human, 'u').test('user_1')).toBe(true);
+    expect(contract.$defs.ApprovalRequest.properties.id.pattern).toBe('^apr_.+$');
+    expect(contract.$defs.Receipt.properties.id.pattern).toBe('^rcpt_.+$');
+    expect(contract.$defs.ApprovalRequest.properties.requested_by.pattern).toBe('^(agent_|bot_).+$');
+    expect(contract.$defs.ApprovalDecision.properties.request_id.pattern).toBe('^apr_.+$');
+    expect(contract.$defs.Receipt.properties.request_id.pattern).toBe('^apr_.+$');
+    expect(contract.$defs.Receipt.properties.prev_receipt_id.pattern).toBe('^rcpt_.+$');
     expect(new RegExp(contract.$defs.ApprovalRequest.properties.requested_by.pattern, 'u').test('user_1')).toBe(false);
     expect(new RegExp(contract.$defs.ApprovalRequest.properties.id.pattern, 'u').test('apr_01')).toBe(true);
+    expect(new RegExp(contract.$defs.ApprovalRequest.properties.id.pattern, 'u').test('apr_01\n')).toBe(false);
     expect(new RegExp(contract.$defs.Receipt.properties.id.pattern, 'u').test('rcpt_01')).toBe(true);
+  });
+
+  it('compiles the title pattern with the unicode flag the validator uses', () => {
+    const pattern = contract.$defs.ApprovalRequest.properties.title.pattern;
+    expect(pattern).toBe('^[^<>\\p{Cc}\\p{Cf}]+$');
+    const withUnicode = new RegExp(pattern, 'u');
+    const withoutUnicode = new RegExp(pattern);
+    expect(withUnicode.test('Plain café')).toBe(true);
+    expect(withUnicode.test('Send\u200bdigest')).toBe(false);
+    expect(withoutUnicode.test('Send\u200bdigest')).toBe(true);
+    expect(validateApprovalRequest({ ...request(), title: 'Plain café' }).ok).toBe(true);
+    expect(validateApprovalRequest({ ...request(), title: 'Send\u200bdigest' }).ok).toBe(false);
+    expect(validateApprovalRequest({ ...request(), title: 'Send\u0000now' }).ok).toBe(false);
   });
 
   it('uses only keywords the checker implements', () => {
@@ -189,6 +209,8 @@ describe('validateDecision', () => {
 
   it('rejects a bad hash and a missing request id', () => {
     expect(validateDecision(decision({ edited_payload_sha256: 'abc' })).ok).toBe(false);
+    expect(validateDecision(decision({ request_id: 'req_01' })).ok).toBe(false);
+    expect(validateDecision(decision({ request_id: 'apr_01\n' })).ok).toBe(false);
     const { request_id, ...rest } = decision();
     expect(validateDecision(rest).ok).toBe(false);
     expect(request_id).toBe('apr_01');
@@ -250,6 +272,8 @@ describe('receipt sign and verify', () => {
     expect((await verifyReceipt(SECRET, extra, 300, NOW)).reason).toContain('note: not in the contract');
     expect((await verifyReceipt('', { ...receiptBody(), signature }, 300, NOW)).reason).toBe('missing_secret');
     expect((await verifyReceipt(SECRET, { ...receiptBody(), signature }, -1, NOW)).reason).toBe('bad_tolerance');
+    expect((await verifyReceipt(SECRET, { ...receiptBody(), signature, prev_receipt_id: 'apr_00' }, 300, NOW)).reason).toContain('prev_receipt_id');
+    expect((await verifyReceipt(SECRET, { ...receiptBody(), signature, request_id: 'req_01' }, 300, NOW)).reason).toContain('request_id');
   });
 
   it('refuses to sign with an empty secret', async () => {

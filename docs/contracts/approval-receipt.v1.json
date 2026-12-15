@@ -11,7 +11,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^apr_.+"
+          "pattern": "^apr_.+$"
         },
         "app": {
           "type": "string",
@@ -70,7 +70,7 @@
         "batch_id": { "type": "string" },
         "requested_by": {
           "type": "string",
-          "pattern": "^(agent_|bot_).+",
+          "pattern": "^(agent_|bot_).+$",
           "description": "Agent id. Starts with agent_ or bot_."
         },
         "created_at": {
@@ -88,7 +88,7 @@
       "additionalProperties": false,
       "required": ["request_id", "decision", "decided_by_user_id", "decided_at"],
       "properties": {
-        "request_id": { "type": "string", "minLength": 1 },
+        "request_id": { "type": "string", "minLength": 1, "pattern": "^apr_.+$" },
         "decision": {
           "type": "string",
           "enum": ["approve", "reject", "edit"]
@@ -117,9 +117,9 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^rcpt_.+"
+          "pattern": "^rcpt_.+$"
         },
-        "request_id": { "type": "string", "minLength": 1 },
+        "request_id": { "type": "string", "minLength": 1, "pattern": "^apr_.+$" },
         "app": {
           "type": "string",
           "enum": ["suite", "lsi", "browser"]
@@ -146,6 +146,7 @@
         },
         "prev_receipt_id": {
           "type": "string",
+          "pattern": "^rcpt_.+$",
           "description": "Previous receipt id, for a cross-app handoff chain."
         },
         "signature": {
