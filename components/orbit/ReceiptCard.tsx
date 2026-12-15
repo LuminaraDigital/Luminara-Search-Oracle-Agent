@@ -4,6 +4,7 @@ import { productTelemetry } from '../../services/analytics/productTelemetry';
 import { openExternalLink } from '../../services/telegram/tma';
 import { hostOf } from './orbitActivity';
 import { dayLabel as day, sealFields } from './orbitStage';
+import { citedSources } from './orbitReport';
 
 /**
  * The end of an audit in Orbit: a receipt of what was checked, which becomes a public link
@@ -37,7 +38,9 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
 }) => {
   const [link, setLink] = useState<LinkState>({ kind: 'none' });
   const host = hostOf(receipt.url);
-  const seal = sealFields(receipt);
+  // Counted by the report's own rule, so the receipt never states more sources than the report lists.
+  const cited = citedSources(receipt.sources, host, dnaName);
+  const seal = sealFields({ ...receipt, sources: cited });
 
   const makeLink = async () => {
     setLink({ kind: 'making' });
@@ -88,7 +91,7 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; dnaName?: string; onS
       <dl className="ob-facts">
         <div><dt>Checked</dt><dd>{day(receipt.checkedAt)}</dd></div>
         {receipt.pagesRead > 0 && <div><dt>Pages read</dt><dd>{receipt.pagesRead}</dd></div>}
-        {receipt.sources.length > 0 && <div><dt>Sources cited</dt><dd>{receipt.sources.length}</dd></div>}
+        {cited.length > 0 && <div><dt>Sources cited</dt><dd>{cited.length}</dd></div>}
       </dl>
       {/* The stage's report screen shows what was measured and found, not the written report: the words say so. */}
       <p className="ob-muted">{stage ? 'What Auditor measured and found is ready.' : 'The full report is ready.'}</p>
