@@ -642,7 +642,7 @@ describe('typing, flight and flag-off cost', () => {
 
   it('the command bar only renders its alert when there is a problem', async () => {
     const { CommandBar } = await import('../components/orbit/CommandBar');
-    const html = renderToStaticMarkup(createElement(CommandBar, { busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
+    const html = renderToStaticMarkup(createElement(CommandBar, { firstRun: false, busyHost: null, onAudit: () => {}, onFix: () => {}, onPlan: () => {}, onWatch: () => {} }));
     expect(html).toContain('ob-command');
     expect(html).not.toContain('ob-command-problem');
     expect(html).not.toContain('role="alert"');
@@ -656,11 +656,14 @@ describe('typing, flight and flag-off cost', () => {
     expect(css).not.toMatch(/\.ob-planet \{[^}]*bottom: -/);
     expect(css).toMatch(/\.ob-command \{[^}]*background: #000;/);
     expect(css).toMatch(/\.ob-chips \{ flex-wrap: nowrap; overflow-x: auto/);
-    expect(css).toContain('.ob-week-home');
-    // Phones: the stage is capped to about a third of the screen so the first-audit card and the bar fit under it.
+    // The week tiles are Home's at every width: nothing hides them on wide screens any more.
+    expect(css).not.toMatch(/\.ob-week-home \{[^}]*display: none/);
+    // Phones: the stage is capped to about a third of the screen so the page and the bar fit under it.
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
     expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; height: min\(26dvh, 220px\)/);
-    expect(phone).toMatch(/\.ob-app--stage \.ob-start \{ padding: 16px; \}/);
+    // The stage has no first-audit card of its own any more: the command bar is the audit field, at a full-height target.
+    expect(css).not.toContain('.ob-start');
+    expect(phone).toMatch(/\.ob-command--first \.ob-pill input, \.ob-command--first \.ob-send \{ min-height: 48px; \}/);
     expect(phone).toMatch(/\.ob-app--stage \.ob-main \{ padding-bottom: 0; \}/);
     expect(readFileSync('components/orbit/orbit.css', 'utf8')).toContain('color-scheme: dark');
   });
@@ -668,7 +671,7 @@ describe('typing, flight and flag-off cost', () => {
 
 describe('stage rendering', () => {
   const props = {
-    states: resting, speech: {}, phase: 'idle' as const, stepsDone: 0, pendingCount: 0, handoff: null, businessName: 'Acme', animate: true,
+    states: resting, speech: {}, phase: 'idle' as const, pendingCount: 0, handoff: null, businessName: 'Acme', animate: true,
   };
 
   it('idle: the planet, the crew with state in words, no numeral, no comet, no Coach line', async () => {
@@ -686,12 +689,14 @@ describe('stage rendering', () => {
   it('running with a real hand-off draws the comet once; Calm mode or no hand-off draws none', async () => {
     const { Stage, Comet } = await import('../components/orbit/Stage');
     const handoff = { id: 'fix-1', from: 'auditor' as const, to: 'fixer' as const };
-    const running = { ...props, phase: 'running' as const, stepsDone: 3, handoff };
+    const running = { ...props, phase: 'running' as const, handoff };
     const html = renderToStaticMarkup(createElement(Stage, running));
     expect(html).toContain('ob-comet');
     expect(html).toContain('--x0:16.67');
     expect(html).toContain('--x1:50');
-    expect(html).toContain('>3</span>');
+    // The step count is the Work panel's: the stage has no numeral of its own.
+    expect(html).not.toContain('ob-stage-numeral');
+    expect(html).not.toContain('of 4 steps');
     expect(renderToStaticMarkup(createElement(Stage, { ...running, animate: false }))).not.toContain('ob-comet');
     expect(renderToStaticMarkup(createElement(Stage, { ...running, handoff: null }))).not.toContain('ob-comet');
     expect(renderToStaticMarkup(createElement(Comet, { handoff: null, animate: true }))).toBe('');
@@ -704,28 +709,28 @@ describe('stage rendering', () => {
     expect(html).toContain('2 things need your OK.');
   });
 
-  it('Work panel: tiles read "not measured" with no rows, the step is typed, and flag off shows neither', async () => {
+  it('week tiles read "not measured" with no rows; the Work panel types the step and never draws the tiles', async () => {
     const { WorkPanel } = await import('../components/orbit/WorkPanel');
+    const { WeekTiles } = await import('../components/orbit/WeekTiles');
     const events = [ev('scout', 'Reading your site')];
     const tiles = weekTiles({ audits: [], board: {}, now: Date.now() });
-    const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false, forced: false, tiles, sync: 'ready' } }));
-    expect(on).toContain('This week, together');
-    expect(on.match(/not measured/g)).toHaveLength(1);
-    expect(on.match(/none yet/g)).toHaveLength(2);
-    expect(on).not.toMatch(/ob-tile-value/);
-    expect(on).toContain('ob-caret');
-    expect(on).toContain('Reading your site');
-    const withRows = renderToStaticMarkup(createElement(WorkPanel, {
-      events, phase: 'running', url: 'acme.com',
-      stage: { animate: false, forced: true, tiles: [{ id: 'audits', label: 'Audits run', value: 4 }, { id: 'fixes', label: 'Fixes shipped', value: null }, { id: 'answers', label: 'AI answers checked', value: null }], sync: 'failed' },
+    const week = renderToStaticMarkup(createElement(WeekTiles, { tiles, sync: 'ready' }));
+    expect(week).toContain('This week, together');
+    expect(week.match(/not measured/g)).toHaveLength(1);
+    expect(week.match(/none yet/g)).toHaveLength(2);
+    expect(week).not.toMatch(/ob-tile-value/);
+    const withRows = renderToStaticMarkup(createElement(WeekTiles, {
+      tiles: [{ id: 'audits', label: 'Audits run', value: 4 }, { id: 'fixes', label: 'Fixes shipped', value: null }, { id: 'answers', label: 'AI answers checked', value: null }], sync: 'failed',
     }));
     expect(withRows).toContain('ob-tile-value">4<');
-    expect(withRows).toContain('ob-work--forced');
     expect(withRows).toContain('did not load');
+    const on = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com', stage: { animate: false } }));
+    expect(on).toContain('ob-caret');
+    expect(on).toContain('Reading your site');
+    expect(on).not.toContain('This week, together');
     const off = renderToStaticMarkup(createElement(WorkPanel, { events, phase: 'running', url: 'acme.com' }));
     expect(off).not.toContain('This week, together');
     expect(off).not.toContain('ob-caret');
-    expect(off).not.toContain('ob-work--forced');
   });
 
   it('receipt: the seal draws once with its date and checks only on the stage', async () => {
