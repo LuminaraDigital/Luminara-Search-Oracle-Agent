@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardFinding } from '../services/audit/findingBoardService';
-import { engineHidden } from '../components/orbit/orbitLayout';
+import { engineHidden, reportClosesAt } from '../components/orbit/orbitLayout';
 import { NOT_MEASURED, TOP_FINDINGS, reportModel, type ReportOutcome } from '../components/orbit/orbitReport';
 import { crewStates } from '../components/orbit/orbitActivity';
 import { weekTiles } from '../components/orbit/orbitStage';
@@ -277,6 +277,16 @@ describe('the classic report is never shown inside Orbit with the stage on', () 
     // The report screen is the stage's way to read the result.
     expect(shell).toContain("const report = stage && place === 'home' && reportShown && audit?.outcome?.kind === 'report' ? audit.outcome : null;");
     expect(shell).toContain("{place === 'home' && !report && (");
+  });
+
+  it('leaving Home closes the report, so coming back shows Home with the receipt', () => {
+    expect(reportClosesAt(true, 'inbox')).toBe(true);
+    expect(reportClosesAt(true, 'teammates')).toBe(true);
+    expect(reportClosesAt(true, 'home')).toBe(false);
+    // Without the stage the classic report stays as it was left, on every place.
+    for (const place of ['home', 'teammates', 'inbox'] as const) expect(reportClosesAt(false, place)).toBe(false);
+    const shell = read('components/orbit/OrbitShell.tsx');
+    expect(shell).toMatch(/useEffect\(\(\) => \{\s*if \(reportClosesAt\(stage, place\)\) setReportShown\(false\);\s*\}, \[stage, place\]\);/);
   });
 
   it('Home with the stage on: the receipt opens the report screen (nothing to expand) and "See what happened" opens the Work panel', async () => {
