@@ -87,7 +87,7 @@ Staging moved during the run (#521 merged), so every branch was brought up to da
 
 #518 shared tokens and cards → #522 activity feed → #520 web stage → #524 Telegram → #519 desktop → #523 Android → #525 approval rules → #526 clean-up.
 
-All eight are drafts. Merging #526 alone would bring in everything.
+All eight were drafts when this was written. They were merged into `staging` on 2026-12-11 and released; see "After the final gate" below.
 
 ### Reviews of the whole change set
 
@@ -125,7 +125,7 @@ All eight are drafts. Merging #526 alone would bring in everything.
 | Config and CI | yes | Seven switches in `wrangler.jsonc`, typed in `worker/env.ts`, on the gated-flag list; no workflow or hook changed |
 | Docs | yes | README Orbit section, CHANGELOG entries per slice, `docs/verify/orbit.md`, `shared/README.md`, `docs/desktop.md` |
 | Rollback | yes | See below |
-| Seen by a real user on staging | **no** | Needs the stack merged into staging, which is the owner's call |
+| Seen by a real user on staging | partly | After the merge, one signed-in audit ran end to end on staging with the stage on (2026-12-11). The 2026-12-15 clean-up has not been seen signed in; see "After the final gate" |
 | Seen in a Telegram client, a launched desktop app, an Android device | **no** | Never run outside tests and a local browser preview |
 | Trade-dress sign-off | **no** | A draft side-by-side is written and waits for the owner, who signs per surface |
 
@@ -135,11 +135,11 @@ Every surface has its own Worker switch, and all new ones are off in production:
 
 Three changes apply with every switch off, and are undone only by reverting their PR: an approval is spent when the call actually runs (#525); tool arguments are trimmed once at the top of every call (#525, results unchanged); the approval detail carries `actionType` (#525, a label only).
 
-Migration `0073_project_action_rules.sql` adds one table and changes no existing one. It has not been run. With `ORBIT_RULES` on and no table, calls are refused with a retryable answer, so the order is: run the migration, then turn the switch on.
+Migration `0073_project_action_rules.sql` adds one table and changes no existing one. It had not been run when this was written; the production run of release #534 applied it on 2026-12-11. With `ORBIT_RULES` on and no table, calls are refused with a retryable answer, so the order is: run the migration, then turn the switch on.
 
 ### Assumptions made in this run
 
-- "Complete everything now" lifts the plan's date gate for building only. Nothing is merged, released or switched on in production.
+- "Complete everything now" lifts the plan's date gate for building only. Nothing was merged, released or switched on in production during the build run itself; what happened afterwards is under "After the final gate".
 - Spend rule: "Ask" is met by the existing budget ceiling; the only new power is "Block".
 - A call that names no project takes the strictest rule across the caller's projects.
 - Telegram has no account-age rule: its switch moves every Mini App user at once.
@@ -148,7 +148,48 @@ Migration `0073_project_action_rules.sql` adds one table and changes no existing
 
 ### What the owner holds
 
-- The yes to merge the stack into staging, then a signed-in check there.
+- A signed-in check of the 2026-12-15 clean-up on staging (the stack itself is merged and released).
 - Trade-dress signature per surface, including the wording "Allow", "Block" and "Not now".
-- Running migration 0073, and every production switch.
+- Every production switch (migration 0073 is applied).
 - Android release signing and brand fonts; a signed desktop build and the open desktop review items.
+
+## After the final gate (2026-12-11 to 2026-12-15)
+
+Everything below was done on the owner's word in chat, one decision at a time.
+
+### What was merged and released
+
+| Date (UTC) | What | Result |
+|---|---|---|
+| 2026-12-11 | #518 to #526 merged into `staging` | Staging deploys green; migration 0073 applied on staging |
+| 2026-12-11 | Release #534 (`staging` to `main`) | Production run 48714708790 green: tests, migrations 0072 and 0073, deploy, smoke check. In production only `ORBIT_SHELL` is on (accounts created on or after 2026-12-10); `ORBIT_STAGE`, `ORBIT_ACTIVITY`, `ORBIT_TELEGRAM`, `ORBIT_ANDROID` and `ORBIT_RULES` are off |
+| 2026-12-15 | #532: the week tiles wait for the account workspace before they refresh | Merged into `staging`; released in #549 with the memory duplicate fix #533 (production run 49442194095 green, no migrations) |
+| 2026-12-15 | Clean-up #544 to #548 and review fixes #550: phone layout, one input on Home, the result brought into view, Orbit's own report screen, the Work panel told as four chapters | Merged into `staging`; released in #553 (production run 49446447267 green, no migrations). All of it needs `ORBIT_STAGE`, so nothing changes in production yet |
+| 2026-12-15 | #551: the vault test's tampered Merkle leaf always differs from the real one | The suite no longer fails at random; released in #553 |
+
+`main` was merged back into `staging` after each release (#543, #552, #554).
+
+### Checks after the gate
+
+| Check | Result |
+|---|---|
+| Signed-in audit on staging with the stage on (2026-12-11, after #531) | One real site audited end to end: 4 of 4 steps, receipt with the day and measured counts only, the report opened inside Orbit, and a reload of the report address stayed in Orbit |
+| False "account history did not load" notice on a fresh load | Reproduced on staging, fixed in #532 with a test that fails without the fix |
+| Clean-up gate (top of the stack, #550) | 438 files, 6,941 tests pass; type check pass; lint 0 errors; build pass |
+| Clean-up browser checks | Local build with stubbed network at 375, 650 and 1400 px. Not a signed-in run |
+| Independent reviews of the clean-up | Two, by reviewers who wrote none of it. First: issues found and fixed in #550. Second (whole release, stage off): nothing a user can see changes with the stage off |
+| Production after #553 | `/api/health` ok, `orbit.stage` false, unsigned `/api/findings` 401, home page loads the new bundle |
+
+### Still not proven
+
+- The clean-up seen signed in on staging with the stage on. This comes before `ORBIT_STAGE` is turned on in production.
+- A signed-in audit on production.
+- A Telegram client, a launched desktop app and an Android device.
+- "Share the receipt" (it creates a public link, so it waits for the owner's yes).
+- Decision cards with a real agent request.
+- Trade-dress sign-off per surface.
+
+### Known gaps in the clean-up
+
+- The written report is not drawn inside Orbit's report screen; the receipt's button reads "See what Auditor found" so no label promises it.
+- With the stage on: focus falls to the page body if the window is widened past 1279px while the Work panel sheet is open, and an open report reopens when you come back to Home from another place. A follow-up change covers both.
