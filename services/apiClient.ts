@@ -5,6 +5,7 @@
  * Proxy mode is on when the Worker serves the app, or when VITE_API_BASE points at it.
  */
 import { getInitDataRaw } from './telegram/tma';
+import { isDesktopShell } from './desktop/desktopShell';
 import { loadFirebaseAuth, readCachedFirebaseIdToken, readFreshCachedFirebaseIdToken } from './auth/firebaseIdToken';
 import { takeAccountBoot } from './auth/accountBoot';
 import { toUserFacingText } from '../utils/userFacingText';
@@ -13,6 +14,7 @@ import { noteScoutReceipt } from './referrals/scoutReceiptCapture';
 import { entitlementsFor, normalizePlanId } from './plans/planEntitlements';
 import { getCurrentQuotaSync, quotaEpoch, subscribeQuota, writeQuotaSnapshot, type QuotaInfo } from './plans/quotaSnapshot';
 import { auditRunHeaders } from './audit/auditRunSlot';
+import type { OrbitHealth } from './orbit/orbitHealth';
 
 export interface ServerHealth {
   ok: boolean;
@@ -44,6 +46,8 @@ export interface ServerHealth {
   /** Stripe card Checkout is live when health.stripeCheckout is true (env.STRIPE_CHECKOUT_LIVE === 'true' and the key mode matches). Absent or false hides the Card rail. */
   stripeCheckout?: boolean;
   lumens?: boolean;
+  /** Orbit switches. Absent on older Workers: treat as off. */
+  orbit?: OrbitHealth;
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };
@@ -1102,6 +1106,8 @@ export async function* streamOracleChat(input: {
   invokeTool?: 'research_keywords';
   /** Confirms paid tool side effects when invokeTool is set. */
   confirmTool?: boolean;
+  /** Most of the message was pasted into the composer. */
+  pasted?: boolean;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: 'token'; text: string }
@@ -1113,6 +1119,8 @@ export async function* streamOracleChat(input: {
       runId: string;
       skillSlug?: string;
       skillVersion?: number;
+      /** True when a published Oracle role named another company and the bundled role ran instead. */
+      roleOverrideRejected?: boolean;
       validation?: {
         ok: boolean;
         summary?: { block: number; warn: number; info: number };
@@ -1142,6 +1150,8 @@ export async function* streamOracleChat(input: {
         sessionId: input.sessionId,
         projectId: input.projectId,
         history: input.history,
+        surface: isDesktopShell() ? 'desktop' : 'web',
+        ...(input.pasted ? { pasted: true } : {}),
         ...(input.invokeTool ? { invokeTool: input.invokeTool, confirmTool: Boolean(input.confirmTool) } : {}),
       }),
       signal: input.signal,
@@ -1300,5 +1310,16 @@ export {
   classifyCmsRemediationApi,
   prepareCmsMcpCallApi,
 } from './enquiries/enquiryApiClient';
+
+export {
+  unifiedMemoryClient,
+  type ClientMemoryFactKind,
+  type ClientScopedFact,
+  type ClientTemporalEdge,
+  type ClientVaultSnapshotRow,
+  type UnifiedRecallResponse,
+  type CreateVaultSnapshotResponse,
+} from './memory/unifiedMemoryClient';
+
 
 

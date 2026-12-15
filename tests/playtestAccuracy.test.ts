@@ -111,6 +111,73 @@ describe('organization markup already on the page', () => {
     expect(pageList(['a', 'b', 'c', 'd'])).toBe('a, b and 2 more pages');
   });
 
+  it('accepts LocalBusiness subtypes, a nested @graph, and an @type array', async () => {
+    for (const type of ['Dentist', 'Restaurant', 'LegalService', 'AccountingService', 'MedicalClinic', 'Store', 'https://schema.org/Hotel']) {
+      const result = await playbookAuditorAgent.execute(
+        'AEO',
+        [page({ schemasFound: [{ type, rawJson: JSON.stringify({ '@type': type, name: 'Ada Clinic' }), isValid: true }] })],
+        [serp()],
+        null,
+        () => {},
+      );
+      expect(result.findings.some((finding) => finding.id === 'finding-schema-org'), type).toBe(false);
+    }
+
+    const pediatric = await playbookAuditorAgent.execute(
+      'AEO',
+      [page({ schemasFound: [{ type: 'Pediatric', rawJson: '{"@type":"Pediatric","name":"Child Health"}', isValid: true }] })],
+      [serp()],
+      null,
+      () => {},
+    );
+    expect(pediatric.findings.some((finding) => finding.id === 'finding-schema-org')).toBe(true);
+
+    const graph = await playbookAuditorAgent.execute(
+      'AEO',
+      [page({
+        schemasFound: [{
+          type: 'WebPage',
+          rawJson: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'WebPage',
+            '@graph': [{ '@type': 'Dentist', name: 'Ada Clinic' }],
+          }),
+          isValid: true,
+        }],
+      })],
+      [serp()],
+      null,
+      () => {},
+    );
+    expect(graph.findings.some((finding) => finding.id === 'finding-schema-org')).toBe(false);
+
+    const arrayType = await playbookAuditorAgent.execute(
+      'AEO',
+      [page({
+        schemasFound: [{
+          type: 'WebPage',
+          rawJson: JSON.stringify({ '@type': ['WebPage', 'Attorney'], name: 'Ada Law' }),
+          isValid: true,
+        }],
+      })],
+      [serp()],
+      null,
+      () => {},
+    );
+    expect(arrayType.findings.some((finding) => finding.id === 'finding-schema-org')).toBe(false);
+  });
+
+  it('still flags a page whose only schema is Product', async () => {
+    const result = await playbookAuditorAgent.execute(
+      'AEO',
+      [page({ schemasFound: [{ type: 'Product', rawJson: '{"@type":"Product","name":"Chair"}', isValid: true }] })],
+      [serp()],
+      null,
+      () => {},
+    );
+    expect(result.findings.some((finding) => finding.id === 'finding-schema-org')).toBe(true);
+  });
+
   it('still flags a page whose only schema is FAQPage', async () => {
     const result = await playbookAuditorAgent.execute(
       'AEO',

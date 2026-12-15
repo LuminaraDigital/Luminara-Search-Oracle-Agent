@@ -1,7 +1,7 @@
 {
   "name": "Luminara Suite",
   "tagline": "Projects, context, and reports for one Luminara account.",
-  "description": "Luminara Suite lets an AI agent use the projects, context, and reports on a signed-in account. Free and Starter have a daily call cap. Growth and Agency do not. Paid research needs Agency or the caller's own DataForSEO login.",
+  "description": "Luminara Suite lets an AI agent use the projects, context, and reports on a signed-in account. Free and Starter have a daily call cap. Growth and Agency do not. Paid research needs Agency or the caller's own search login.",
   "category": "Marketing",
   "transport": "streamable-http",
   "sessionStickiness": false,
@@ -38,7 +38,7 @@
       },
       {
         "name": "mcp:research",
-        "description": "Hosted paid research. Granted when an Agency plan authorizes outside the hosted connector screen. A hosted client can still pass its own DataForSEO login in x-provider-key."
+        "description": "Hosted paid research. Granted when an Agency plan authorizes outside the hosted connector screen. A hosted client can still pass its own search login in x-provider-key."
       }
     ],
     "redirectUris": {

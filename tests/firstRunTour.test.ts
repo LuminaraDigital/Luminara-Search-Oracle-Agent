@@ -16,6 +16,7 @@ import {
   readTourFlag,
   replayTour,
   tourIsWaiting,
+  tourShouldFinish,
   tourStepToShow,
   type TourAnchors,
   type TourPersistDeps,
@@ -66,8 +67,10 @@ describe('first run tour', () => {
 
   it('waits for a real result before step 2 and for the recheck before step 4', () => {
     expect(flagAfterNext({ step: 1, anchors: urlOnly })).toBe('2');
-    expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: urlOnly })).toBeNull();
-    expect(tourIsWaiting({ signedInWeb: true, flag: '2', anchors: urlOnly })).toBe(true);
+    expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: urlOnly })).toBe(1);
+    expect(tourIsWaiting({ signedInWeb: true, flag: '2', anchors: urlOnly })).toBe(false);
+    expect(tourIsWaiting({ signedInWeb: true, flag: '2', anchors: { ...urlOnly, running: true } })).toBe(true);
+    expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: { ...urlOnly, running: true } })).toBeNull();
     expect(tourIsWaiting({ signedInWeb: true, flag: '2', anchors: result })).toBe(false);
     expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: result })).toBe(2);
     expect(flagAfterNext({ step: 2, anchors: result })).toBe('3');
@@ -80,9 +83,14 @@ describe('first run tour', () => {
     expect(flagAfterBack(2)).toBeNull();
   });
 
-  it('starts at the result when the website field is already gone', () => {
-    const anchors: TourAnchors = { ...full, hasUrl: false };
-    expect(tourStepToShow({ signedInWeb: true, flag: null, anchors })).toBe(2);
+  it('does not open on a saved result, and finishes once that result replaces the form', () => {
+    const saved: TourAnchors = { ...full, hasUrl: false };
+    expect(tourStepToShow({ signedInWeb: true, flag: null, anchors: saved })).toBeNull();
+    expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: saved })).toBeNull();
+    expect(tourShouldFinish({ flag: '2', anchors: saved })).toBe(true);
+    expect(tourShouldFinish({ flag: 'done', anchors: saved })).toBe(false);
+    expect(tourShouldFinish({ flag: null, anchors: saved })).toBe(false);
+    expect(tourStepToShow({ signedInWeb: true, flag: '2', anchors: result })).toBe(2);
   });
 
   it('uses plain copy and the account workspace key', () => {

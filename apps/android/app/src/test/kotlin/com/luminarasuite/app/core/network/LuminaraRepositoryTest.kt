@@ -21,9 +21,20 @@ import com.luminarasuite.app.core.model.AuditRunResponse
 import com.luminarasuite.app.core.model.AuthCredentialsRequest
 import com.luminarasuite.app.core.model.AuthTokenResponse
 import com.luminarasuite.app.core.model.BootResponse
+import com.luminarasuite.app.core.model.BrowserMeshPairStartRequest
+import com.luminarasuite.app.core.model.BrowserMeshPairStartResponse
+import com.luminarasuite.app.core.model.BrowserMeshRevokeResponse
+import com.luminarasuite.app.core.model.BrowserMeshRpcRequest
+import com.luminarasuite.app.core.model.BrowserMeshStatus
+import com.luminarasuite.app.core.model.BrowserRenderedAuditRequest
+import com.luminarasuite.app.core.model.BrowserRenderedAuditResult
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerFilesResponse
 import com.luminarasuite.app.core.model.CrawlerFilesSnapshot
+import com.luminarasuite.app.core.model.CrewPrompts
+import com.luminarasuite.app.core.model.CrmApprovalDecisionRequest
+import com.luminarasuite.app.core.model.CrmBridgeStatus
+import com.luminarasuite.app.core.model.CrmPromoteResponse
 import com.luminarasuite.app.core.model.EnquiryCreateRequest
 import com.luminarasuite.app.core.model.EnquiryDeskResponse
 import com.luminarasuite.app.core.model.EnquiryRecord
@@ -322,8 +333,11 @@ class FakeLuminaraApi : LuminaraApi {
         body: AppointmentDecisionRequest,
     ): JsonObject = JsonObject(emptyMap())
 
+    var signInResult: AuthTokenResponse? = null
+    var signUpResult: AuthTokenResponse? = null
+
     override suspend fun signIn(body: AuthCredentialsRequest): AuthTokenResponse =
-        AuthTokenResponse(
+        signInResult ?: AuthTokenResponse(
             ok = true,
             idToken = "jwt-token-123",
             refreshToken = "refresh-123",
@@ -332,7 +346,7 @@ class FakeLuminaraApi : LuminaraApi {
         )
 
     override suspend fun signUp(body: AuthCredentialsRequest): AuthTokenResponse =
-        AuthTokenResponse(
+        signUpResult ?: AuthTokenResponse(
             ok = true,
             idToken = "jwt-token-new",
             refreshToken = "refresh-new",
@@ -350,6 +364,7 @@ class FakeLuminaraApi : LuminaraApi {
             entitlement = HostedEntitlement(tier = "free", name = "Free", status = "none"),
         )
     var groqCalls: Int = 0
+    val groqRequests = mutableListOf<GroqChatRequest>()
 
     override suspend fun getAccountBoot(): BootResponse =
         BootResponse(
@@ -395,7 +410,10 @@ class FakeLuminaraApi : LuminaraApi {
         providerKey: String?,
         acceptFallback: String,
         body: GroqChatRequest,
-    ): ResponseBody = streamBody.toResponseBody("text/event-stream".toMediaType())
+    ): ResponseBody {
+        groqRequests += body
+        return streamBody.toResponseBody("text/event-stream".toMediaType())
+    }
 
     override suspend fun beginAuditRun(body: AuditRunRequest): AuditRunResponse =
         AuditRunResponse(token = "run", domain = body.domain)
@@ -437,6 +455,67 @@ class FakeLuminaraApi : LuminaraApi {
 
     override suspend fun getIdea(id: String): IdeaDetailResponse = IdeaDetailResponse(ok = true, card = IdeaCard())
 
+    override suspend fun getCrmBridgeStatus(): CrmBridgeStatus = CrmBridgeStatus(ok = true, enabled = false)
+
+    override suspend fun promoteEnquiryToCrm(id: String): CrmPromoteResponse =
+        CrmPromoteResponse(ok = true, crmLeadId = "lead_$id", status = "completed")
+
+    override suspend fun decideCrmApproval(
+        callId: Long,
+        body: CrmApprovalDecisionRequest,
+    ): JsonObject = kotlinx.serialization.json.buildJsonObject {}
+
+    var browserMeshStatusResult: () -> BrowserMeshStatus = {
+        BrowserMeshStatus(ok = true, configured = true, paired = false, online = false)
+    }
+    var browserPairStartResult: (BrowserMeshPairStartRequest) -> BrowserMeshPairStartResponse = {
+        BrowserMeshPairStartResponse(
+            ok = true,
+            code = "654321",
+            nodeId = "lbn_demo1",
+            expiresAt = 9_999_999_999L,
+            cliPairCommand = "py -3.12 -m forge mesh-pair --hub https://browser.luminarasuite.com --code 654321",
+            cliConnectCommand = "py -3.12 -m forge mesh-connect",
+        )
+    }
+    var browserRevokeResult: () -> BrowserMeshRevokeResponse = {
+        BrowserMeshRevokeResponse(ok = true, revoked = true)
+    }
+    val browserRpcCalls = mutableListOf<BrowserMeshRpcRequest>()
+    var browserRpcResult: (BrowserMeshRpcRequest) -> JsonObject = {
+        kotlinx.serialization.json.buildJsonObject {
+            put("ok", kotlinx.serialization.json.JsonPrimitive(true))
+        }
+    }
+    var browserRenderedAuditResult: (BrowserRenderedAuditRequest) -> BrowserRenderedAuditResult = { req ->
+        BrowserRenderedAuditResult(
+            ok = true,
+            measurementStatus = "measured",
+            url = req.url,
+            title = "Example Rendered",
+            textExcerpt = "Rendered content for ${req.url} with enough words to count.",
+            elementCount = 12,
+            receiptId = "LUM-SIG-1",
+            screenshotBase64 = "AQID",
+        )
+    }
+
+    override suspend fun getBrowserMeshStatus(): BrowserMeshStatus = browserMeshStatusResult()
+
+    override suspend fun startBrowserMeshPairing(body: BrowserMeshPairStartRequest): BrowserMeshPairStartResponse =
+        browserPairStartResult(body)
+
+    override suspend fun revokeBrowserMeshPairing(body: JsonObject): BrowserMeshRevokeResponse =
+        browserRevokeResult()
+
+    override suspend fun invokeBrowserMeshRpc(body: BrowserMeshRpcRequest): JsonObject {
+        browserRpcCalls += body
+        return browserRpcResult(body)
+    }
+
+    override suspend fun runBrowserRenderedAudit(body: BrowserRenderedAuditRequest): BrowserRenderedAuditResult =
+        browserRenderedAuditResult(body)
+
     override suspend fun chatGroq(
         providerKey: String?,
         acceptFallback: String,
@@ -445,6 +524,7 @@ class FakeLuminaraApi : LuminaraApi {
         body: GroqChatRequest,
     ): GroqChatResponse {
         groqCalls += 1
+        groqRequests += body
         return GroqChatResponse(
             choices =
             listOf(
@@ -914,5 +994,71 @@ class LuminaraRepositoryTest {
             assertEquals("fb:other", vault.getSnapshot().accountId)
             assertEquals("", vault.getSnapshot().byokKeys.groqKey)
             assertTrue(repo.studioSourcesFlow.first().isEmpty())
+        }
+
+    private fun systemOf(request: GroqChatRequest): String {
+        val first = request.messages.first()
+        assertEquals("system", first.role)
+        return first.content
+    }
+
+    private fun assertNamesOnlyLuminara(prompt: String) {
+        for (brand in listOf("Groq", "OpenAI", "ChatGPT", "Gemini", "Claude", "Llama", "Anthropic", "Google")) {
+            assertFalse("prompt names $brand", prompt.contains(brand, ignoreCase = true))
+        }
+        assertTrue(prompt.contains("Luminara Suite"))
+    }
+
+    @Test
+    fun modelCalls_sendTheLuminaraCrewPromptForEachTeammate() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val repo =
+                DefaultLuminaraRepository(
+                    api = api,
+                    dao = FakeLuminaraDao(),
+                    vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+                )
+            val constitution = CrewPrompts.CONSTITUTION.trim()
+
+            repo.askOracle("How do I fix llms.txt?").getOrThrow()
+            val oracle = systemOf(api.groqRequests.last())
+            assertTrue(oracle.startsWith(constitution))
+            assertTrue(oracle.contains(CrewPrompts.ROLE_ORACLE.trim()))
+            assertTrue(oracle.contains(CrewPrompts.SURFACE_MOBILE.trim()))
+            assertTrue(oracle.contains("# This task\nAnswer the owner's question"))
+            assertNamesOnlyLuminara(oracle)
+
+            repo.streamOracle("Check citations", emptyList()).toList()
+            assertEquals(oracle, systemOf(api.groqRequests.last()))
+
+            val report = repo.runInstantAudit("example.com").getOrThrow()
+            repo.explainAudit(report).getOrThrow()
+            val auditor = systemOf(api.groqRequests.last())
+            assertTrue(auditor.startsWith(constitution))
+            assertTrue(auditor.contains(CrewPrompts.ROLE_AUDITOR.trim()))
+            assertFalse(auditor.contains(CrewPrompts.ROLE_ORACLE.trim()))
+            assertTrue(auditor.contains("Explain these AI crawler checks"))
+            assertNamesOnlyLuminara(auditor)
+
+            repo.addStudioSource("Plan", "We open at 9am.", "note")
+            repo.askStudio("When do we open?").getOrThrow()
+            val studioAsk = api.groqRequests.last()
+            val studio = systemOf(studioAsk)
+            assertTrue(studio.startsWith(constitution))
+            assertTrue(studio.contains("# Format for this task"))
+            assertTrue(studio.contains("cite them like [1]"))
+            assertFalse(studio.contains(CrewPrompts.SURFACE_MOBILE.trim()))
+            assertTrue(studioAsk.messages.last().content.contains("<sources>\n[1] Plan\nWe open at 9am."))
+            assertNamesOnlyLuminara(studio)
+
+            repo.generateAudioOverview()
+            val briefing = systemOf(api.groqRequests.last())
+            assertTrue(briefing.startsWith(constitution))
+            assertTrue(briefing.contains("# Format for this task"))
+            assertTrue(briefing.contains("two-host briefing"))
+            assertNamesOnlyLuminara(briefing)
+
+            assertEquals(5, api.groqRequests.size)
         }
 }

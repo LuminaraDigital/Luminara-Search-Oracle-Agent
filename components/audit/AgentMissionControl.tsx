@@ -74,6 +74,8 @@ export const AgentMissionControl: React.FC<AgentMissionControlProps> = ({
     };
 
     events.forEach((ev) => {
+      // The digest reuses the critic role. Its skip must not replace the critic's own result.
+      if (ev.agentRole === 'adversarial_critic' && ev.phase.startsWith('attestation')) return;
       if (map[ev.agentRole]) {
         map[ev.agentRole] = {
           status: ev.status,

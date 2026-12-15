@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { ICONS } from '../../constants';
 import type { EmpiricalEvidence } from '../../services/audit/empiricalCitationService';
 import { NOT_MEASURED } from '../../services/audit/reportBlocks';
-import { quotedQuery, type RadarCitationRow, type RadarStatus } from '../audit/VisibilityRadar';
+import { quotedQuery, webMentionFromReport, type RadarCitationRow, type RadarStatus } from '../audit/VisibilityRadar';
 import { buildBrandMindshare, type MindshareHistoryPoint } from '../../services/visibility/mindshareService';
 import { extractCitationDrivers } from '../../services/visibility/citationDriverService';
 import { verifiedRivalsFromReport } from '../audit/CompetitorMap';
@@ -90,7 +90,9 @@ export const MindshareRadarCard: React.FC<MindshareRadarCardProps> = ({
     }));
   }, [radarRows, mindshare.narratives]);
 
-  if (!evidence || evidence.length === 0) {
+  const reportMentions = reportMarkdown ? webMentionFromReport(reportMarkdown) : null;
+  const hasRadar = Boolean(radarRows?.some((row) => row.status === 'cited' || row.status === 'not_cited'));
+  if ((!evidence || evidence.length === 0) && !hasRadar) {
     return (
       <div className="rounded-2xl border border-white/10 bg-black/60 p-5 shadow-xl mb-6">
         <div className="flex items-center justify-between text-xs font-mono text-gray-400">
@@ -98,9 +100,15 @@ export const MindshareRadarCard: React.FC<MindshareRadarCardProps> = ({
             <span className="w-2 h-2 rounded-full bg-gray-500" />
             <span className="font-black uppercase tracking-[0.2em] text-white" title="Mindshare radar">Who gets named</span>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-gray-400 border border-white/10">{NOT_MEASURED}</span>
+          <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-gray-400 border border-white/10">
+            {reportMentions ? `Mentioned in ${reportMentions.mentioned} of ${reportMentions.total} web results` : NOT_MEASURED}
+          </span>
         </div>
-        <p className="text-xs text-gray-400 mt-3">Live search citation evidence is required to calculate brand attention share. Sample scans do not invent mindshare scores.</p>
+        <p className="text-xs text-gray-400 mt-3">
+          {reportMentions
+            ? 'That count is the search sample in this report. A mindshare percent is not shown, because this card has no competitor citations.'
+            : 'Live search citation evidence is required to calculate brand attention share. Sample scans do not invent mindshare scores.'}
+        </p>
       </div>
     );
   }

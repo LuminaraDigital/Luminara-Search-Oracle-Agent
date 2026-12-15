@@ -11,9 +11,9 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
-// Play formula: major * 10000 + minor * 100 + patch. 1.0.5 is 10005, the follow-on after live 1.0.4 / 10004.
-val defaultVersionCode = 10005
-val defaultVersionName = "1.0.5"
+// Play formula: major * 10000 + minor * 100 + patch. 1.0.6 is 10006, the follow-on after 1.0.5 / 10005.
+val defaultVersionCode = 10006
+val defaultVersionName = "1.0.6"
 
 val versionCodeOverride: Int? =
   (providers.gradleProperty("luminara.versionCode").orNull ?: System.getenv("LUMINARA_VERSION_CODE"))

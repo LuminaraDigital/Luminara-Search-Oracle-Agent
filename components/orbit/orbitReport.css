@@ -1,0 +1,39 @@
+/* The Orbit report screen (stage only). New file on purpose: orbit.css is owned by the shell.
+   Black and gold, serif for headings and measured values. No motion. */
+.ob-report { display: flex; flex-direction: column; gap: 28px; width: 100%; max-width: 760px; margin-inline: auto; padding-bottom: 24px; scroll-margin-top: 12px; }
+.ob-report-back { align-self: flex-start; min-height: 44px; }
+.ob-report-head h1 { margin: 4px 0 6px; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.05; overflow-wrap: anywhere; }
+.ob-report-head p { margin: 0; }
+.ob-report-part { border-top: 1px solid var(--ob-rule); padding-top: 20px; }
+.ob-report-part h2 { margin: 0 0 14px; font-size: 1.6rem; line-height: 1.15; }
+
+.ob-measured { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 0; }
+.ob-measure { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--ob-rule); border-radius: var(--ob-r-md); background: rgba(10, 10, 10, 0.72); min-width: 0; }
+.ob-measure dt { font-size: 0.75rem; color: var(--ob-ink-2); }
+.ob-measure dd { margin: 0; font-family: var(--font-serif, 'Instrument Serif', Georgia, serif); font-size: 1.35rem; line-height: 1.2; overflow-wrap: anywhere; }
+.ob-measure--none dd { font-family: inherit; font-size: 1rem; color: var(--ob-ink-2); }
+
+.ob-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ob-finding { padding: 20px; border: 1px solid var(--ob-rule); border-radius: var(--ob-r-lg); background: rgba(10, 10, 10, 0.72); }
+.ob-finding--next { border-color: var(--ob-gold); }
+.ob-finding .ob-eyebrow { margin: 0 0 6px; }
+.ob-finding h3 { margin: 0 0 12px; font-size: 1.15rem; line-height: 1.3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; overflow-wrap: anywhere; }
+.ob-finding-tag { font-size: 0.75rem; font-weight: 400; color: var(--ob-ink-2); border: 1px solid var(--ob-rule); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.ob-finding-facts { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.ob-finding-facts dt { font-size: 0.75rem; color: var(--ob-ink-2); margin-bottom: 2px; }
+.ob-finding-facts dd { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.ob-finding-source { color: var(--ob-ink-2); }
+.ob-finding-detail { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.ob-report-more { margin-top: 12px; }
+.ob-report-more summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; color: var(--ob-gold-hi); }
+.ob-report-more[open] summary { margin-bottom: 12px; }
+.ob-report-note { margin: 12px 0 0; font-size: 0.875rem; line-height: 1.5; }
+
+.ob-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ob-sources a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ob-gold-hi); overflow-wrap: anywhere; }
+.ob-report-foot { border-top: 1px solid var(--ob-rule); padding-top: 20px; }
+
+@media (max-width: 639px) {
+  .ob-report { gap: 22px; }
+  .ob-finding { padding: 16px; }
+}

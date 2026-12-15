@@ -2,12 +2,12 @@ import React from 'react';
 import { ProviderStatus } from '../../../services/configService';
 import { AuthPanel } from '../../auth/AuthPanel';
 import { TelegramAccountPanel } from '../../telegram/TelegramAccountPanel';
-import { DesktopUpdatesPanel } from '../../desktop/DesktopUpdatesPanel';
 import { McpUsageStrip } from '../McpUsageStrip';
 import { RouterTelemetryBoard } from '../RouterTelemetryBoard';
 import { Button } from '../../ui/Button';
 import { autoLockService, type AutoLockTimeout } from '../../../services/security/autoLockService';
 import { labsToggleVisible } from '../../../services/ui/labsAccess';
+import { TrainingConsentCard } from './TrainingConsentCard';
 
 export interface ApiKeyOverviewTabProps {
   statuses: ProviderStatus[];
@@ -57,6 +57,7 @@ export const ApiKeyOverviewTab: React.FC<ApiKeyOverviewTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-gray-400">Inactivity Auto-Lock:</span>
             <select
+              aria-label="Inactivity auto-lock"
               value={autoLockTimeout}
               onChange={(e) => {
                 const val = parseInt(e.target.value, 10) as AutoLockTimeout;
@@ -121,8 +122,8 @@ export const ApiKeyOverviewTab: React.FC<ApiKeyOverviewTabProps> = ({
         />
       </label>}
 
-      <DesktopUpdatesPanel />
       <McpUsageStrip />
+      <TrainingConsentCard />
       <RouterTelemetryBoard />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">

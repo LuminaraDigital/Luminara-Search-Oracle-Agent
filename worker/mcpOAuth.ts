@@ -5,8 +5,8 @@
  */
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
-import { billingId, json } from './workerUtils';
-import { identify, sha256Hex } from './workerUtils';
+import { billingId, identify, json, secretEquals, sha256Hex } from './workerUtils';
+import { MAX_SMALL_BODY_BYTES, readBody } from './security';
 import { escapeHtml } from './marketingShell';
 import { randomId } from '../services/projects/projectUtils';
 import { getActiveSubscription } from './quotaMiddleware';
@@ -20,15 +20,23 @@ import {
   parseRegisteredGrantTypes,
   REFRESH_ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
-  refreshFamilyAllowsAccess,
+  accessRecordAllowed,
   refreshGrantResponse,
   revokeRefreshByToken,
   revokeRefreshFamily,
   rotateRefreshGrant,
-  SUPPORTED_GRANT_TYPES,
   type OAuthGrantType,
   type RefreshAccessStore,
 } from './mcpOAuthRefresh';
+import {
+  acceptedMcpResources,
+  boundResourceField,
+  decideMcpResource,
+  MCP_RESOURCE_ERROR,
+  resourceFieldOnRecord,
+  resourceFromAuthorize,
+} from './mcpOAuthResource';
+import { authorizationServerMetadata } from './mcpOAuthDiscovery';
 
 const CODES_KV_PREFIX = 'mcp_oauth_code:';
 const TOKENS_KV_PREFIX = 'mcp_oauth_token:';
@@ -119,29 +127,40 @@ function oauthSecretOrNull(env: Env): string | null {
   return resolved.ok ? resolved.secret : null;
 }
 
-/** Form or JSON object of strings. Null when the body is not either of those. */
+/** Bounded form or JSON object of strings. Null when oversized or malformed. */
 async function readOAuthFields(request: Request): Promise<Record<string, string> | null> {
-  const contentType = request.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    const parsed: unknown = await request.json().catch(() => null);
-    if (parsed === null) return {};
-    if (typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const body: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') body[key] = value;
+  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('multipart/form-data')) {
+    const len = Number(request.headers.get('content-length') || 0);
+    if (len > MAX_SMALL_BODY_BYTES) return null;
+    try {
+      const form = await request.formData();
+      const body: Record<string, string> = {};
+      form.forEach((value, key) => { body[key] = String(value); });
+      return body;
+    } catch {
+      return null;
     }
-    return body;
   }
-  try {
-    const form = await request.formData();
-    const body: Record<string, string> = {};
-    form.forEach((value, key) => {
-      body[key] = String(value);
-    });
-    return body;
-  } catch {
-    return null;
+  const read = await readBody(request, MAX_SMALL_BODY_BYTES, false);
+  if (!read.ok) return null;
+  if (contentType.includes('application/json')) {
+    if (!read.text.trim()) return {};
+    try {
+      const parsed: unknown = JSON.parse(read.text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      const body: Record<string, string> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === 'string') body[key] = value;
+      }
+      return body;
+    } catch {
+      return null;
+    }
   }
+  const body: Record<string, string> = {};
+  for (const [key, value] of new URLSearchParams(read.text).entries()) body[key] = value;
+  return body;
 }
 
 async function sha256Base64Url(input: string): Promise<string> {
@@ -164,6 +183,8 @@ type AuthCodeRecord = {
   /** Set on the connector flow: the token call must present the same client. */
   clientId?: string;
   clientName?: string;
+  /** RFC 8707 resource, set only when authorize sent one. */
+  resource?: string;
 };
 
 type RegisteredClient = {
@@ -174,16 +195,18 @@ type RegisteredClient = {
   grantTypes: OAuthGrantType[];
 };
 
-/** One pending approval, bound to the signed-in user who saw the screen. */
 type ConsentRecord = {
   userId: string;
   accountId: string;
   plan: string;
-  clientId: string;
+  clientId?: string;
   clientName: string;
   redirectUri: string;
   codeChallenge: string;
   state: string;
+  scope: string;
+  csrfToken: string;
+  resource?: string;
 };
 
 const SHORTEST_KV_CACHE_TTL_SECONDS = 30;
@@ -238,74 +261,6 @@ export async function handleMcpOAuthRoute(
     return json(authorizationServerMetadata(new URL(request.url).origin));
   }
   return null;
-}
-
-function authorizationServerMetadata(origin: string) {
-  return {
-    issuer: origin,
-    authorization_endpoint: `${origin}/api/oauth/mcp/authorize`,
-    token_endpoint: `${origin}/api/oauth/mcp/token`,
-    registration_endpoint: `${origin}/api/oauth/mcp/register`,
-    revocation_endpoint: `${origin}/api/oauth/mcp/revoke`,
-    revocation_endpoint_auth_methods_supported: ['none'],
-    response_types_supported: ['code'],
-    grant_types_supported: [...SUPPORTED_GRANT_TYPES],
-    token_endpoint_auth_methods_supported: ['none'],
-    code_challenge_methods_supported: ['S256'],
-    scopes_supported: ['mcp:free', 'mcp:research'],
-  };
-}
-
-/** Where a 401 from /api/mcp sends an MCP client to discover how to sign in (RFC 9728). */
-export function mcpResourceMetadataUrl(request: Request): string {
-  return `${new URL(request.url).origin}/.well-known/oauth-protected-resource/api/mcp`;
-}
-
-/**
- * RFC 9728 and RFC 8414 discovery. Lives outside /api because clients derive these paths from the
- * server URL, and it answers on every host so the www redirect cannot move the issuer.
- */
-const DISCOVERY_CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, authorization, mcp-protocol-version',
-};
-
-export function handleOAuthDiscovery(request: Request): Response | null {
-  const url = new URL(request.url);
-  const resource = url.pathname.startsWith('/.well-known/oauth-protected-resource');
-  const authorization = url.pathname.startsWith('/.well-known/oauth-authorization-server');
-  if (!resource && !authorization) return null;
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: DISCOVERY_CORS });
-  if (request.method !== 'GET') return null;
-  if (resource) {
-    return json(
-      {
-        resource: `${url.origin}/api/mcp`,
-        resource_name: 'Luminara Suite',
-        authorization_servers: [url.origin],
-        scopes_supported: [CONNECTOR_SCOPE],
-        bearer_methods_supported: ['header'],
-      },
-      200,
-      DISCOVERY_CORS,
-    );
-  }
-  return json(authorizationServerMetadata(url.origin), 200, DISCOVERY_CORS);
-}
-
-/**
- * HTTP proof for the MCP Registry domain namespace. The owner sets
- * MCP_REGISTRY_AUTH_TOKEN to the challenge from `mcp-publisher`. Absent means 404.
- */
-export function handleMcpRegistryAuth(request: Request, env: Env): Response | null {
-  if (new URL(request.url).pathname !== '/.well-known/mcp-registry-auth') return null;
-  const token = env.MCP_REGISTRY_AUTH_TOKEN?.trim();
-  if (!token) return new Response('not found', { status: 404 });
-  return new Response(token, {
-    status: 200,
-    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-  });
 }
 
 /** RFC 7591 registration for public clients. Open by design: approval happens per user at consent. */
@@ -439,44 +394,54 @@ function agentPage(title: string, inner: string, status: number, csp: string): R
   });
 }
 
+async function issueConsentScreen(
+  env: Env,
+  record: Omit<ConsentRecord, 'csrfToken'>,
+): Promise<Response> {
+  if (!env.LUMINARA_KV) return json({ error: 'server_error', error_description: 'KV unavailable' }, 503);
+  const consentId = randomId('oconsent', 16);
+  const csrfToken = randomId('ocsrf', 16);
+  const full: ConsentRecord = { ...record, csrfToken };
+  await env.LUMINARA_KV.put(`${CONSENTS_KV_PREFIX}${consentId}`, JSON.stringify(full), { expirationTtl: CONSENT_TTL_SECONDS });
+  const name = escapeHtml(record.clientName);
+  const callback = new URL(record.redirectUri);
+  return agentPage(
+    'Connect an agent',
+    `<h1>Let ${name} use your Luminara account?</h1><p>The agent picked this name itself. Check that you started this connection and that you trust <code>${escapeHtml(callback.host || callback.protocol)}</code>, where it returns.</p><ul><li>Read your projects, business context and reports</li><li>Save reports and update project context</li><li>Cannot pay, change your plan, or spend research credits</li></ul><form method="post" action="/api/oauth/mcp/authorize"><input type="hidden" name="consent" value="${consentId}"><input type="hidden" name="csrf" value="${csrfToken}"><div class="row"><button name="decision" value="deny">Cancel</button><button name="decision" value="allow">Allow</button></div></form>`,
+    200,
+    consentCsp(record.redirectUri),
+  );
+}
+
 async function connectorAuthorize(
   request: Request,
   env: Env,
-  params: { clientId: string; redirectUri: string; codeChallenge: string; state: string },
+  params: { clientId: string; redirectUri: string; codeChallenge: string; state: string; resource?: string },
 ): Promise<Response> {
   const client = await loadClient(env, params.clientId);
-  // Never redirect on a bad client or callback: that is the open-redirect case.
   if (!client) return json({ error: 'invalid_client', error_description: 'Unknown client_id. Register first.' }, 400);
   if (!redirectUriRegistered(client.redirectUris, params.redirectUri)) {
     return json({ error: 'invalid_request', error_description: 'redirect_uri is not registered for this client.' }, 400);
   }
-  await env.LUMINARA_KV?.put(`${CLIENTS_KV_PREFIX}${client.clientId}`, JSON.stringify(client), {
-    expirationTtl: CLIENT_TTL_SECONDS,
-  });
+  await env.LUMINARA_KV?.put(`${CLIENTS_KV_PREFIX}${client.clientId}`, JSON.stringify(client), { expirationTtl: CLIENT_TTL_SECONDS });
 
   const who = await identify(request, env);
   if (who.error || !who.user) {
     const url = new URL(request.url);
-    const target = `${url.pathname}${url.search}`;
-    // Relative on purpose: the apex redirects to www, where the session cookie lives.
-    return new Response(null, { status: 302, headers: { Location: `/?agent_connect=${encodeURIComponent(target)}` } });
+    return new Response(null, { status: 302, headers: { Location: `/?agent_connect=${encodeURIComponent(`${url.pathname}${url.search}`)}` } });
   }
 
   const sub = await getActiveSubscription(env, who.user);
   const plan = sub?.plan || 'free';
-  const name = escapeHtml(client.clientName);
   if (!planCapsFor(plan).mcpAccess) {
     return agentPage(
       'Upgrade to connect',
-      `<h1>${name} needs a plan with agent access</h1><p>Your plan does not include agent connections yet. Only you can upgrade: agents cannot buy for you.</p><div class="row"><a class="btn" href="/pricing">See plans</a></div>`,
+      `<h1>${escapeHtml(client.clientName)} needs a plan with agent access</h1><p>Your plan does not include agent connections yet. Only you can upgrade: agents cannot buy for you.</p><div class="row"><a class="btn" href="/pricing">See plans</a></div>`,
       403,
       consentCsp(params.redirectUri),
     );
   }
-
-  if (!env.LUMINARA_KV) return json({ error: 'server_error', error_description: 'KV unavailable' }, 503);
-  const consentId = randomId('oconsent', 16);
-  const record: ConsentRecord = {
+  return issueConsentScreen(env, {
     userId: who.user.id,
     accountId: billingId(who.user),
     plan,
@@ -485,17 +450,9 @@ async function connectorAuthorize(
     redirectUri: params.redirectUri,
     codeChallenge: params.codeChallenge,
     state: params.state,
-  };
-  await env.LUMINARA_KV.put(`${CONSENTS_KV_PREFIX}${consentId}`, JSON.stringify(record), {
-    expirationTtl: CONSENT_TTL_SECONDS,
+    scope: CONNECTOR_SCOPE,
+    ...(params.resource ? { resource: params.resource } : {}),
   });
-  const callback = new URL(params.redirectUri);
-  return agentPage(
-    'Connect an agent',
-    `<h1>Let ${name} use your Luminara account?</h1><p>The agent picked this name itself. Check that you started this connection and that you trust <code>${escapeHtml(callback.host || callback.protocol)}</code>, where it returns.</p><ul><li>Read your projects, business context and reports</li><li>Save reports and update project context</li><li>Cannot pay, change your plan, or spend research credits</li></ul><form method="post" action="/api/oauth/mcp/authorize"><input type="hidden" name="consent" value="${consentId}"><div class="row"><button name="decision" value="deny">Cancel</button><button name="decision" value="allow">Allow</button></div></form>`,
-    200,
-    consentCsp(params.redirectUri),
-  );
 }
 
 async function decideConsent(request: Request, env: Env): Promise<Response> {
@@ -503,18 +460,19 @@ async function decideConsent(request: Request, env: Env): Promise<Response> {
   if (!oauthSecretOrNull(env)) {
     return json({ error: 'server_error', error_description: 'MCP OAuth is not configured. Set MCP_OAUTH_SECRET.' }, 503);
   }
-  const form = await request.formData().catch(() => null);
-  const consentId = String(form?.get('consent') ?? '');
+  const fields = await readOAuthFields(request);
+  const consentId = fields?.consent ?? '';
   const key = `${CONSENTS_KV_PREFIX}${consentId}`;
   const raw = consentId ? await env.LUMINARA_KV.get(key) : null;
-  if (!raw) {
-    return json({ error: 'invalid_request', error_description: 'This approval expired. Start the connection again.' }, 400);
-  }
+  if (!raw) return json({ error: 'invalid_request', error_description: 'This approval expired. Start the connection again.' }, 400);
   let record: ConsentRecord;
   try {
     record = JSON.parse(raw) as ConsentRecord;
   } catch {
     return json({ error: 'invalid_request', error_description: 'This approval expired. Start the connection again.' }, 400);
+  }
+  if (fields?.csrf !== undefined && record.csrfToken && !secretEquals(fields.csrf, record.csrfToken)) {
+    return json({ error: 'invalid_request', error_description: 'Invalid approval token. Start the connection again.' }, 403);
   }
 
   // identify() refuses a cross-site cookie POST, so a page elsewhere cannot press Allow.
@@ -526,9 +484,14 @@ async function decideConsent(request: Request, env: Env): Promise<Response> {
 
   const redirect = new URL(record.redirectUri);
   if (record.state) redirect.searchParams.set('state', record.state);
-  if (form?.get('decision') !== 'allow') {
+  if (fields?.decision !== 'allow') {
     redirect.searchParams.set('error', 'access_denied');
     return Response.redirect(redirect.toString(), 303);
+  }
+  const audience = boundResourceField(record.resource);
+  const accepted = acceptedMcpResources(new URL(request.url).origin, env);
+  if (audience === 'invalid' || (audience && !accepted.has(audience))) {
+    return json({ error: 'invalid_target', error_description: MCP_RESOURCE_ERROR }, 400);
   }
   const code = randomId('oc', 16);
   const codeRecord: AuthCodeRecord = {
@@ -537,11 +500,11 @@ async function decideConsent(request: Request, env: Env): Promise<Response> {
     plan: record.plan,
     redirectUri: record.redirectUri,
     codeChallenge: record.codeChallenge,
-    scope: CONNECTOR_SCOPE,
+    scope: record.scope || CONNECTOR_SCOPE,
     createdAt: Date.now(),
-    clientId: record.clientId,
-    clientName: record.clientName,
+    ...(record.clientId ? { clientId: record.clientId, clientName: record.clientName } : {}),
   };
+  if (audience) codeRecord.resource = audience;
   await env.LUMINARA_KV.put(`${CODES_KV_PREFIX}${code}`, JSON.stringify(codeRecord), { expirationTtl: 300 });
   redirect.searchParams.set('code', code);
   return Response.redirect(redirect.toString(), 303);
@@ -549,82 +512,57 @@ async function decideConsent(request: Request, env: Env): Promise<Response> {
 
 async function authorize(request: Request, env: Env): Promise<Response> {
   if (!oauthSecretOrNull(env)) {
-    return json(
-      {
-        error: 'server_error',
-        error_description: 'MCP OAuth is not configured. Set MCP_OAUTH_SECRET.',
-      },
-      503,
-    );
+    return json({ error: 'server_error', error_description: 'MCP OAuth is not configured. Set MCP_OAUTH_SECRET.' }, 503);
   }
-
   const url = new URL(request.url);
   const redirectUri = url.searchParams.get('redirect_uri') || '';
   const state = url.searchParams.get('state') || '';
   const codeChallenge = url.searchParams.get('code_challenge') || '';
   const method = url.searchParams.get('code_challenge_method') || 'S256';
-  // Absent scope requests everything; the plan cap below decides what is granted.
   const scope = url.searchParams.get('scope') || 'mcp:free mcp:research';
 
   if (!redirectUri || !codeChallenge || method !== 'S256') {
     return json({ error: 'invalid_request', error_description: 'redirect_uri and S256 code_challenge required' }, 400);
   }
-
+  const resourceValues = url.searchParams.getAll('resource');
+  let resource: string | undefined;
+  if (resourceValues.length > 0) {
+    const accepted = resourceFromAuthorize(url.origin, env, resourceValues);
+    if (!accepted) return json({ error: 'invalid_target', error_description: MCP_RESOURCE_ERROR }, 400);
+    resource = accepted;
+  }
   const clientId = url.searchParams.get('client_id') || '';
-  if (clientId) return connectorAuthorize(request, env, { clientId, redirectUri, codeChallenge, state });
+  if (clientId) return connectorAuthorize(request, env, { clientId, redirectUri, codeChallenge, state, resource });
 
   if (!isAllowedMcpRedirectUri(redirectUri)) {
     return json(
-      {
-        error: 'invalid_request',
-        error_description:
-          'redirect_uri not allowed. Use http(s)://localhost (or 127.0.0.1) or a known IDE scheme (cursor://, vscode://).',
-      },
+      { error: 'invalid_request', error_description: 'redirect_uri not allowed. Use http(s)://localhost (or 127.0.0.1) or a known IDE scheme (cursor://, vscode://).' },
       400,
     );
   }
-
   const who = await identify(request, env);
   if (who.error || !who.user) {
-    return json(
-      {
-        error: 'login_required',
-        error_description: 'Sign in to Luminara first, then retry authorize with session cookie.',
-      },
-      401,
-    );
+    return json({ error: 'login_required', error_description: 'Sign in to Luminara first, then retry authorize with session cookie.' }, 401);
   }
-
   const sub = await getActiveSubscription(env, who.user);
   const caps = planCapsFor(sub?.plan || 'free');
-  if (!caps.mcpAccess) {
-    return json({ error: 'access_denied', error_description: 'Growth+ plan required for MCP' }, 403);
-  }
-
-  // Research scope is granted only on Agency (apiAccess); Growth gets mcp:free.
+  if (!caps.mcpAccess) return json({ error: 'access_denied', error_description: 'Growth+ plan required for MCP' }, 403);
   const scopes = scope.split(/\s+/).filter(Boolean);
-
-  const code = randomId('oc', 16);
-  const record: AuthCodeRecord = {
-    accountId: billingId(who.user),
+  // Require explicit POST consent for omitted client_id too (blocks silent CSRF auth-code grants).
+  return issueConsentScreen(env, {
     userId: who.user.id,
+    accountId: billingId(who.user),
     plan: sub?.plan || 'free',
+    clientName: 'Local MCP client',
     redirectUri,
     codeChallenge,
+    state,
     scope: scopes.includes('mcp:research') && caps.apiAccess ? 'mcp:free mcp:research' : 'mcp:free',
-    createdAt: Date.now(),
-  };
-
-  if (!env.LUMINARA_KV) return json({ error: 'server_error', error_description: 'KV unavailable' }, 503);
-  await env.LUMINARA_KV.put(`${CODES_KV_PREFIX}${code}`, JSON.stringify(record), { expirationTtl: 300 });
-
-  const redirect = new URL(redirectUri);
-  redirect.searchParams.set('code', code);
-  if (state) redirect.searchParams.set('state', state);
-  return Response.redirect(redirect.toString(), 302);
+    ...(resource ? { resource } : {}),
+  });
 }
 
-function refreshAccessStore(env: Env): RefreshAccessStore {
+function refreshAccessStore(env: Env, request?: Request): RefreshAccessStore {
   return {
     put: (input) =>
       writeAccessToken(env, {
@@ -639,7 +577,16 @@ function refreshAccessStore(env: Env): RefreshAccessStore {
         createdAt: Date.now(),
         tokenTtl: input.expiresIn,
         connectionTtl: REFRESH_TTL_SECONDS,
+        resource: input.resource,
       }),
+    issuedResource: async (accountId, familyId, requested) => {
+      if (!request || !env.LUMINARA_KV) return { ok: false };
+      const bound = boundResourceField(
+        resourceFieldOnRecord(await env.LUMINARA_KV.get(await connectionKvKey(accountId, familyId))),
+      );
+      if (bound === 'invalid') return { ok: false };
+      return decideMcpResource(acceptedMcpResources(new URL(request.url).origin, env), bound, requested);
+    },
     deleteHash: async (accountId, accessHash) => {
       if (!env.LUMINARA_KV) return;
       await env.LUMINARA_KV.delete(`${TOKENS_KV_PREFIX}${accessHash}`);
@@ -666,6 +613,7 @@ async function writeAccessToken(
     createdAt: number;
     tokenTtl?: number;
     connectionTtl?: number;
+    resource?: string | null;
   },
 ): Promise<void> {
   if (!env.LUMINARA_KV) return;
@@ -681,6 +629,7 @@ async function writeAccessToken(
   if (input.clientName) tokenRecord.clientName = input.clientName;
   if (input.clientId) tokenRecord.clientId = input.clientId;
   if (input.familyId) tokenRecord.familyId = input.familyId;
+  if (input.resource) tokenRecord.resource = input.resource;
   await env.LUMINARA_KV.put(await tokenKvKey(input.accessToken), JSON.stringify(tokenRecord), {
     expirationTtl: tokenTtl,
   });
@@ -696,7 +645,9 @@ async function writeAccessToken(
     createdAt,
     ...(input.familyId ? { familyId: input.familyId, lastRefreshedAt: input.createdAt } : {}),
   };
-  await env.LUMINARA_KV.put(key, JSON.stringify(connection), {
+  // Resource stays off the list metadata. Refresh reads it from this JSON so the family keeps its audience.
+  const stored = input.resource ? { ...connection, resource: input.resource } : connection;
+  await env.LUMINARA_KV.put(key, JSON.stringify(stored), {
     expirationTtl: input.connectionTtl ?? tokenTtl,
     metadata: connection,
   });
@@ -720,14 +671,18 @@ async function tokenGrant(request: Request, env: Env): Promise<Response> {
     return json({ error: 'invalid_request', error_description: 'Body must be form-encoded or JSON.' }, 400);
   }
 
-  if (body.grant_type === 'refresh_token') return exchangeRefreshToken(env, body);
+  if (body.grant_type === 'refresh_token') return exchangeRefreshToken(request, env, body);
   if (body.grant_type !== 'authorization_code') {
     return json({ error: 'unsupported_grant_type' }, 400);
   }
-  return exchangeAuthorizationCode(env, body);
+  return exchangeAuthorizationCode(request, env, body);
 }
 
-async function exchangeRefreshToken(env: Env, body: Record<string, string>): Promise<Response> {
+function requestedResource(body: Record<string, string>): string | null {
+  return 'resource' in body ? body.resource ?? '' : null;
+}
+
+async function exchangeRefreshToken(request: Request, env: Env, body: Record<string, string>): Promise<Response> {
   const refreshToken = body.refresh_token || '';
   const clientId = body.client_id || '';
   if (!refreshToken) {
@@ -748,8 +703,8 @@ async function exchangeRefreshToken(env: Env, body: Record<string, string>): Pro
 
   const result = await rotateRefreshGrant(
     env,
-    { refreshToken, clientId, requestedScope: body.scope ?? null },
-    refreshAccessStore(env),
+    { refreshToken, clientId, requestedScope: body.scope ?? null, resource: requestedResource(body) },
+    refreshAccessStore(env, request),
   );
   if (result.kind === 'issued') {
     await env.LUMINARA_KV.put(`${CLIENTS_KV_PREFIX}${client.clientId}`, JSON.stringify(client), {
@@ -760,7 +715,7 @@ async function exchangeRefreshToken(env: Env, body: Record<string, string>): Pro
   return json(http.body, http.status);
 }
 
-async function exchangeAuthorizationCode(env: Env, body: Record<string, string>): Promise<Response> {
+async function exchangeAuthorizationCode(request: Request, env: Env, body: Record<string, string>): Promise<Response> {
   const code = body.code || '';
   const redirectUri = body.redirect_uri || '';
   const verifier = body.code_verifier || '';
@@ -783,7 +738,16 @@ async function exchangeAuthorizationCode(env: Env, body: Record<string, string>)
   if (record.clientId && record.clientId !== body.client_id) return json({ error: 'invalid_grant' }, 400);
 
   const challenge = await sha256Base64Url(verifier);
-  if (challenge !== record.codeChallenge) return json({ error: 'invalid_grant', error_description: 'PKCE failed' }, 400);
+  if (!secretEquals(challenge, record.codeChallenge)) return json({ error: 'invalid_grant', error_description: 'PKCE failed' }, 400);
+
+  const bound = boundResourceField(record.resource);
+  if (bound === 'invalid') return json({ error: 'invalid_grant' }, 400);
+  const audience = decideMcpResource(
+    acceptedMcpResources(new URL(request.url).origin, env),
+    bound,
+    requestedResource(body),
+  );
+  if (!audience.ok) return json({ error: 'invalid_target', error_description: MCP_RESOURCE_ERROR }, 400);
 
   const accessToken = `mcp_${randomId('tok', 20)}`;
   const createdAt = Date.now();
@@ -802,6 +766,7 @@ async function exchangeAuthorizationCode(env: Env, body: Record<string, string>)
       createdAt,
       tokenTtl,
       connectionTtl: refresh ? REFRESH_TTL_SECONDS : TOKEN_TTL_SECONDS,
+      resource: audience.resource,
     });
   } catch (err) {
     if (refresh) await revokeRefreshFamily(env, refresh.familyId, refreshAccessStore(env)).catch(() => undefined);
@@ -935,6 +900,8 @@ type StoredTokenRecord = {
   clientId?: string;
   /** Set when this access token was issued with a refresh token. */
   familyId?: string;
+  /** RFC 8707 audience. Absent on tokens issued before resource binding, and on clients that omit it. */
+  resource?: string;
 };
 
 export type McpOAuthIdentity = {
@@ -943,6 +910,7 @@ export type McpOAuthIdentity = {
   scope: string;
   scopeEnforced: boolean;
   clientId: string | null;
+  resource: string | null;
 };
 
 /** Resolve Bearer mcp_* OAuth token to a HostedIdentity-like identity. */
@@ -970,16 +938,15 @@ export async function identifyMcpOAuthToken(
 async function acceptAccessToken(env: Env, token: string, raw: string): Promise<McpOAuthIdentity | null> {
   const parsed = parseTokenRecord(raw);
   if (!parsed) return null;
-  const familyId = familyIdFromAccessRecord(raw);
-  if (!familyId) return parsed;
-  const allowed = await refreshFamilyAllowsAccess(env, familyId, await sha256Hex(token));
-  return allowed ? parsed : null;
+  return (await accessRecordAllowed(env, raw, await sha256Hex(token))) ? parsed : null;
 }
 
 function parseTokenRecord(raw: string): McpOAuthIdentity | null {
   try {
     const record = JSON.parse(raw) as StoredTokenRecord;
     if (!record?.accountId || !record?.scope) return null;
+    const resource = boundResourceField(record.resource);
+    if (resource === 'invalid') return null;
     const user: HostedIdentity = {
       id: record.userId || `oauth:${record.accountId}`,
       source: 'firebase',
@@ -992,6 +959,7 @@ function parseTokenRecord(raw: string): McpOAuthIdentity | null {
       scope: record.scope,
       scopeEnforced: record.scopeEnforced === true,
       clientId: typeof record.clientId === 'string' && record.clientId ? record.clientId : null,
+      resource,
     };
   } catch {
     return null;

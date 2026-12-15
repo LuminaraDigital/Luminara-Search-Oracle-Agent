@@ -16,9 +16,33 @@ import { hostedAuthRecoveryHint } from '../../audit/hostedScoutRail';
 import { isSampleSearchRow } from '../auditEvidenceGate';
 import { AgentActivityEvent, SerpEvidenceItem } from '../types';
 import { readableStem } from '../../audit/brandName';
-import { classifyMention } from '../../audit/entityMatch';
+import { classifyMention, hostCountry } from '../../audit/entityMatch';
 import { BusinessDNA } from '../../../types';
 import { countPhrase } from '../../audit/reportSentence';
+
+/** Domain, place, and industry the profile already has. Nothing is guessed. */
+export function radarSearchQueries(input: {
+  domain: string;
+  brandName: string;
+  suburb?: string | null;
+  state?: string | null;
+  industry?: string | null;
+}): string[] {
+  const cleanDomain = input.domain.replace(/^https?:\/\//i, '').split('/')[0].replace(/^www\./, '');
+  const brandName = input.brandName.trim() || cleanDomain.split('.')[0] || cleanDomain;
+  const place = [input.suburb, input.state].map((part) => (part || '').trim()).filter(Boolean).join(' ');
+  const industry = (input.industry || '').trim();
+  const country = hostCountry(cleanDomain);
+  const hint = [industry, place, country].filter(Boolean).join(' ');
+  const commercial = hint
+    ? `best ${brandName} alternative reviews ${cleanDomain} ${hint}`
+    : `best ${brandName} alternative reviews ${cleanDomain}`;
+  return [
+    `"${brandName}" ${cleanDomain}`,
+    commercial,
+    `what is ${cleanDomain}`,
+  ];
+}
 
 export class SerpRadarAgent {
   public readonly name = 'Search results';
@@ -39,18 +63,19 @@ export class SerpRadarAgent {
     const brandForMatch = (legalName || dna?.name || '').trim();
     const brandName = brandForMatch || cleanDomain.split('.')[0];
     const shownName = brandForMatch || readableStem(cleanDomain);
-    const mentionsAudited = (row: { url: string; title: string; content: string }) =>
+    const mentionsAudited = (row: { url: string; title: string; content: string; query: string }) =>
       classifyMention(
         { domain: cleanDomain, brandName: brandForMatch },
-        { url: row.url, title: row.title, text: row.content },
+        { url: row.url, title: row.title, text: row.content, query: row.query },
       ) === 'same';
 
-    // Formulate targeted queries
-    const queries = [
-      `"${brandName}" ${cleanDomain}`,
-      `best ${brandName} alternative reviews`,
-      `what is ${cleanDomain}`,
-    ];
+    const queries = radarSearchQueries({
+      domain: cleanDomain,
+      brandName,
+      suburb: dna?.suburb,
+      state: dna?.state,
+      industry: dna?.industry,
+    });
 
     const tavilyKey = configService.getTavilyKey();
     const localSerpEnabled = configService.isLocalSerpEnabled();
@@ -98,7 +123,7 @@ export class SerpRadarAgent {
       for (const res of responses) {
         const isDegraded = Boolean((res as any).degraded || (res as any).searchDegraded);
         for (const item of res.results) {
-          const mentioned = mentionsAudited({ url: item.url, title: item.title, content: item.content });
+          const mentioned = mentionsAudited({ url: item.url, title: item.title, content: item.content, query: res.query });
 
           serpEvidence.push({
             query: res.query,
@@ -122,7 +147,7 @@ export class SerpRadarAgent {
         const sr = responses[i];
         if (!sr || !sr.results) continue;
         for (const item of sr.results) {
-          const mentioned = mentionsAudited({ url: item.url, title: item.title, content: item.snippet });
+          const mentioned = mentionsAudited({ url: item.url, title: item.title, content: item.snippet, query: queries[i] });
 
           serpEvidence.push({
             query: queries[i],

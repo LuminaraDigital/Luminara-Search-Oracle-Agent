@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { accountCallsAllowed, accountKnownSignedIn, fetchQuotaStatus } from '../../services/apiClient';
+import {
+  accountCallsAllowed,
+  accountKnownSignedIn,
+  apiBase,
+  fetchQuotaStatus,
+  workerFetchWithAuthRetry,
+} from '../../services/apiClient';
 import {
   paymentReturnMessage,
   paymentCredit,
   nextPaymentReturn,
+  parseStripeSessionId,
   stripPaymentSearch,
+  type PaymentQuota,
   type PaymentReturn,
 } from './paymentReturn';
 
@@ -14,10 +22,12 @@ const POLL_GAP_MS = 1500;
 
 /** Survives the landing-to-dashboard remount. A reload with a clean URL starts fresh. */
 let held: PaymentReturn | null = null;
+let heldSessionId: string | null = null;
 
-function remember(search: string): PaymentReturn | null {
+function remember(search: string): { payment: PaymentReturn | null; sessionId: string | null } {
   held = nextPaymentReturn(search, held);
-  return held;
+  heldSessionId = parseStripeSessionId(search) ?? (held ? heldSessionId : null);
+  return { payment: held, sessionId: heldSessionId };
 }
 
 function replacePaymentUrl(): void {
@@ -32,9 +42,12 @@ function replacePaymentUrl(): void {
  * and sends a signed-in buyer to the dashboard.
  */
 export function PaymentReturnNotice() {
-  const [payment, setPayment] = useState<PaymentReturn | null>(() =>
-    typeof window === 'undefined' ? null : remember(window.location.search),
+  const [initial] = useState(() =>
+    typeof window === 'undefined' ? { payment: null, sessionId: null } : remember(window.location.search),
   );
+  const [payment, setPayment] = useState<PaymentReturn | null>(initial.payment);
+  const [sessionId] = useState<string | null>(initial.sessionId);
+  const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null);
   const signedIn = accountKnownSignedIn();
   const authReady = signedIn || !accountCallsAllowed();
   const [message, setMessage] = useState(() =>
@@ -69,11 +82,43 @@ export function PaymentReturnNotice() {
     const tick = async () => {
       if (cancelled) return;
       attempts += 1;
-      const quota = await fetchQuotaStatus();
+      const base = apiBase();
+      const [quota, sessionRes] = await Promise.all([
+        fetchQuotaStatus(),
+        base && sessionId
+          ? workerFetchWithAuthRetry(
+              `${base}/api/stripe/session-status?session_id=${encodeURIComponent(sessionId)}`,
+              { method: 'GET' },
+            ).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (cancelled) return;
+      let effectiveQuota: PaymentQuota | null = quota;
+      if (sessionRes && sessionRes.ok) {
+        const s = (await sessionRes.json().catch(() => null)) as {
+          ok?: boolean;
+          credited?: boolean;
+          planId?: string;
+          activeUntil?: number | null;
+          invoiceUrl?: string | null;
+        } | null;
+        if (s && s.ok) {
+          if (typeof s.invoiceUrl === 'string' && s.invoiceUrl.startsWith('https://')) {
+            setInvoiceUrl(s.invoiceUrl);
+          }
+          if (
+            s.credited &&
+            s.planId &&
+            typeof s.activeUntil === 'number' &&
+            (!effectiveQuota?.expiresAt || s.activeUntil > effectiveQuota.expiresAt)
+          ) {
+            effectiveQuota = { plan: s.planId, expiresAt: s.activeUntil };
+          }
+        }
+      }
       const now = Date.now();
-      setMessage(paymentReturnMessage({ payment, quota, now, signedIn: true }));
-      if (paymentCredit(payment, quota, now) != null || attempts >= POLL_ATTEMPTS) {
+      setMessage(paymentReturnMessage({ payment, quota: effectiveQuota, now, signedIn: true }));
+      if (paymentCredit(payment, effectiveQuota, now) != null || attempts >= POLL_ATTEMPTS) {
         replacePaymentUrl();
         return;
       }
@@ -84,7 +129,7 @@ export function PaymentReturnNotice() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [payment, authReady, signedIn]);
+  }, [payment, authReady, signedIn, sessionId]);
 
   useEffect(() => {
     if (!message || focused.current) return;
@@ -96,6 +141,7 @@ export function PaymentReturnNotice() {
 
   const dismiss = () => {
     held = null;
+    heldSessionId = null;
     replacePaymentUrl();
     setPayment(null);
   };
@@ -111,9 +157,21 @@ export function PaymentReturnNotice() {
         className="pointer-events-auto w-full max-w-xl rounded-2xl border border-gold/50 bg-black/95 px-4 py-3 text-[15px] leading-relaxed text-white shadow-2xl outline-none focus:ring-2 focus:ring-gold"
       >
         <p>{message}</p>
-        <button type="button" onClick={dismiss} className="mt-2 min-h-11 text-[13px] text-gold-light underline underline-offset-2">
-          Dismiss
-        </button>
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          {invoiceUrl && (
+            <a
+              href={invoiceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-11 inline-flex items-center text-[13px] text-gold-light underline underline-offset-2"
+            >
+              Open Stripe invoice
+            </a>
+          )}
+          <button type="button" onClick={dismiss} className="min-h-11 text-[13px] text-gold-light underline underline-offset-2">
+            Dismiss
+          </button>
+        </div>
       </div>
     </div>
   );

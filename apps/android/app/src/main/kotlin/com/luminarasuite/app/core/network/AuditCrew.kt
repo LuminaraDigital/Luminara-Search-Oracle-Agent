@@ -2,6 +2,7 @@ package com.luminarasuite.app.core.network
 
 import com.luminarasuite.app.core.model.AuditRunResponse
 import com.luminarasuite.app.core.model.BrandName
+import com.luminarasuite.app.core.model.BrowserRenderedAuditResult
 import com.luminarasuite.app.core.model.CrewPage
 import com.luminarasuite.app.core.model.CrewResult
 import com.luminarasuite.app.core.model.CrewRules
@@ -32,6 +33,7 @@ import java.util.Locale
  */
 class AuditCrew(
     private val api: LuminaraApi,
+    private val renderedPage: (suspend (String) -> BrowserRenderedAuditResult?)? = null,
 ) {
     companion object {
         private const val MAX_PAGES = 4
@@ -104,7 +106,21 @@ class AuditCrew(
         url: String,
         run: AuditRunResponse,
     ): CrewPage? {
-        val data = api.firecrawlScrape(run.token, run.domain, FirecrawlScrapeRequest(url = url)).data ?: return null
+        val data = api.firecrawlScrape(run.token, run.domain, FirecrawlScrapeRequest(url = url)).data
+        if (data == null) {
+            val rendered = renderedPage?.invoke(url)?.takeIf {
+                it.ok && it.effectiveMeasurementStatus == "measured" && !it.textExcerpt.isNullOrBlank()
+            } ?: return null
+            val excerpt = rendered.textExcerpt.orEmpty()
+            return CrewPage(
+                url = rendered.url?.takeIf { it.isNotBlank() } ?: url,
+                title = rendered.title?.takeIf { it.isNotBlank() } ?: url,
+                httpStatus = 200,
+                schemas = emptyList(),
+                wordCount = CrewRules.wordCount(excerpt),
+                textSnippet = CrewRules.snippet(excerpt),
+            )
+        }
         val metadata = data.metadata
         return CrewPage(
             url = (metadata["sourceURL"] as? JsonPrimitive)?.contentOrNull ?: url,

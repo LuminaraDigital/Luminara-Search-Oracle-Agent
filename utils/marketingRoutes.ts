@@ -1,6 +1,7 @@
 import { AppView } from '../types';
 import { HUB_PAGES } from '../services/marketing/seoHubPages';
 import { FREE_TOOLS, FREE_TOOLS_PATH } from '../services/marketing/freeTools';
+import { LEARN_ARTICLES, LEARN_PATH } from '../services/marketing/learnPages';
 import { checkHostFromPath } from '../services/marketing/homepageSnippet';
 import { parseUrlSwapRoute } from './urlSwapRouting';
 
@@ -49,6 +50,7 @@ const PATH_ALIASES: Record<string, AppView> = {
   contact: AppView.CONTACT,
   'contact.html': AppView.CONTACT,
   'delete-account': AppView.DELETE_ACCOUNT,
+  device: AppView.DEVICE_APPROVE,
   terms: AppView.TERMS,
   'terms-of-service': AppView.TERMS,
   tos: AppView.TERMS,
@@ -56,8 +58,12 @@ const PATH_ALIASES: Record<string, AppView> = {
   lab: AppView.ECOSYSTEM_HUB,
   onboarding: AppView.BUSINESS_DNA,
   'enquiry-desk': AppView.ENQUIRY_DESK,
+  browser: AppView.BROWSER_VM,
+  'browser-vm': AppView.BROWSER_VM,
   desktop: AppView.LANDING,
   ...Object.fromEntries(HUB_PAGES.map((page) => [page.path.slice(1), AppView.COMPARE])),
+  [LEARN_PATH.slice(1)]: AppView.LEARN,
+  ...Object.fromEntries(LEARN_ARTICLES.map((article) => [article.path.slice(1), AppView.LEARN])),
   [FREE_TOOLS_PATH.slice(1)]: AppView.FREE_TOOLS,
   ...Object.fromEntries(FREE_TOOLS.map((tool) => [tool.path.slice(1), AppView.FREE_TOOLS])),
 };
@@ -80,6 +86,9 @@ const HASH_TO_VIEW: Record<string, AppView> = {
   LABS: AppView.ECOSYSTEM_HUB,
   ONBOARDING: AppView.BUSINESS_DNA,
   'ENQUIRY-DESK': AppView.ENQUIRY_DESK,
+  BROWSER: AppView.BROWSER_VM,
+  'BROWSER-VM': AppView.BROWSER_VM,
+  DEVICE: AppView.DEVICE_APPROVE,
 };
 
 /**
@@ -147,6 +156,19 @@ export function receiptIdFromLocation(pathname: string, hash: string): string {
  */
 export function isPathDeepLink(pathname: string): boolean {
   return /^\/(share|verify|reports|check)(\/|$)/i.test(pathname);
+}
+
+/**
+ * Product view for a same-page hash link, such as /#instant_audit clicked from /.
+ * A different path should load normally. Marketing hashes stay on their own path rewrite.
+ */
+export function sameDocumentProductView(currentPath: string, nextPath: string, nextHash: string): AppView | null {
+  const here = (currentPath || '/').replace(/\/+$/, '') || '/';
+  const next = (nextPath || '/').replace(/\/+$/, '') || '/';
+  if (here !== next || !nextHash) return null;
+  const view = resolveAppView(nextPath || '/', nextHash);
+  if (!view || isMarketingView(view)) return null;
+  return view;
 }
 
 /** Resolve the initial app view from pathname + hash (cold-load deep links). */

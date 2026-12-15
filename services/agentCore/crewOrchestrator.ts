@@ -473,13 +473,17 @@ export class CrewOrchestrator {
     graph.addNode('attestation_node', 'Audit Digest Generator', async (ctx, emit) => {
       const cleanDomain = ctx.targetUrl.replace(/^https?:\/\//i, '').split('/')[0];
       if (typeof ctx.healthScore !== 'number' || typeof ctx.citationRatePercent !== 'number') {
+        const missing = [
+          typeof ctx.healthScore !== 'number' ? 'the checklist score' : '',
+          typeof ctx.citationRatePercent !== 'number' ? 'the citation rate' : '',
+        ].filter(Boolean);
         emit({
           id: `ton-attest-skip-${Date.now()}`,
           timestamp: Date.now(),
           agentRole: 'adversarial_critic',
           agentName: 'Audit Digest',
           phase: 'attestation_skipped',
-          message: 'Audit digest skipped. Health score or citation rate was not measured.',
+          message: `Audit digest skipped. ${missing.join(' and ')} ${missing.length === 1 ? 'was' : 'were'} not stored for this run.`,
           status: 'completed',
         });
         return {};

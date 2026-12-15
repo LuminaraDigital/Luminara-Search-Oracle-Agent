@@ -10,6 +10,7 @@ export const MCP_STRUCTURED_CHAR_CAP = 48_000;
 
 const MCP_TOOL_TITLES: Record<string, string> = {
   whoami: 'Account and usage',
+  run_site_check: 'Site check',
   get_guide: 'Workflow guides',
   list_industries: 'List industries',
   list_projects: 'List projects',
@@ -38,6 +39,8 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   browse_act: 'Act in the browser',
   browse_goal: 'Run a browser goal',
   browse_close: 'Close the browser',
+  browser_extract_recipe: 'Extract with a browser recipe',
+  browser_site_batch: 'Run a browser site batch',
   dream_status: 'Dreaming status',
   get_business_memory: 'Business memory',
   dream_consolidate: 'Consolidate memory',
@@ -50,14 +53,56 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   classify_cms_remediation: 'Classify a CMS fix',
   prepare_cms_mcp_call: 'Prepare a CMS call',
   create_dev_ticket_from_finding: 'Create a dev ticket',
-  compile_review_to_skill: 'Compile a review into a skill',
   mint_habitat_token: 'Mint a habitat token',
   draft_fix: 'Draft a fix',
+  memory_remember: 'Remember a scoped fact',
+  memory_recall: 'Recall unified memory',
+  memory_forget: 'Forget a memory fact',
+  memory_timeline: 'Query relationship timeline',
+  memory_vault_snapshot: 'Create a memory vault snapshot',
+  memory_vault_verify_leaf: 'Verify a memory vault leaf',
+  crm_activate_workspace: 'Activate free Luminara CRM workspace',
+  crm_briefing_today: 'Luminara Operator briefing',
+  crm_intake_capture: 'Capture CRM lead from text',
+  crm_leads_search: 'Search CRM leads',
+  crm_contacts_search: 'Search CRM contacts',
+  crm_products_search: 'Search CRM products',
+  crm_quotes_draft: 'Draft a CRM quote',
+  crm_bridge_connections_list: 'List connected external CRMs',
+  crm_bridge_pull_context: 'Read external CRM context',
+  crm_bridge_sync_preview: 'Preview external CRM sync diff',
+  crm_bridge_push_record: 'Push approved record to external CRM',
+  crm_bridge_handoff_packet: 'Build universal CRM handoff packet',
 };
+
+/** Reaches a live index, a public page, or an external CMS. Closed tools stay false. */
+export const OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([
+  'run_site_check',
+  'research_keywords',
+  'get_domain_overview',
+  'get_serp_results',
+  'get_backlinks_overview',
+  'get_visibility_snapshot',
+  'get_pagespeed_summary',
+  'browse_observe',
+  'browse_act',
+  'browse_goal',
+  'browse_close',
+  'browser_extract_recipe',
+  'browser_site_batch',
+  'prepare_cms_mcp_call',
+]);
+
+export const CRM_BRIDGE_OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([
+  'crm_bridge_pull_context',
+  'crm_bridge_sync_preview',
+  'crm_bridge_push_record',
+]);
 
 export type McpToolAnnotations = {
   title: string;
   readOnlyHint: boolean;
+  openWorldHint: boolean;
   destructiveHint: boolean;
 };
 
@@ -70,7 +115,9 @@ export function mcpToolAnnotations(name: string): McpToolAnnotations {
   return {
     title: mcpToolTitle(name),
     readOnlyHint: risk === 'read',
-    destructiveHint: risk === 'destructive',
+    openWorldHint: OPEN_WORLD_TOOLS.has(name) || CRM_BRIDGE_OPEN_WORLD_TOOLS.has(name),
+    // Anthropic's directory review wants destructiveHint on any tool that modifies data, not only deletes.
+    destructiveHint: risk !== 'read',
   };
 }
 

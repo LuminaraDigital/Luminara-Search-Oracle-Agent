@@ -48,11 +48,7 @@ export function buildAndroidContactHtml(): string {
     main: `<p>Email <a href="mailto:${escapePolicyText(CONTACT_EMAIL)}">${escapePolicyText(CONTACT_EMAIL)}</a>. There is no phone line.</p>
     <p>Support: <a href="mailto:${escapePolicyText(SUPPORT_EMAIL)}">${escapePolicyText(SUPPORT_EMAIL)}</a>.</p>
     <p>This page does not list prices and does not take payment.</p>
-    <form action="mailto:${escapePolicyText(CONTACT_EMAIL)}" method="post" enctype="text/plain">
-      <p><label>Your email<br><input name="email" type="email" required autocomplete="email"></label></p>
-      <p><label>Message<br><textarea name="message" required rows="6"></textarea></label></p>
-      <p><button type="submit">Email support</button></p>
-    </form>`,
+    <p><a href="mailto:${escapePolicyText(CONTACT_EMAIL)}">Email support</a></p>`,
   });
 }
 

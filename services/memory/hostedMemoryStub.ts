@@ -3,6 +3,7 @@
  * Vectorize embedding remains optional until an index is provisioned.
  */
 import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
+import { toTrustTier, type TrustTier } from './memoryTrustLabels';
 
 export type MemoryFactStub = {
   id: string;
@@ -10,6 +11,10 @@ export type MemoryFactStub = {
   text: string;
   createdAt: number;
   source: 'local' | 'hosted';
+  /** Hosted facts only: replaced and expired facts stay listed and are marked. */
+  status?: 'active' | 'superseded' | 'expired';
+  trustTier?: TrustTier;
+  origin?: string;
 };
 
 const LOCAL_KEY = 'luminara_memory_facts_v1';
@@ -74,6 +79,9 @@ export async function fetchHostedMemoryFacts(accountId: string): Promise<{
         text: string;
         source?: string;
         createdAt: number;
+        status?: string;
+        trustTier?: string;
+        origin?: string;
       }>;
     };
     const facts: MemoryFactStub[] = (data.facts || []).map((f) => ({
@@ -82,6 +90,9 @@ export async function fetchHostedMemoryFacts(accountId: string): Promise<{
       text: f.text,
       createdAt: f.createdAt,
       source: 'hosted' as const,
+      status: f.status === 'superseded' || f.status === 'expired' ? f.status : ('active' as const),
+      trustTier: toTrustTier(f.trustTier),
+      origin: f.origin,
     }));
     return { facts, code: 'OK' };
   } catch {

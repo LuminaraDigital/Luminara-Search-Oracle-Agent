@@ -11,7 +11,8 @@ import {
 } from '../../services/auth/firebaseAuthService';
 import { getInitDataRaw, isInTelegram } from '../../services/telegram/tma';
 import { TELEGRAM_MINI_APP_URL } from '../paywall/paymentOptions';
-import { checksLeftLine, planDetailLine, planTitle } from '../../services/account/accountSummary';
+import { checksLeftLine, planDetailLine, planTitle, signedInAccountLine } from '../../services/account/accountSummary';
+import { subscribeFirebaseUser } from '../../services/auth/firebaseAuthService';
 import { Button } from '../ui/Button';
 import { flushPendingIndustry } from '../../services/industries/industryClient';
 import { GscConnectPanel, WeeklyReportToggle } from './AgencyConnectPanels';
@@ -85,8 +86,12 @@ export const AccountPanel: React.FC = () => {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
-  const kind = signInKind(getFirebaseUserSync());
+  const [user, setUser] = useState(() => getFirebaseUserSync());
+  const kind = signInKind(user);
   const inTg = isInTelegram();
+  const identity = signedInAccountLine(user?.email || user?.displayName || null, inTg);
+
+  useEffect(() => subscribeFirebaseUser(setUser), []);
 
   useEffect(() => {
     void fetchQuotaStatus().then(setQuota);
@@ -120,6 +125,18 @@ export const AccountPanel: React.FC = () => {
 
       <section className="space-y-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-gold-light">Sign-in</h2>
+        <p>{identity}</p>
+        {user ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => window.dispatchEvent(new Event('luminara-sign-out'))}
+          >
+            Sign out
+          </Button>
+        ) : null}
         {kind === 'google' ? <p>Managed by Google.</p> : null}
         {kind === 'password' ? (
           <form

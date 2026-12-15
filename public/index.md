@@ -28,7 +28,7 @@ Kim visits independent real estate agencies in person, mainly in Melbourne, VIC,
 
 ## Use Suite from your AI.
 
-Free MCP on every plan, for Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows 100 calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own DataForSEO login. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
+Free MCP on every plan, for Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows 100 calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own search login. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
 
 Setup: https://www.luminarasuite.com/docs/mcp.html
 

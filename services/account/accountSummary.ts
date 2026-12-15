@@ -8,6 +8,13 @@ const PLAN_TITLES: Record<string, string> = {
   agency: 'Agency',
 };
 
+/** Who Settings should name. Email wins. Telegram has no web email. */
+export function signedInAccountLine(email: string | null, telegram: boolean): string {
+  if (email) return `Signed in as ${email}`;
+  if (telegram) return 'Signed in with Telegram.';
+  return 'You are not signed in.';
+}
+
 export function planTitle(plan: string | null | undefined): string {
   const key = (plan || 'free').toLowerCase();
   return PLAN_TITLES[key] || key;

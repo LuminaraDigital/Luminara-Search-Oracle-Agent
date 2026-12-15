@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
 import { createSqliteD1 } from './helpers/sqliteD1';
-import { checksLeftLine, planDetailLine, planTitle } from '../services/account/accountSummary';
+import { checksLeftLine, planDetailLine, planTitle, signedInAccountLine } from '../services/account/accountSummary';
 import { handleSignIn } from '../worker/authCredentialGateway';
 import { upsertAppUser } from '../worker/userStore';
 import { sha256Hex } from '../worker/workerUtils';
@@ -97,6 +97,9 @@ describe('account summary copy', () => {
     expect(planDetailLine('free')).toBe('Free plan. No renewal.');
     expect(planDetailLine('starter', Date.UTC(2026, 9, 22))).toContain('30 days');
     expect(planDetailLine('starter', Date.UTC(2026, 9, 22))).toContain('does not renew');
+    expect(signedInAccountLine('ada@example.com', false)).toBe('Signed in as ada@example.com');
+    expect(signedInAccountLine(null, true)).toBe('Signed in with Telegram.');
+    expect(signedInAccountLine(null, false)).toBe('You are not signed in.');
   });
 });
 

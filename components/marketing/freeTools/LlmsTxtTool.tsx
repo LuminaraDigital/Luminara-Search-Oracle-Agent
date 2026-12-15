@@ -8,15 +8,15 @@ const MAX_LINKS = 12;
 type PageRow = LlmsLink & { id: number };
 
 const STARTER_LINKS: PageRow[] = [
-  { id: 0, title: 'Sell with us', url: 'https://www.example.com.au/sell', note: 'How we sell, our fees, and how to book an appraisal' },
-  { id: 1, title: 'Hawthorn suburb guide', url: 'https://www.example.com.au/suburbs/hawthorn', note: 'Recent sales, schools and transport' },
-  { id: 2, title: 'Contact', url: 'https://www.example.com.au/contact', note: 'Office address, phone and opening hours' },
+  { id: 0, title: '', url: '', note: '' },
+  { id: 1, title: '', url: '', note: '' },
+  { id: 2, title: '', url: '', note: '' },
 ];
 
 export const LlmsTxtTool: React.FC<{ onCopied: () => void }> = ({ onCopied }) => {
-  const [siteName, setSiteName] = useState('Example Realty');
-  const [summary, setSummary] = useState('Independent real estate agency selling and leasing homes in Hawthorn, Kew and Camberwell.');
-  const [details, setDetails] = useState('Family owned since 2004. We publish a suburb guide for every suburb we sell in.');
+  const [siteName, setSiteName] = useState('');
+  const [summary, setSummary] = useState('');
+  const [details, setDetails] = useState('');
   const [heading, setHeading] = useState('Key pages');
   const [links, setLinks] = useState<PageRow[]>(STARTER_LINKS);
   const nextId = useRef(STARTER_LINKS.length);

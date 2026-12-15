@@ -3,6 +3,7 @@
  * Never map Oracle ValidatorFinding into this board.
  */
 import type { AuditFinding, FindingWorkStatus } from '../agentCore/types';
+import { isOrganizationEntityType } from './brandName';
 import { findingStableKey } from './findingStableKey';
 import { workerFetchWithAuthRetry, apiBase } from '../apiClient';
 import { noteWorkspaceDirty } from '../sync/workspaceSyncService';
@@ -173,6 +174,20 @@ export function isServerFindingId(id: string | undefined): boolean {
   return !!id && /^fnd_[0-9a-f]{24}$/.test(id);
 }
 
+function crewStableKey(domain: string, f: AuditFinding): string {
+  return f.stableKey || findingStableKey(domain, f.category, f.title);
+}
+
+/**
+ * The board rows one run itself reported, matched on the keys ingestCrewFindings gives its findings.
+ * The board keeps older rows for the domain; they are left out here. A row keeps the board's status.
+ */
+export function boardRowsForRun(board: BoardFinding[], runFindings: unknown[], domain: string): BoardFinding[] {
+  const d = normalizeDomain(domain);
+  const keys = new Set(runFindings.filter(isCrewAuditFinding).map((f) => crewStableKey(d, f)));
+  return board.filter((row) => keys.has(row.stableKey));
+}
+
 /** Map crew AuditFinding[] into board rows (local + optional remote upsert). */
 export async function ingestCrewFindings(opts: {
   domain: string;
@@ -183,7 +198,7 @@ export async function ingestCrewFindings(opts: {
   const domain = normalizeDomain(opts.domain);
   const auditRunId = opts.auditRunId || `local_${Date.now().toString(36)}`;
   const mapped: BoardFinding[] = opts.findings.filter(isCrewAuditFinding).map((f) => {
-    const stableKey = f.stableKey || findingStableKey(domain, f.category, f.title);
+    const stableKey = crewStableKey(domain, f);
     return {
       id: f.id || stableKey,
       domain,
@@ -257,13 +272,50 @@ export async function ingestCrewFindings(opts: {
   return merged;
 }
 
+function recordedTypeList(text: string): string[] {
+  const match = /Tags on the page:\s*([\s\S]+?)(?:\.\s+[A-Z]|\.\s*$|$)/i.exec(text);
+  if (!match) return [];
+  return match[1]
+    .split(/,|\band\b/i)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && part.toLowerCase() !== 'none');
+}
+
+function evidenceText(row: BoardFinding): string {
+  const evidence = row.evidence;
+  const how = evidence && typeof evidence === 'object' && 'howWeKnowItFailed' in evidence
+    ? evidence.howWeKnowItFailed
+    : '';
+  return `${row.description || ''}\n${typeof how === 'string' ? how : ''}`;
+}
+
+/**
+ * A stored critical identity card whose recorded tags now pass.
+ * shortcut: a card with no "Tags on the page" sentence stays until the next audit. This read has no page HTML.
+ */
+function orgMissResolvedOnRead(row: BoardFinding): boolean {
+  const criticalOrg = row.severity === 'critical'
+    && (row.id === 'finding-schema-org' || /^(Missing Organization|Organization markup is not on)\b/i.test(row.title || ''));
+  if (!criticalOrg) return false;
+  const types = recordedTypeList(evidenceText(row));
+  if (types.length === 0) return false;
+  return types.some((type) => isOrganizationEntityType(type));
+}
+
 export function listLocalFindings(domain: string): BoardFinding[] {
   const local = readLocal(domain);
-  if (local.length) return local;
-  const saved = readBag()[normalizeDomain(domain)];
+  const saved = local.length ? local : readBag()[normalizeDomain(domain)];
   if (!saved?.length) return [];
-  writeLocal(domain, saved);
-  return saved;
+  const visible = saved.filter((row) => !orgMissResolvedOnRead(row));
+  // Write the shorter list back so the session copy and the shared bag agree.
+  // Does not schedule a workspace push. The remote copy waits for the next audit.
+  if (visible.length !== saved.length) {
+    writeLocal(domain, visible);
+    writeBag(domain, visible);
+  } else if (!local.length) {
+    writeLocal(domain, saved);
+  }
+  return visible;
 }
 
 /** Updates the board in place and marks the workspace dirty. It does not PATCH the findings API. */

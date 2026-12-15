@@ -429,12 +429,15 @@ export async function signUpWithEmail(
 /**
  * Sign in via Worker (rate-limited Identity Toolkit), then hydrate the client SDK.
  */
+export type SignInPhase = 'checking' | 'opening';
+
 export async function signInWithEmail(
   email: string,
   password: string,
-  opts?: { keepSignedIn?: boolean },
+  opts?: { keepSignedIn?: boolean; onPhase?: (phase: SignInPhase) => void },
 ): Promise<User> {
   await applyAuthPersistence(opts?.keepSignedIn ?? false);
+  opts?.onPhase?.('checking');
   const gated = await workerCredential('/api/auth/sign-in', email, password);
   if (!gated.ok) {
     if (!shouldFallbackToBrowserSdk(gated)) {
@@ -442,6 +445,7 @@ export async function signInWithEmail(
     }
     return hydrateClientSession(email, password);
   }
+  opts?.onPhase?.('opening');
   return hydrateClientSession(email, password);
 }
 

@@ -8,7 +8,7 @@
  */
 
 import { AuditFinding, CodeRemediationPatch, ScrapedPageEvidence, SerpEvidenceItem } from './types';
-import { isOrganizationEntityType } from '../audit/brandName';
+import { schemaDeclaresOrganization } from '../audit/brandName';
 
 export interface CriticVerificationResult {
   verifiedFindings: AuditFinding[];
@@ -38,7 +38,9 @@ export class CriticReflectionEngine {
         if (s.type) rawSchemaTypes.add(s.type.toLowerCase().trim());
       });
     });
-    const orgTypePresent = [...rawSchemaTypes].some((type) => isOrganizationEntityType(type));
+    const orgTypePresent = scrapedPages.some((page) =>
+      page.schemasFound.some((schema) => schemaDeclaresOrganization(schema)),
+    );
 
     // Collect all raw text lowercase for keyword checking
     const fullScrapedText = scrapedPages.map((p) => p.rawTextSnippet.toLowerCase()).join(' ');

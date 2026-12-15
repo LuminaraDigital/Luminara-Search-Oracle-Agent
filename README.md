@@ -100,7 +100,7 @@ for the app:
 | GEO | scoring rules, AI search, content quality |
 | Lenses (optional) | Local business, Online store, Content quality, Structured data, Search experience |
 
-Reports carry a Health Score (0-100) with the playbook weights, Critical / High / Medium / Low findings,
+Reports do not carry a blended or composite score. Findings are labelled Measured, Estimated or Not measured, are evidence-labelled, and invent no scores. Reports include Critical / High / Medium / Low findings,
 and for every recommendation a "how we'd know it failed" check and a leading indicator. Deprecation rules
 (no HowTo schema, FAQPage earns no rich result, INP not FID) are enforced in the prompt. Anything not
 observable from the scrape and search evidence is reported as "not measured".
@@ -146,9 +146,26 @@ Key files: [`App.tsx`](App.tsx) (shell and routing), [`electron/`](electron/) (W
 
 Secrets never belong in git. Use `.env` / `.dev.vars` (gitignored) and `wrangler secret put` for production. GitHub secret scanning, push protection, Dependabot security updates, and branch protection on `main` are enabled. Local hooks and CI run `secrets:check` as a second line of defense. After clone, run `npm install` once so hooks install.
 
+## Orbit
+
+Orbit is the redesigned Luminara app: Home, Teammates and an Inbox where connected agents ask for your OK, with the same cards in the Telegram bot and the desktop tray. Every part sits behind a Worker switch (`wrangler.jsonc`), so it can be turned on one layer at a time.
+
+| Switch | What it turns on | Staging | Production |
+| --- | --- | --- | --- |
+| `ORBIT_SHELL` | The Orbit app shell for web accounts created on or after `ORBIT_SHELL_SINCE` | on | on |
+| `ORBIT_SHELL_SINCE` | First day (UTC) of account creation that gets Orbit | 2026-12-10 | 2026-12-10 |
+| `ORBIT_STAGE` | The mission-control stage, command bar, week tiles and decision cards on Home (needs the shell) | on | off |
+| `ORBIT_ACTIVITY` | `GET /api/activity`, the Home feed | on | off |
+| `ORBIT_TELEGRAM` | Orbit in the Telegram Mini App, `/home` and approval pushes (needs the shell) | on | off |
+| `ORBIT_ANDROID` | The Android Orbit app (needs `ORBIT_ACTIVITY`) | on | off |
+| `ORBIT_RULES` | Per-project approval rules; run migration 0073 first | off | off |
+
+How to check it by hand: [`docs/verify/orbit.md`](docs/verify/orbit.md). The shared card format: [`shared/README.md`](shared/README.md). The desktop tray and notifications: [`docs/desktop.md`](docs/desktop.md).
+
 ## Reliability and quality
 
 - **CI on every PR and push:** secrets scan, env schema validation, typecheck, ESLint, Vitest with coverage thresholds, `npm audit`, production build, bundle secret-leak guard, smoke dry-run, Wrangler staging/production dry-run.
+- **Scoped API keys & Device CLI:** Free (`20` RPM, daily quota) and paid (`60`/`180`/`600` RPM, monthly USD hosted caps) `lm_live_*` keys plus `npm run cli -- login` (`RFC 8628` `/device` approval UI) and opt-in clean-room telemetry (`opt_in` OFF by default). Verify recipe: [`docs/verify/unified-api-flywheel.md`](docs/verify/unified-api-flywheel.md).
 - **Protected `main`:** pull requests required; force pushes and branch deletion blocked; CI status check required.
 - **Hosted Worker:** staging and production deploy workflows with live verification; see `.github/workflows/deploy-cloudflare.yml`.
 - **Honesty gates:** Labs and simulated metrics are labeled in the UI; audits report `not measured` when evidence is missing.
@@ -167,7 +184,7 @@ npx wrangler kv namespace create LUMINARA_KV      # paste the id into wrangler.j
 npx wrangler secret put BOT_TOKEN                 # from @BotFather
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET   # any long random string
 npx wrangler secret put GROQ_API_KEY              # hosted keys are optional; add the ones you offer
-npx wrangler secret put TAVILY_API_KEY
+npx wrangler secret put TAVILY_API_KEY            # free-check answer sample. Set FREE_AI_SAMPLE_DAILY_BUDGET=0 to pause it.
 npx wrangler secret put FIRECRAWL_API_KEY
 npm run deploy
 ```

@@ -14,6 +14,10 @@ describe('isChunkLoadError', () => {
     expect(isChunkLoadError(new Error('Importing a module script failed.'))).toBe(true);
   });
 
+  it('detects a lazy chunk whose stylesheet is gone after a deploy', () => {
+    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/OrbitShell-GdyagCgN.css'))).toBe(true);
+  });
+
   it('ignores unrelated errors', () => {
     expect(isChunkLoadError(new Error('Buffer is not defined'))).toBe(false);
     expect(isChunkLoadError(null)).toBe(false);

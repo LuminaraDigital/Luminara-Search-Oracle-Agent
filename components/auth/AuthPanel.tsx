@@ -4,6 +4,7 @@ import {
   subscribeFirebaseUser,
   signUpWithEmail,
   signInWithEmail,
+  type SignInPhase,
   signInWithGoogle,
   resetPasswordWithEmail,
   signOutFirebase,
@@ -22,6 +23,14 @@ import { DEFAULT_INDUSTRY_ID, parseIndustryId } from '../../services/industries/
 import { rememberIndustryChoice, saveAccountIndustry } from '../../services/industries/industryClient';
 
 export type AuthMode = 'signin' | 'signup';
+
+/** Button copy while email sign-in waits on the worker, then on opening the session. */
+export function signInButtonLabel(busy: boolean, phase: SignInPhase | null, mode: AuthMode): string {
+  if (!busy) return mode === 'signup' ? 'Create free account' : 'Sign in';
+  if (phase === 'opening') return 'Password accepted. Opening your account.';
+  if (phase === 'checking') return 'Checking your password.';
+  return 'Working...';
+}
 
 const GoogleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
@@ -97,6 +106,7 @@ export const AuthPanel: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<SignInPhase | null>(null);
   const [userLabel, setUserLabel] = useState<string | null>(null);
   const [linkConfirmOpen, setLinkConfirmOpen] = useState(false);
   const configured = isFirebaseConfigured();
@@ -121,6 +131,7 @@ export const AuthPanel: React.FC<{
       setError(friendlyFirebaseError(e));
     } finally {
       setBusy(false);
+      setPhase(null);
     }
   };
 
@@ -238,7 +249,8 @@ export const AuthPanel: React.FC<{
       });
     } else {
       void run(async () => {
-        await signInWithEmail(trimmedEmail, password, { keepSignedIn });
+        setPhase('checking');
+        await signInWithEmail(trimmedEmail, password, { keepSignedIn, onPhase: setPhase });
       });
     }
   };
@@ -412,9 +424,10 @@ export const AuthPanel: React.FC<{
         <button
           type="submit"
           disabled={busy}
+          aria-live="polite"
           className="lx-btn lx-btn-gold w-full disabled:opacity-50 disabled:pointer-events-none"
         >
-          {busy ? 'Working...' : mode === 'signup' ? 'Create free account' : 'Sign in'}
+          {signInButtonLabel(busy, phase, mode)}
         </button>
       </form>
 

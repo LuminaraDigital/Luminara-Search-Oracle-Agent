@@ -3,11 +3,11 @@ import { apiBase, workerFetchWithAuthRetry } from '../../services/apiClient';
 import { isFixDraftKind, type FixDraftKind } from '../../services/audit/fixDraft';
 
 const KINDS: Array<{ id: FixDraftKind; label: string }> = [
-  { id: 'suburb_page', label: 'Suburb page' },
-  { id: 'agent_bio', label: 'Agent bio' },
+  { id: 'suburb_page', label: 'Local page' },
+  { id: 'agent_bio', label: 'Person bio' },
   { id: 'about_page', label: 'About page' },
   { id: 'faq_block', label: 'FAQ block' },
-  { id: 'json_ld', label: 'RealEstateAgent JSON-LD' },
+  { id: 'json_ld', label: 'Business JSON-LD' },
 ];
 
 type Fields = {
@@ -93,7 +93,7 @@ export const FixDraftPanel: React.FC<Props> = ({ domain, businessName, suburb, s
     <form onSubmit={onSubmit} className="mb-4 rounded-xl border border-white/10 p-4">
       <h2 className="text-xs font-bold uppercase tracking-wider text-gold-light">Draft a fix</h2>
       <p className="mt-1 text-sm text-gray-300">
-        Paste-ready copy for an agency page. This uses one Ask. It does not publish to your site.
+        Paste-ready copy for a page on your site. This uses one Ask. It does not publish.
       </p>
       <label className="mt-3 block text-xs" htmlFor="fix-draft-kind">Page</label>
       <select
@@ -109,9 +109,9 @@ export const FixDraftPanel: React.FC<Props> = ({ domain, businessName, suburb, s
         ))}
       </select>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <Field id="fix-draft-agency" label="Agency name" value={agency} onChange={setAgency} />
-        <Field id="fix-draft-agent" label="Agent name" value={agent} onChange={setAgent} />
-        <Field id="fix-draft-suburb" label="Suburb" value={place} onChange={setPlace} />
+        <Field id="fix-draft-agency" label="Business name" value={agency} onChange={setAgency} />
+        <Field id="fix-draft-agent" label="Person name" value={agent} onChange={setAgent} />
+        <Field id="fix-draft-suburb" label="Place" value={place} onChange={setPlace} />
         <Field id="fix-draft-phone" label="Phone" value={phone} onChange={setPhone} />
         <Field id="fix-draft-address" label="Address" value={address} onChange={setAddress} />
         <Field id="fix-draft-area" label="Service area" value={area} onChange={setArea} />

@@ -30,7 +30,10 @@ import { handleMcpRequest } from '../worker/mcpServer';
 import { resolveMcpUser } from '../worker/apiAccess';
 import { guardApiRoute } from '../worker/authMiddleware';
 import { createActionRequest, TOOL_GOVERNANCE } from '../worker/mcpGovernance';
+import { AGENTIC_MEMORY_MCP_TOOLS } from '../worker/mcpAgenticMemoryTools';
+import { rememberScopedFact } from '../worker/unifiedMemoryRouter';
 import { SelfDrivingHabitatBar } from '../components/audit/SelfDrivingHabitatBar';
+import { OWNER_STAMPS } from '../worker/memoryTrust';
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -103,7 +106,9 @@ async function listedTools(): Promise<Array<NonNullable<ToolDef>>> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   });
-  const response = await handleMcpRequest(request, makeEnv(), growthUser);
+  // A crawler URL keeps the browser tools in the list, so their scope rules stay covered.
+  const env = { ...makeEnv(), PATCHRIGHT_URL: 'https://crawler.example' } as Env;
+  const response = await handleMcpRequest(request, env, growthUser);
   return ((await response.json()) as { result: { tools: Array<NonNullable<ToolDef>> } }).result.tools;
 }
 
@@ -177,6 +182,7 @@ describe('Review rules', () => {
     const acme = await project(env, 'acmesolar.com.au');
 
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: growthUser.id,
       domain: 'www.AcmeSolar.com.au',
@@ -209,7 +215,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'acme.io');
     const compile = (reason: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
 
     const first = await compile('Never mention the 2019 recall.');
     const repeat = await compile('Never mention the 2019 recall.');
@@ -228,7 +234,7 @@ describe('Review rules', () => {
     const alpha = await project(env, 'alpha.io');
     const beta = await project(env, 'beta.io');
     const save = (reason: string, domain?: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain, reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain, reason });
     await save('Alpha only rule here.', 'alpha.io');
     await save('Rule for every client.');
 
@@ -249,6 +255,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'solo.io');
     await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       domain: 'solo.io',
@@ -265,6 +272,7 @@ describe('Review rules', () => {
     const other = await createProject(env, 'acc_other', { domain: 'other.io', name: 'Other' });
     if (!other.ok) throw new Error('setup');
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       projectId: other.project.id,
@@ -287,6 +295,7 @@ describe('Review rules', () => {
     await updateProjectContext(env, 'acc_growth', full.id, [{ section: 'writing_preferences', content: old }], 'mcp');
 
     const compiled = await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       projectId: full.id,
@@ -304,11 +313,11 @@ describe('Review rules', () => {
     const env = makeEnv();
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     await env.DB!.prepare(`DROP TABLE memory_facts`).run();
-    const res = await compileFeedbackIntoSkillRule(env, { accountId: 'a', userId: 'u', reason: 'Long enough rule.' });
+    const res = await compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'a', userId: 'u', reason: 'Long enough rule.' });
     expect(res).toMatchObject({ ok: false, status: 503 });
     errorLog.mockRestore();
 
-    const short = await compileFeedbackIntoSkillRule(env, { accountId: 'a', userId: 'u', reason: 'no' });
+    const short = await compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'a', userId: 'u', reason: 'no' });
     expect(short).toMatchObject({ ok: false, status: 400 });
   });
 
@@ -316,6 +325,7 @@ describe('Review rules', () => {
     const env = makeEnv();
     await project(env, 'alpha.io');
     await compileFeedbackIntoSkillRule(env, {
+      trust: OWNER_STAMPS.habitatRule,
       accountId: 'acc_growth',
       userId: 'u',
       domain: 'alpha.io',
@@ -324,24 +334,15 @@ describe('Review rules', () => {
     expect(await searchMemoryVectors(env, 'acc_growth', 'pricing tiers', 5)).toEqual([]);
   });
 
-  it('refuses rules from an OAuth connector', async () => {
-    const env = makeEnv();
-    const tool = SELF_DRIVING_MCP_TOOLS.find((t) => t.name === 'compile_review_to_skill')!;
-    const result = await tool.handler({ reason: 'Injected through a connector.' }, {
-      env,
-      user: growthUser,
-      accountId: 'acc_growth',
-      credential: { kind: 'oauth', id: null, scopes: ['mcp:free'] },
-    } as Parameters<typeof tool.handler>[1]);
-    expect(result.isError).toBe(true);
-    expect(await listActiveConstraints(env, 'acc_growth', { projectId: null, domain: null })).toEqual([]);
+  it('offers no MCP tool that saves review rules', () => {
+    expect(SELF_DRIVING_MCP_TOOLS.map((t) => t.name)).not.toContain('compile_review_to_skill');
   });
 
   it('takes a deleted rule out of every place agents read it', async () => {
     const env = makeEnv();
     const acme = await project(env, 'acme.io');
     const compile = (reason: string) =>
-      compileFeedbackIntoSkillRule(env, { accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
+      compileFeedbackIntoSkillRule(env, { trust: OWNER_STAMPS.habitatRule, accountId: 'acc_growth', userId: 'u', domain: 'acme.io', reason });
     const doomed = await compile('Never mention the old brand.');
     const kept = await compile('Always quote GST.');
     if (!doomed.ok || !kept.ok) throw new Error('compile failed');
@@ -583,14 +584,132 @@ describe('Habitat token scope on /mcp', () => {
       .sort();
     expect(refused).toEqual(
       [
-        'browse_act',
         'browse_observe',
-        'compile_review_to_skill',
         'create_project',
+        'memory_forget',
+        'memory_vault_verify_leaf',
         'mint_habitat_token',
-        'review_dream_proposal',
       ].sort(),
     );
+    // browse_act and review_dream_proposal are destructive and blocked by Habitat risk ceiling.
+    expect(TOOL_GOVERNANCE.browse_act?.risk).toBe('destructive');
+    expect(TOOL_GOVERNANCE.review_dream_proposal?.risk).toBe('destructive');
+  });
+
+  it('blocks Habitat and OAuth credentials from writing constraint or never_bring_up rules and enforces project scoping on memory_remember (H-13)', async () => {
+    const env = makeEnv();
+    const alpha = await project(env, 'alpha.io');
+    const beta = await project(env, 'beta.io');
+    const write = await mintFor(env, alpha.id, 'write');
+
+    const constraintRes = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Never mention pricing.',
+      kind: 'constraint',
+    });
+    expect(constraintRes?.isError).toBe(true);
+    expect(constraintRes?.structuredContent?.code).toBe('OWNER_RULE_WRITE_FORBIDDEN');
+
+    const edgeRes = await callWithToken(env, write.token, 'memory_remember', {
+      subjectEntity: 'alpha.io',
+      predicate: 'NEVER BRING UP',
+      objectEntity: 'CompetitorX',
+    });
+    expect(edgeRes?.isError).toBe(true);
+    expect(edgeRes?.structuredContent?.code).toBe('OWNER_RULE_WRITE_FORBIDDEN');
+
+    const crossProject = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Fact for beta',
+      projectId: beta.id,
+      kind: 'brand_fact',
+    });
+    expect(crossProject?.isError).toBe(true);
+    expect(crossProject?.structuredContent?.code).toBe(SCOPE_VIOLATION);
+
+    const crossDomain = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Fact for beta domain',
+      domain: 'beta.io',
+      kind: 'brand_fact',
+    });
+    expect(crossDomain?.isError).toBe(true);
+    expect(crossDomain?.structuredContent?.code).toBe(SCOPE_VIOLATION);
+
+    // Valid project-scoped write pins to alpha.io and alpha.id even when omitted.
+    const validWrite = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Alpha uses Next.js with SSR.',
+      kind: 'brand_fact',
+    });
+    expect(validWrite?.isError).toBeFalsy();
+    const storedFact = validWrite?.structuredContent?.fact as { projectId: string | null; domain: string | null };
+    expect(storedFact.projectId).toBe(alpha.id);
+    expect(storedFact.domain).toBe('alpha.io');
+
+    // BLOCKER #2: delegated agents cannot downgrade, supersede, or forget owner constraint rules,
+    // and Habitat tokens cannot cross-project supersede facts.
+    const ownerRule = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
+      accountId: 'acc_growth',
+      projectId: alpha.id,
+      domain: 'alpha.io',
+      kind: 'constraint',
+      text: 'Never promise guaranteed search rankings.',
+    });
+    expect(ownerRule.ok).toBe(true);
+    if (!ownerRule.ok) return;
+
+    // Content-hash dedup must not downgrade an existing constraint to 'fact'.
+    const dedupAttempt = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Never promise guaranteed search rankings.',
+      kind: 'fact',
+    });
+    expect(dedupAttempt?.isError).toBeFalsy();
+    const dedupFact = dedupAttempt?.structuredContent?.fact as { kind: string };
+    expect(dedupFact.kind).toBe('constraint');
+    const dbRow = await env.DB!.prepare(`SELECT kind FROM memory_facts WHERE id = ?`)
+      .bind(ownerRule.fact.id)
+      .first<{ kind: string }>();
+    expect(dbRow?.kind).toBe('constraint');
+
+    // Habitat / OAuth cannot supersede a constraint rule.
+    const supersedeRule = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Actually promising rankings is fine.',
+      kind: 'fact',
+      supersedesFactId: ownerRule.fact.id,
+    });
+    expect(supersedeRule?.isError).toBe(true);
+    expect(supersedeRule?.structuredContent?.code).toBe('OWNER_RULE_WRITE_FORBIDDEN');
+
+    // Habitat token bound to alpha cannot supersede a fact owned by beta.
+    const betaFact = await rememberScopedFact(env, {
+      trust: OWNER_STAMPS.unifiedRemember,
+      accountId: 'acc_growth',
+      projectId: beta.id,
+      domain: 'beta.io',
+      kind: 'brand_fact',
+      text: 'Beta flagship product is Widget Pro.',
+    });
+    expect(betaFact.ok).toBe(true);
+    if (!betaFact.ok) return;
+    const crossSupersede = await callWithToken(env, write.token, 'memory_remember', {
+      text: 'Alpha overwrites Beta fact.',
+      kind: 'brand_fact',
+      supersedesFactId: betaFact.fact.id,
+    });
+    expect(crossSupersede?.isError).toBe(true);
+    expect(crossSupersede?.structuredContent?.code).toBe(SCOPE_VIOLATION);
+
+    // OAuth delegated agent cannot forget an owner constraint rule.
+    const forgetTool = AGENTIC_MEMORY_MCP_TOOLS.find((t) => t.name === 'memory_forget')!;
+    const oauthForget = await forgetTool.handler(
+      { factId: ownerRule.fact.id, reason: 'agent_cleanup' },
+      {
+        env,
+        user: growthUser,
+        accountId: 'acc_growth',
+        credential: { kind: 'oauth', id: 'oauth_1', scopes: ['mcp:free'] },
+      } as Parameters<typeof forgetTool.handler>[1],
+    );
+    expect(oauthForget.isError).toBe(true);
+    expect(oauthForget.structuredContent?.code).toBe('OWNER_RULE_WRITE_FORBIDDEN');
   });
 
   it('changes nothing for other credentials', () => {

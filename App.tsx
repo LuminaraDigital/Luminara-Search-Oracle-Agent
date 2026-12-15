@@ -12,7 +12,7 @@ import { resolveTelegramStart } from './services/telegram/startParam';
 import { parseReferralStartParam } from './services/referrals/rules';
 import { holdPendingReferral } from './services/referrals/pendingReferral';
 import { claimStoredReferral } from './services/referrals/referralClient';
-import { resolveHostedScoutRail } from './services/audit/hostedScoutRail';
+import { isGuestAuditLoginDetail, resolveHostedScoutRail } from './services/audit/hostedScoutRail';
 import { resolveContinuumIdeaId, continuumEventForViewChange } from './services/ideaScout/continuum';
 import { ChatComposer, ChatTranscript } from './components/chat/DeferredChat';
 import Waveform from './components/Waveform';
@@ -32,14 +32,18 @@ import { pullWorkspaceOnLogin, noteWorkspaceDirty, clearLocalWorkspace, saveWork
 import { brandMemoryVaultService } from './services/memory/brandMemoryVaultService';
 import { PremiumAtmosphere } from './components/ui/PremiumAtmosphere';
 import { lazyWithReload } from './utils/lazyWithReload';
-import { isDesktopShell } from './services/desktop/desktopShell';
+import { isDesktopShell, isDesktopSurface } from './services/desktop/desktopShell';
+import { DesktopExternalLinks } from './components/desktop/DesktopExternalLinks';
+import { CONTACT_URL, FAQ_URL } from './services/marketing/platformSurfaces';
 import { productTelemetry } from './services/analytics/productTelemetry';
 import { draftPersistenceService, DRAFT_KEYS } from './services/state/draftPersistenceService';
 import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } from './services/apiClient';
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
+import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
 import { entitlementsFor } from './services/plans/planEntitlements';
+import { fetchAccountMemory, NO_ACCOUNT_MEMORY, rememberFromMessage, type AccountMemoryContext } from './services/memory/accountMemoryClient';
 import { hasPersistedAuthSession } from './services/auth/firebaseIdToken';
 import type { AuditHandoff } from './services/activation/auditHandoff';
 import { MarketingChromeContext, type MarketingChrome } from './components/marketing/marketingChrome';
@@ -54,11 +58,14 @@ import {
   resumePendingCardCheckout,
 } from './components/paywall/pendingCardCheckout';
 import { labsVisible } from './services/ui/labsAccess';
+import { useOrbitShell } from './services/orbit/useOrbitShell';
 
 // Lazy-loaded secondary pages & views to keep the landing page and app shell ultra-lean.
 // lazyWithReload recovers from post-deploy hashed chunk misses with one full page reload.
+const OrbitShell = lazyWithReload(() => import('./components/orbit/OrbitShell').then(m => ({ default: m.OrbitShell })));
 const LegalPage = lazyWithReload(() => import('./components/LegalPage').then(m => ({ default: m.LegalPage })));
 const DeleteAccountPage = lazyWithReload(() => import('./components/DeleteAccountPage').then(m => ({ default: m.DeleteAccountPage })));
+const DeviceApprovePage = lazyWithReload(() => import('./components/auth/DeviceApprovePage').then(m => ({ default: m.DeviceApprovePage })));
 const HelpPage = lazyWithReload(() => import('./components/help/HelpPage').then(m => ({ default: m.HelpPage })));
 const NotFoundPage = lazyWithReload(() => import('./components/NotFoundPage').then(m => ({ default: m.NotFoundPage })));
 const SharedReportView = lazyWithReload(() => import('./components/audit/SharedReportView').then(m => ({ default: m.SharedReportView })));
@@ -70,6 +77,7 @@ const InfrastructurePage = lazyWithReload(() => import('./components/Infrastruct
 const IntelligencePage = lazyWithReload(() => import('./components/IntelligencePage'));
 const WhyLuminaraPage = lazyWithReload(() => import('./components/WhyLuminaraPage'));
 const SeoHubPage = lazyWithReload(() => import('./components/marketing/SeoHubPage'));
+const LearnPage = lazyWithReload(() => import('./components/marketing/LearnPage'));
 const FreeToolPage = lazyWithReload(() => import('./components/marketing/freeTools/FreeToolPage'));
 const PricingPage = lazyWithReload(() => import('./components/PricingPage'));
 const MethodologyPage = lazyWithReload(() => import('./components/MethodologyPage'));
@@ -90,6 +98,7 @@ const VisionView = lazyWithReload(() => import('./components/suite/VisionView').
 const TimesFMView = lazyWithReload(() => import('./components/suite/TimesFMView').then(m => ({ default: m.TimesFMView })));
 const OracleMindView = lazyWithReload(() => import('./components/suite/OracleMindView').then(m => ({ default: m.OracleMindView })));
 const EnquiryDeskView = lazyWithReload(() => import('./components/suite/EnquiryDeskView').then(m => ({ default: m.EnquiryDeskView })));
+const BrowserVMView = lazyWithReload(() => import('./components/suite/BrowserVMView').then(m => ({ default: m.BrowserVMView })));
 const ArchyHarnessView = lazyWithReload(() => import('./components/harness/ArchyHarnessView').then(m => ({ default: m.ArchyHarnessView })));
 const OmnibarModal = lazyWithReload(() => import('./components/harness/OmnibarModal').then(m => ({ default: m.OmnibarModal })));
 const ApiKeyModal = lazyWithReload(() => import('./components/ApiKeyModal').then(m => ({ default: m.ApiKeyModal })));
@@ -114,19 +123,22 @@ const MARKETING_VIEWS = new Set<AppView>([
   AppView.WHY_US,
   AppView.COMPARE,
   AppView.FREE_TOOLS,
+  AppView.LEARN,
   AppView.PRICING,
   AppView.METHODOLOGY,
   AppView.WHITE_PAPER,
   AppView.SAMPLE_REPORT,
 ]);
-/** Views whose page comes from the pathname: /compare/*, /best/*, /free-tools/*. */
-const PATH_DRIVEN_VIEWS = new Set<AppView>([AppView.COMPARE, AppView.FREE_TOOLS]);
+/** Views whose page comes from the pathname: /compare/*, /best/*, /free-tools/*, /learn/*. */
+const PATH_DRIVEN_VIEWS = new Set<AppView>([AppView.COMPARE, AppView.FREE_TOOLS, AppView.LEARN]);
 
 interface SendOptions {
   /** Short text to show in the user bubble instead of the full prompt. */
   displayContent?: string;
   /** Skip the live SERP lookup for this turn. */
   skipSearch?: boolean;
+  /** Most of the message was pasted into the composer, so it is not stored as the owner's own words. */
+  pasted?: boolean;
 }
 
 import { parseUrlSwapRoute, type UrlSwapRouteParams } from './utils/urlSwapRouting';
@@ -138,9 +150,11 @@ import {
   resolveAppView,
   urlForView,
 } from './utils/marketingRoutes';
+import { bindAppLocation } from './utils/appLocation';
 import { applyDocumentMetaForView } from './services/marketing/documentMeta';
 import { hubPageForPath } from './services/marketing/seoHubPages';
 import { FREE_TOOLS_PATH, freeToolsPageForPath } from './services/marketing/freeTools';
+import { LEARN_PATH, learnPageForPath } from './services/marketing/learnPages';
 
 const viewFromLocation = (): AppView | null => {
   if (typeof window === 'undefined') return null;
@@ -167,7 +181,7 @@ function readTelegramAuditUrl(): string | undefined {
 
 const App: React.FC = () => {
   const [inTelegram, setInTelegram] = useState(() => isInTelegram());
-  const [inDesktop] = useState(() => isDesktopShell());
+  const inDesktop = isDesktopSurface(inTelegram);
   const skipMarketing = inTelegram || inDesktop;
   const [view, setViewState] = useState<AppView>(() => {
     const fromLocation = viewFromLocation();
@@ -235,6 +249,11 @@ const App: React.FC = () => {
     }
   });
   const [loginWallMode, setLoginWallMode] = useState<'signin' | 'signup' | null>(null);
+  const [guestAuditWall, setGuestAuditWall] = useState(false);
+  const openLoginWallMode = (mode: 'signin' | 'signup' | null, guestAudit = false) => {
+    setGuestAuditWall(mode !== null && guestAudit);
+    setLoginWallMode(mode);
+  };
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -389,6 +408,8 @@ const App: React.FC = () => {
   const [activeTool, setActiveTool] = useState<{ name: string; stage: string; output?: string } | null>(null);
   const [_headerSearch, setHeaderSearch] = useState('');
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const logoutRef = useRef(logoutToLanding);
+  logoutRef.current = logoutToLanding;
   const { requestConfirm, confirmModal } = useConfirm();
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
   const moreBtnContainerRef = useRef<HTMLDivElement>(null);
@@ -436,10 +457,11 @@ const App: React.FC = () => {
     const target = agentConnectTarget(window.location.search);
     if (!target || appAuth.loading) return;
     if (appAuth.authenticated) void resumeAgentConnect(target);
-    else setLoginWallMode('signin');
+    else openLoginWallMode('signin');
   }, [appAuth.loading, appAuth.authenticated]);
 
-  const mcpApprovalDialog = useMcpApproval(appAuth, () => setLoginWallMode('signin'));
+  const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
+  const orbit = useOrbitShell(appAuth, inTelegram);
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
   setAccountSignedIn(appAuth.loading ? null : appAuth.authenticated);
@@ -455,6 +477,7 @@ const App: React.FC = () => {
   // Dismiss login wall modal immediately when authenticated.
   useEffect(() => {
     if (!appAuth.authenticated || appAuth.loading || !loginWallMode) return;
+    setGuestAuditWall(false);
     setLoginWallMode(null);
     if (readPendingCardCheckout() || cardCheckoutInFlight()) {
       void resumePendingCardCheckout().then((result) => {
@@ -464,8 +487,10 @@ const App: React.FC = () => {
       });
       return;
     }
-    // Signing in from the Probe or from inside Instant Audit returns to the audit, not Home.
-    setView(viewAfterSignIn(auditHandoff?.url, view));
+    // Signing in from the Probe, Instant Audit, or CLI Device Auth keeps the user on that flow.
+    if (view !== AppView.DEVICE_APPROVE) {
+      setView(viewAfterSignIn(auditHandoff?.url, view));
+    }
   }, [appAuth.authenticated, appAuth.loading, loginWallMode, auditHandoff?.url, view]);
 
   // After sign-in, restore DNA / audits / keys / chat from the linked account workspace.
@@ -495,20 +520,28 @@ const App: React.FC = () => {
   useEffect(() => {
     const openSettings = () => setIsKeyModalOpen(true);
     const openLogin = (event: Event) => {
-      setLoginWallMode(applyLoginDetail(event instanceof CustomEvent ? event.detail : undefined));
+      const detail = event instanceof CustomEvent ? event.detail : undefined;
+      openLoginWallMode(applyLoginDetail(detail), isGuestAuditLoginDetail(detail));
     };
     const checkHash = () => {
       const h = window.location.hash.toUpperCase();
       if (h.includes('SETTINGS') || h.includes('KEYS')) openSettings();
+      if (h === '#SIGNIN') openLoginWallMode('signin');
+    };
+    const onSignOut = () => {
+      setIsKeyModalOpen(false);
+      void logoutRef.current();
     };
     checkHash();
     window.addEventListener('hashchange', checkHash);
     window.addEventListener('luminara-open-settings', openSettings);
     window.addEventListener('luminara-open-login', openLogin);
+    window.addEventListener('luminara-sign-out', onSignOut);
     return () => {
       window.removeEventListener('hashchange', checkHash);
       window.removeEventListener('luminara-open-settings', openSettings);
       window.removeEventListener('luminara-open-login', openLogin);
+      window.removeEventListener('luminara-sign-out', onSignOut);
     };
   }, []);
 
@@ -535,7 +568,7 @@ const App: React.FC = () => {
       // A plain Sign in from a marketing page must not replay an older Probe domain.
       setAuditHandoff(null);
     }
-    setLoginWallMode(mode);
+    openLoginWallMode(mode);
   };
 
   const loginWallModal = loginWallMode ? (
@@ -543,10 +576,11 @@ const App: React.FC = () => {
       auth={appAuth}
       initialMode={loginWallMode}
       forCardCheckout={readPendingCardCheckout() !== null}
+      forGuestAudit={guestAuditWall}
       isModal
       onClose={() => {
         clearPendingCardCheckout();
-        setLoginWallMode(null);
+        openLoginWallMode(null);
       }}
     />
   ) : null;
@@ -555,18 +589,19 @@ const App: React.FC = () => {
   const navSignedIn = marketingNavSignedIn(appAuth.loading, appAuth.authenticated, hasPersistedAuthSession());
   const marketingChrome: MarketingChrome = {
     links: [
-      { label: 'Why', onClick: () => setView(AppView.WHY_US), current: view === AppView.WHY_US },
-      { label: 'How it works', onClick: () => setView(AppView.INFRASTRUCTURE), current: view === AppView.INFRASTRUCTURE },
-      { label: 'AI', onClick: () => setView(AppView.INTELLIGENCE), current: view === AppView.INTELLIGENCE },
-      { label: 'Pricing', onClick: () => setView(AppView.PRICING), current: view === AppView.PRICING },
+      { label: 'Why', href: '/why', onClick: () => setView(AppView.WHY_US), current: view === AppView.WHY_US },
+      { label: 'How it works', href: '/how-it-works', onClick: () => setView(AppView.INFRASTRUCTURE), current: view === AppView.INFRASTRUCTURE },
+      { label: 'AI', href: '/ai', onClick: () => setView(AppView.INTELLIGENCE), current: view === AppView.INTELLIGENCE },
+      { label: 'Pricing', href: '/pricing', onClick: () => setView(AppView.PRICING), current: view === AppView.PRICING },
       // Path-driven view: no single view URL, so the link loads /free-tools like the footer link does.
-      { label: 'Free tools', onClick: () => window.location.assign(FREE_TOOLS_PATH), current: view === AppView.FREE_TOOLS },
+      { label: 'Free tools', href: FREE_TOOLS_PATH, onClick: () => window.location.assign(FREE_TOOLS_PATH), current: view === AppView.FREE_TOOLS },
+      { label: 'Learn', href: LEARN_PATH, onClick: () => window.location.assign(LEARN_PATH), current: view === AppView.LEARN },
     ],
     primaryCta: navSignedIn
-      ? { label: 'New audit', onClick: () => enterInstantAudit() }
+      ? { label: 'New audit', href: '/#instant_audit', onClick: () => enterInstantAudit() }
       : { label: 'Start free', onClick: () => openLoginWall('signup') },
     secondaryCta: navSignedIn
-      ? { label: 'Dashboard', onClick: () => enterApp(AppView.DASHBOARD) }
+      ? { label: 'Dashboard', href: '/#dashboard', onClick: () => enterApp(AppView.DASHBOARD) }
       : { label: 'Sign in', onClick: () => openLoginWall('signin') },
     onHome: () => setView(AppView.LANDING),
     userLabel: appAuth.authenticated ? appAuth.label || null : null,
@@ -655,22 +690,16 @@ const App: React.FC = () => {
       }
     };
 
-    const handleLocation = () => {
-      const h = window.location.hash.replace('#', '').toUpperCase();
-      if (h === 'SETTINGS' || h === 'INTEGRATIONS') {
-        setIsKeyModalOpen(true);
-        return;
-      }
-      const next = viewFromLocation();
-      if (next) {
-        applyContinuumForView(next);
+    const stopLocation = bindAppLocation({
+      openKeyModal: () => setIsKeyModalOpen(true),
+      readView: viewFromLocation,
+      currentView: () => viewRef.current,
+      showView: (next, withContinuum) => {
+        if (withContinuum) applyContinuumForView(next);
         setViewState(next);
-      }
-    };
-    // #settings / #integrations deep links open the key modal on first load too.
-    if (['SETTINGS', 'INTEGRATIONS'].includes(window.location.hash.replace('#', '').toUpperCase())) setIsKeyModalOpen(true);
-    window.addEventListener('hashchange', handleLocation);
-    window.addEventListener('popstate', handleLocation);
+      },
+      openProduct: setView,
+    });
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -678,10 +707,9 @@ const App: React.FC = () => {
       unsubRem();
       unsubAgent();
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('hashchange', handleLocation);
-      window.removeEventListener('popstate', handleLocation);
+      stopLocation();
     };
-  }, [applyContinuumForView]);
+  }, [applyContinuumForView, setView]);
 
   const liveServiceRef = useRef<{ start: () => Promise<void>; stop: () => Promise<void> } | null>(null);
 
@@ -789,6 +817,7 @@ const App: React.FC = () => {
         for await (const ev of streamOracleChat({
           message: content,
           history: history.map((h) => ({ role: h.role, content: h.content })),
+          pasted: opts.pasted,
           signal: controller.signal,
         })) {
           if (controller.signal.aborted) break;
@@ -839,11 +868,16 @@ const App: React.FC = () => {
         }
       }
 
+      // Account memory for every signed-in plan on the app's own chat path (the server Oracle
+      // reads and writes memory itself). Empty and skipped when the server has it switched off.
+      let accountMemory: Promise<AccountMemoryContext> = Promise.resolve(NO_ACCOUNT_MEMORY);
       if (!usedServerOracle && !controller.signal.aborted) {
         const { geminiService } = await import('./services/geminiService');
+        if (appAuth.authenticated) accountMemory = fetchAccountMemory(content);
         for await (const chunk of geminiService.streamQuery(content, mode, dna, {
           history,
           skipSearch: opts.skipSearch,
+          accountMemory: accountMemory.then((m) => m.block),
         })) {
           if (controller.signal.aborted) break;
 
@@ -872,6 +906,7 @@ const App: React.FC = () => {
         { question: content, stopped: controller.signal.aborted, skipSearch: opts.skipSearch },
         replyEffects,
       );
+      if ((await accountMemory).extract && !controller.signal.aborted) void rememberFromMessage(content, { pasted: opts.pasted });
     } catch (error: any) {
       console.error('Luminara Search Error:', error);
       const reason = error?.message || 'Unknown error';
@@ -956,9 +991,10 @@ const App: React.FC = () => {
   const marketingFullAudit = (handoff?: AuditHandoff) =>
     appAuth.authenticated ? enterInstantAudit(handoff) : openLoginWall('signup', handoff);
   const freeToolsPage = view === AppView.FREE_TOOLS ? freeToolsPageForPath(window.location.pathname) : null;
+  const learnRoute = view === AppView.LEARN ? learnPageForPath(window.location.pathname) : null;
 
   // A path-driven view without its page (e.g. a stray #compare hash) is Not Found, never a blank page.
-  if (view === AppView.NOT_FOUND || (PATH_DRIVEN_VIEWS.has(view) && !hubPage && !freeToolsPage)) {
+  if (view === AppView.NOT_FOUND || (PATH_DRIVEN_VIEWS.has(view) && !hubPage && !freeToolsPage && !learnRoute)) {
     return (
       <Suspense fallback={null}>
         <NotFoundPage onHome={() => setView(AppView.LANDING)} />
@@ -970,7 +1006,10 @@ const App: React.FC = () => {
     return (
       <Suspense fallback={<ViewLoader label="Loading document" />}>
         {introOverlay}
-        <LegalPage kind={view === AppView.PRIVACY ? 'privacy' : 'terms'} onBack={() => setView(skipMarketing ? AppView.DASHBOARD : AppView.LANDING)} />
+        <LegalPage
+          kind={view === AppView.PRIVACY ? 'privacy' : 'terms'}
+          onBack={() => setView(skipMarketing ? (appAuth.authenticated ? AppView.DASHBOARD : AppView.INSTANT_AUDIT) : AppView.LANDING)}
+        />
       </Suspense>
     );
   }
@@ -983,11 +1022,25 @@ const App: React.FC = () => {
     );
   }
 
+  if (view === AppView.DEVICE_APPROVE) {
+    return (
+      <>
+        {marketingOverlays}
+        <Suspense fallback={<ViewLoader label="Loading device verification" />}>
+          <DeviceApprovePage onSignInRequest={() => openLoginWall('signin')} />
+        </Suspense>
+      </>
+    );
+  }
+
   if (view === AppView.FAQ || view === AppView.CONTACT) {
     return (
       <Suspense fallback={<ViewLoader label="Loading help" />}>
         {introOverlay}
-        <HelpPage kind={view === AppView.FAQ ? 'faq' : 'contact'} onBack={() => setView(skipMarketing ? AppView.DASHBOARD : AppView.LANDING)} />
+        <HelpPage
+          kind={view === AppView.FAQ ? 'faq' : 'contact'}
+          onBack={() => setView(skipMarketing ? (appAuth.authenticated ? AppView.DASHBOARD : AppView.INSTANT_AUDIT) : AppView.LANDING)}
+        />
       </Suspense>
     );
   }
@@ -1022,7 +1075,7 @@ const App: React.FC = () => {
           <AuthRequiredScreen
             auth={appAuth}
             featureView={view}
-            onBackToMarketing={skipMarketing ? undefined : () => setView(AppView.LANDING)}
+            onBackToMarketing={inTelegram ? undefined : () => setView(inDesktop ? AppView.INSTANT_AUDIT : AppView.LANDING)}
           />
         </>
       );
@@ -1067,7 +1120,7 @@ const App: React.FC = () => {
           <AuthRequiredScreen
             auth={appAuth}
             featureView={view}
-            onBackToMarketing={skipMarketing ? undefined : () => setView(AppView.LANDING)}
+            onBackToMarketing={inTelegram ? undefined : () => setView(inDesktop ? AppView.INSTANT_AUDIT : AppView.LANDING)}
           />
         </>
       );
@@ -1162,6 +1215,22 @@ const App: React.FC = () => {
     );
   }
 
+  if (learnRoute) {
+    return (
+      <MarketingChromeContext.Provider value={marketingChrome}>
+      <Suspense fallback={<ViewLoader label="Loading" />}>
+        {introOverlay}
+        <LearnPage
+          article={learnRoute.article}
+          isAuthenticated={appAuth.authenticated}
+          onFullAudit={marketingFullAudit}
+        />
+        {marketingOverlays}
+      </Suspense>
+      </MarketingChromeContext.Provider>
+    );
+  }
+
   if (freeToolsPage) {
     return (
       <MarketingChromeContext.Provider value={marketingChrome}>
@@ -1243,12 +1312,63 @@ const App: React.FC = () => {
     );
   }
 
+  // Orbit app shell (Track TM1, and inside Telegram TM2): accounts the ORBIT_SHELL flag picks. Everyone else keeps the shell below.
+  if (orbit.pending) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <ViewLoader label="workspace" />
+      </>
+    );
+  }
+  if (orbit.active) {
+    return (
+      <>
+      {introOverlay}
+      {loginWallModal}
+      {mcpApprovalDialog}
+      <Suspense fallback={<ViewLoader label="Loading Orbit" />}>
+        <OrbitShell
+          dna={dna}
+          accountLabel={appAuth.label}
+          stage={orbit.stage}
+          inTelegram={inTelegram}
+          launch={orbit.launch}
+          initialAuditUrl={inTelegram ? telegramAuditUrl : undefined}
+          onOpenClassic={(target) => {
+            orbit.openClassic();
+            setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
+          }}
+          onLeaveOrbit={() => {
+            orbit.leave();
+            setView(AppView.DASHBOARD);
+          }}
+          onSignOut={() => void logoutToLanding()}
+        />
+        {/* Upgrade prompts in Orbit open the same Stars-only paywall as the classic Mini App. */}
+        {inTelegram && <PaywallSlot />}
+      </Suspense>
+      </>
+    );
+  }
+
   // Main App Shell (Oracle Agent, Instant Audit, Command Suite, Harness)
   return (
     <>
     {introOverlay}
     {loginWallModal}
     {mcpApprovalDialog}
+    {orbit.eligible && (
+      <button
+        type="button"
+        onClick={orbit.backToOrbit}
+        className="fixed z-[60] right-4 bottom-4 min-h-11 px-4 rounded-full bg-gold text-black font-semibold shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        Back to Orbit
+      </button>
+    )}
     <div
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
       style={{
@@ -1268,7 +1388,7 @@ const App: React.FC = () => {
     >
       <PremiumAtmosphere intensity="subtle" />
       {/* Universal Top Header - Responsive, guaranteed no overflow */}
-      <header data-testid="app-header" className="flex flex-wrap sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center items-center justify-between gap-1 sm:gap-2 px-2.5 sm:px-6 py-1 sm:py-2.5 z-50 border-b border-[color:var(--color-rule)] shrink-0 bg-[var(--color-paper)] w-full max-w-full min-w-0">
+      <header data-testid="app-header" className="flex flex-nowrap sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center items-center justify-between gap-1 sm:gap-2 px-2.5 sm:px-6 py-1 sm:py-2.5 z-50 border-b border-[color:var(--color-rule)] shrink-0 bg-[var(--color-paper)] w-full max-w-full min-w-0">
         {/* Left: Brand Identity */}
         <button
           type="button"
@@ -1296,14 +1416,14 @@ const App: React.FC = () => {
         </button>
 
         {/* Center: Suite Switcher & Quick Navigation */}
-        <nav className="order-last flex basis-full flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar overscroll-x-contain [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] sm:order-none sm:basis-auto sm:min-w-0 sm:overflow-visible sm:[mask-image:none] px-0.5" aria-label="Primary tools">
+        <nav className="flex min-w-0 items-center gap-1 px-0.5 xl:min-w-0 xl:flex-1" aria-label="Primary tools">
           <Button
             variant="ghost"
             size="none"
             onClick={() => setView(AppView.ORACLE_AGENT)}
             data-header-item="ask"
             aria-pressed={view === AppView.ORACLE_AGENT}
-            className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
+            className={`hidden xl:inline-flex px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
               view === AppView.ORACLE_AGENT ? 'bg-gold/20 text-gold-light hover:text-gold-light hover:bg-gold/20 border border-gold/40' : ''
             }`}
           >
@@ -1329,7 +1449,7 @@ const App: React.FC = () => {
             onClick={() => setView(AppView.INSTANT_AUDIT)}
             data-header-item="instant-audit"
             aria-pressed={view === AppView.INSTANT_AUDIT}
-            className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
+            className={`hidden xl:inline-flex px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
               view === AppView.INSTANT_AUDIT ? 'bg-gold/20 text-gold-light hover:text-gold-light hover:bg-gold/20 border border-gold/40' : ''
             }`}
           >
@@ -1371,15 +1491,17 @@ const App: React.FC = () => {
               data-header-item="more"
               aria-haspopup="menu"
               aria-expanded={showSuiteMenu}
-              aria-pressed={[AppView.DASHBOARD, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)}
+              aria-label="Menu"
+              aria-pressed={[AppView.DASHBOARD, AppView.BROWSER_VM, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)}
               className={`px-2.5 sm:px-3 py-2 min-h-11 rounded text-[11px] shrink-0 whitespace-nowrap ${
-                [AppView.DASHBOARD, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)
+                [AppView.DASHBOARD, AppView.BROWSER_VM, AppView.ENQUIRY_DESK, AppView.TRUST_CENTER, AppView.NOTEBOOK, AppView.HARNESS, AppView.BUSINESS_DNA, AppView.STRESS_TEST, AppView.DATA_ANALYST, AppView.TIMESFM_FORECAST, AppView.ORACLE_MIND, AppView.ORGANIZER, AppView.RESEARCH, AppView.VISION, AppView.BRAND_MEMORY].includes(view)
                   ? 'bg-gold/20 text-gold-light hover:text-gold-light hover:bg-gold/20 border border-gold/40'
                   : ''
               }`}
             >
-              <span>More</span>
-              <ICONS.ChevronDown className="w-3 h-3 text-gold" />
+              <ICONS.List className="w-4 h-4 xl:hidden" />
+              <span className="hidden xl:inline">More</span>
+              <ICONS.ChevronDown className="hidden xl:inline w-3 h-3 text-gold" />
             </Button>
 
             {/* Portal: the header nav scrolls sideways and would otherwise clip this phone sheet. */}
@@ -1395,7 +1517,7 @@ const App: React.FC = () => {
                   className={`z-50 overflow-y-auto border border-[var(--color-rule)] rounded-lg p-2.5 shadow-2xl bg-[var(--color-paper-2)] animate-in fade-in zoom-in-95 duration-200 fixed ${
                     inTelegram
                       ? 'bottom-[calc(env(safe-area-inset-bottom,0px)+68px)] left-3 right-3 max-h-[72dvh] mx-auto max-w-sm'
-                      : 'max-sm:bottom-4 max-sm:left-3 max-sm:right-3 max-sm:max-h-[72dvh] max-sm:mx-auto max-sm:max-w-sm sm:w-[min(19rem,calc(100vw-1.5rem))] sm:max-h-[min(70dvh,28rem)]'
+                      : `max-sm:bottom-4 max-sm:left-3 max-sm:right-3 max-sm:max-h-[72dvh] max-sm:mx-auto max-sm:max-w-sm sm:w-[min(19rem,calc(100vw-1.5rem))] ${inDesktop ? 'sm:max-h-[min(78dvh,36rem)]' : 'sm:max-h-[min(70dvh,28rem)]'}`
                   }`}
                 >
                   <div className="sm:hidden flex items-center justify-between px-3 py-1.5 border-b border-white/10 mb-1.5">
@@ -1409,9 +1531,31 @@ const App: React.FC = () => {
                       ✕
                     </button>
                   </div>
-                  <a href="/faq" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">Help: FAQ</a>
-                  <a href="/contact" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">Help: Contact</a>
+                  <a
+                    href={inDesktop ? FAQ_URL : '/faq'}
+                    target={inDesktop ? '_blank' : undefined}
+                    rel={inDesktop ? 'noopener noreferrer' : undefined}
+                    onClick={() => setShowSuiteMenu(false)}
+                    className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    Help: FAQ
+                    {inDesktop && <span className="sr-only"> (opens in browser)</span>}
+                  </a>
+                  <a
+                    href={inDesktop ? CONTACT_URL : '/contact'}
+                    target={inDesktop ? '_blank' : undefined}
+                    rel={inDesktop ? 'noopener noreferrer' : undefined}
+                    onClick={() => setShowSuiteMenu(false)}
+                    className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    Help: Contact
+                    {inDesktop && <span className="sr-only"> (opens in browser)</span>}
+                  </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
+                  <PhoneToolLinks
+                    onOpen={(next) => { setView(next); setShowSuiteMenu(false); }}
+                    onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
+                  />
                   <button
                     type="button"
                     onClick={() => { setView(AppView.IDEA_SCOUT); setShowSuiteMenu(false); }}
@@ -1462,6 +1606,17 @@ const App: React.FC = () => {
                   >
                     <ICONS.DNA className="w-3.5 h-3.5 text-gold-light" />
                     <span>Business profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setView(AppView.BROWSER_VM); setShowSuiteMenu(false); }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/10 border border-gold/30 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <ICONS.Network className="w-3.5 h-3.5 text-gold-light" />
+                    <div className="flex items-center justify-between flex-1 gap-2 min-w-0">
+                      <span className="font-bold truncate">Browser VM Studio</span>
+                      <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-gold/20 text-gold-light font-bold shrink-0">MESH</span>
+                    </div>
                   </button>
                   <button
                     type="button"
@@ -1540,30 +1695,31 @@ const App: React.FC = () => {
                     <ICONS.Sparkle className="w-3.5 h-3.5 text-gold-light" />
                     <span>How Luminara works</span>
                   </button>}
-                  <button
-                    type="button"
-                    onClick={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.Search className="w-3.5 h-3.5 text-gold-light" />
-                    <span className="truncate">Jump to any tool (Omnibar)</span>
-                    <kbd className="ml-auto hidden sm:inline text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">⌘K</kbd>
-                  </button>
                   {!inTelegram && appAuth.authenticated && <ReplayTourButton onDone={() => setShowSuiteMenu(false)} goToAudit={() => setView(AppView.INSTANT_AUDIT)} />}
                   <button
                     type="button"
                     onClick={() => { setMode(OracleMode.FLASH); setAnswerDepth('quick'); setShowSuiteMenu(false); }}
-                    className="hidden lg:flex xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
                     Quick answers
                   </button>
                   <button
                     type="button"
                     onClick={() => { setMode(OracleMode.DEEP_THINK); setAnswerDepth('thorough'); setShowSuiteMenu(false); }}
-                    className="hidden lg:flex xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    className="xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
                     Thorough answers
                   </button>
+                  {inDesktop && (
+                    <div className="border-t border-white/5 mt-1 pt-2 space-y-1">
+                      <p className="px-2.5 text-[10px] font-mono uppercase tracking-wider text-gray-500">Links</p>
+                      <DesktopExternalLinks
+                        variant="menu"
+                        excludeIds={['faq']}
+                        onSelect={() => setShowSuiteMenu(false)}
+                      />
+                    </div>
+                  )}
                   {!inTelegram && appAuth.authenticated && (
                     <button
                       type="button"
@@ -1587,7 +1743,7 @@ const App: React.FC = () => {
             onClick={() => setIsOmnibarOpen(true)}
             data-testid="header-search"
             data-header-item="search"
-            className="inline-flex items-center gap-1.5 px-1.5 py-2 min-h-11 rounded-full bg-white/5 hover:bg-gold/10 border border-white/10 hover:border-gold/40 text-xs font-mono font-normal normal-case tracking-normal shrink-0"
+            className="hidden lg:inline-flex items-center gap-1.5 px-1.5 py-2 min-h-11 rounded-full bg-white/5 hover:bg-gold/10 border border-white/10 hover:border-gold/40 text-xs font-mono font-normal normal-case tracking-normal shrink-0"
             title="Open Omnibar (Cmd+K)"
             aria-label="Jump to a tool"
           >
@@ -1598,7 +1754,7 @@ const App: React.FC = () => {
         </nav>
 
         {/* Right: Native LLM Trinity HUD, Omnibar, Theme, Agent Badge, DNA, Mode, Settings, Log out */}
-        <div className="flex flex-nowrap items-center justify-end gap-1 max-sm:overflow-x-auto no-scrollbar sm:gap-2.5 sm:shrink-0 sm:overflow-visible">
+        <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1 overflow-x-auto no-scrollbar sm:gap-2.5 sm:shrink-0 sm:overflow-visible">
           {/* Native Trinity (Groq, NVIDIA NIM, Ollama) Engine Status & Priority */}
           {advancedUi && <NativeEngineHUD />}
 
@@ -1676,7 +1832,7 @@ const App: React.FC = () => {
             <ICONS.Settings className="w-4 h-4" />
           </Button>
 
-          <div className="hidden max-lg:flex xl:flex items-center bg-[var(--color-paper-2)] rounded p-0.5 border border-[var(--color-rule)] shrink-0" role="group" aria-label="Answer mode">
+          <div className="hidden xl:flex items-center bg-[var(--color-paper-2)] rounded p-0.5 border border-[var(--color-rule)] shrink-0" role="group" aria-label="Answer mode">
             <Button
               variant="ghost"
               size="none"
@@ -1890,6 +2046,11 @@ const App: React.FC = () => {
         {/* VIEW: Enquiry Desk & 6-Stage Outcomes Ledger */}
         {view === AppView.ENQUIRY_DESK && (
           <EnquiryDeskView />
+        )}
+
+        {/* VIEW: Luminara Browser VM Studio */}
+        {view === AppView.BROWSER_VM && (
+          <BrowserVMView onSelectView={(next) => setView(next)} />
         )}
 
         {/* VIEW: Ecosystem & Playbook Hub */}

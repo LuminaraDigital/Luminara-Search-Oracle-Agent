@@ -80,9 +80,13 @@ beforeAll(() => {
   // Git must act on the temporary repository only. A hook that started this test run may have
   // set GIT_DIR or GIT_INDEX_FILE for the project checkout, so every GIT_* variable is dropped,
   // and the machine's own git configuration (signing, hooks, default branch) is not read.
+  // MSYS* variables (MSYS_NO_PATHCONV, MSYS2_ARG_CONV_EXCL, MSYSTEM, ...) leak in the same way
+  // and break git's file:// transport on Windows: the upload-pack child then receives an
+  // unconverted /C:/... path and rejects it. Empty values do not disable them, so every MSYS*
+  // variable is dropped too rather than blanked.
   const base: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^GIT_/i.test(key) && key !== 'GITHUB_ACTIONS') base[key] = value;
+    if (!/^GIT_/i.test(key) && !/^MSYS/i.test(key) && key !== 'GITHUB_ACTIONS') base[key] = value;
   }
   env = {
     ...base,

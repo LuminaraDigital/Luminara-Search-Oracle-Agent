@@ -9,6 +9,7 @@ import { clipPlain } from '../../utils/clipPlain';
 import { notifyAuditActivity } from './auditActivity';
 import { flushWorkspacePush, noteWorkspaceDirty, workspaceAccountId, workspaceHistoryReady } from '../sync/workspaceSyncService';
 import { accountKnownSignedIn, apiBase, workerFetchWithAuthRetry } from '../apiClient';
+import { parseSavedView, type SavedAuditView } from './savedAuditView';
 
 const STORAGE_KEY = 'luminara_audit_history_v1';
 const MAX_HARD_CAP = 500;
@@ -28,6 +29,7 @@ export interface AuditHistoryEntry {
   reportExcerpt: string;
   clientId?: string | null;
   tags: string[];
+  savedView?: SavedAuditView;
 }
 
 let memoryStore: AuditHistoryEntry[] = [];
@@ -96,6 +98,11 @@ function extractSchemaGaps(text: string): number | null {
   return bullets > 0 ? bullets : null;
 }
 
+function clampGap(value: number | null): number | null {
+  if (value === null || !Number.isInteger(value) || value < 0 || value > 500) return null;
+  return value;
+}
+
 function extractCompetitors(text: string, dnaCompetitors: string[] = []): string[] {
   const found = new Set<string>();
   for (const c of dnaCompetitors) {
@@ -123,6 +130,7 @@ export interface RecordAuditInput {
   measuredAt?: number;
   /** When this id is already saved, the row is updated instead of listed twice. */
   id?: string;
+  savedView?: SavedAuditView | null;
 }
 
 let auditSeq = 0;
@@ -137,6 +145,7 @@ export function recordAudit(input: RecordAuditInput): AuditHistoryEntry {
       .find((l) => l.length > 40 && !l.startsWith('#') && !l.startsWith('|')) ||
     text.slice(0, 240);
 
+  const savedView = input.savedView ? parseSavedView(input.savedView) : null;
   const entry: AuditHistoryEntry = {
     id: input.id || `audit-${Date.now()}-${(++auditSeq).toString(36)}`,
     domain,
@@ -145,7 +154,7 @@ export function recordAudit(input: RecordAuditInput): AuditHistoryEntry {
     healthScore: input.healthScore !== undefined ? input.healthScore : extractHealthScore(text),
     citationRatePercent:
       typeof input.citationRatePercent === 'number' ? Math.round(input.citationRatePercent) : null,
-    schemaGapCount: extractSchemaGaps(text),
+    schemaGapCount: clampGap(extractSchemaGaps(text)),
     topCompetitor: input.topCompetitor ?? null,
     competitorsMentioned: extractCompetitors(text, input.dnaCompetitors),
     title: input.title || `${input.focus} audit · ${domain}`,
@@ -153,6 +162,7 @@ export function recordAudit(input: RecordAuditInput): AuditHistoryEntry {
     reportExcerpt: text.slice(0, 80_000),
     clientId: input.clientId ?? null,
     tags: [input.focus.toLowerCase(), domain],
+    ...(savedView ? { savedView } : {}),
   };
 
   const depth = entitlementsFor(input.planId).auditHistoryDepth;
@@ -193,28 +203,97 @@ export function recordAudit(input: RecordAuditInput): AuditHistoryEntry {
 }
 
 const HISTORY_API = '/api/audits/history';
+/** Ids this page already sent, so a reload of the list does not send them again. */
+const uploadedIds = new Set<string>();
 
-/** Saves one entry to the account's D1 history. Guests and failed calls keep the browser copy only. */
-export async function pushAuditToServer(entry: AuditHistoryEntry): Promise<boolean> {
-  if (!apiBase() || !accountKnownSignedIn()) return false;
+export type AuditSaveResult =
+  | { ok: true }
+  | { ok: false; skipped: true }
+  | { ok: false; error: string };
+
+const pushTail = new Map<string, Promise<AuditSaveResult>>();
+
+function errorText(body: string): string {
   try {
-    const res = await workerFetchWithAuthRetry(`${apiBase()}${HISTORY_API}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ entry }),
-    });
-    if (res.ok) uploadedIds.add(entry.id);
-    return res.ok;
+    const parsed: unknown = JSON.parse(body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+    const error = Object.getOwnPropertyDescriptor(parsed, 'error')?.value;
+    return typeof error === 'string' ? error : '';
   } catch {
-    return false;
+    return '';
   }
+}
+
+function saveError(status: number, body: string, bytes: number): string {
+  const detail = errorText(body);
+  if (detail) {
+    const lead = /[.!?]$/.test(detail) ? detail : `${detail}.`;
+    return `${lead} This report is still in this browser.`;
+  }
+  if (status === 0) return 'The account save did not reach the server. This report is still in this browser.';
+  if (status === 403) {
+    return `The account save was blocked (HTTP 403, ${bytes} bytes). This report is still in this browser.`;
+  }
+  return `The account save failed (HTTP ${status}, ${bytes} bytes). This report is still in this browser.`;
+}
+
+function shouldRetrySave(status: number, contentType: string, body: string): boolean {
+  if (status === 400 || status === 401 || status === 404 || status === 405) return false;
+  if (status === 403) return contentType.includes('text/html') || body.trimStart().startsWith('<');
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+async function sendAuditEntry(entry: AuditHistoryEntry): Promise<AuditSaveResult> {
+  if (!apiBase() || !accountKnownSignedIn()) return { ok: false, skipped: true };
+  const body = JSON.stringify({ entry });
+  const bytes = new TextEncoder().encode(body).length;
+  let last = saveError(0, '', bytes);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await workerFetchWithAuthRetry(`${apiBase()}${HISTORY_API}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body,
+      });
+      const text = await res.text();
+      if (res.ok) {
+        uploadedIds.add(entry.id);
+        return { ok: true };
+      }
+      last = saveError(res.status, text, bytes);
+      const type = res.headers.get('content-type') || '';
+      if (!shouldRetrySave(res.status, type, text) || attempt === 1) return { ok: false, error: last };
+    } catch {
+      last = saveError(0, '', bytes);
+      if (attempt === 1) return { ok: false, error: last };
+    }
+  }
+  return { ok: false, error: last };
+}
+
+/**
+ * Saves one entry to the account's D1 history. A second save of the same id waits
+ * for the first request, so the later body is the one that stays. Guests skip the call.
+ * A blocked or failed request is tried once more, then the browser copy remains.
+ */
+export function pushAuditToServer(entry: AuditHistoryEntry): Promise<AuditSaveResult> {
+  if (!apiBase() || !accountKnownSignedIn()) return Promise.resolve({ ok: false, skipped: true });
+  const previous = pushTail.get(entry.id) ?? Promise.resolve<AuditSaveResult>({ ok: true });
+  const run = previous.catch(() => undefined).then(() => sendAuditEntry(entry));
+  pushTail.set(entry.id, run);
+  void run.finally(() => {
+    if (pushTail.get(entry.id) === run) pushTail.delete(entry.id);
+  });
+  return run;
+}
+
+export function takeAuditServerSave(id: string): Promise<AuditSaveResult> {
+  return pushTail.get(id) ?? Promise.resolve({ ok: true });
 }
 
 export type ServerHistoryResult = { ok: true; entries: AuditHistoryEntry[] } | { ok: false; error: string };
 
 const HISTORY_TIMEOUT_MS = 8_000;
-/** Ids this page already sent, so a reload of the list does not send them again. */
-const uploadedIds = new Set<string>();
 
 /**
  * Reads the account's newest saved audits from the API and caches them in this browser.

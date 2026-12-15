@@ -4,7 +4,9 @@
  * and AppCheck headers are attached automatically.
  */
 
-import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
+import { accountCallsAllowed, accountKnownSignedIn, apiBase, workerFetchWithAuthRetry } from '../apiClient';
+import { hasPersistedAuthSession } from '../auth/firebaseIdToken';
+import { getInitDataRaw } from '../telegram/tma';
 import type {
   EnquiryIntentType,
   OutcomeEvidenceType,
@@ -18,6 +20,13 @@ import type {
 } from '../deployment/remediationTierRouter';
 
 type SquarespaceInjectionPack = ReturnType<typeof buildSquarespaceInjectionPack>;
+
+/** Signed out, or still loading with no saved session: do not hit the authed desk. */
+function enquirySessionPresent(): boolean {
+  if (accountKnownSignedIn()) return true;
+  if (!accountCallsAllowed()) return false;
+  return hasPersistedAuthSession() || getInitDataRaw().length > 0;
+}
 
 export async function fetchEnquiryDesk(projectId = 'default'): Promise<{
   ok: boolean;
@@ -47,6 +56,9 @@ export async function fetchEnquiryDesk(projectId = 'default'): Promise<{
   funnel?: { countsByStage?: Record<OutcomeStage, number> };
   error?: string;
 }> {
+  if (!enquirySessionPresent()) {
+    return { ok: false, status: 401, error: 'Sign in required' };
+  }
   const base = apiBase() || '';
   const r = await workerFetchWithAuthRetry(
     `${base}/api/enquiries?projectId=${encodeURIComponent(projectId)}`,
