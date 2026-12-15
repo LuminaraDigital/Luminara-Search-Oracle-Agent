@@ -55,6 +55,7 @@ the owner's release.
 
 ### Fixes
 
+- Home no longer says "Your account history did not load" on a fresh page load when nothing failed. The week tiles asked for the saved audits before the account's workspace was ready and never asked again; they now wait for it, then ask once.
 - A tab left open across a release now reloads itself once when it next opens Orbit, instead of showing "Something went wrong". The app already did this for a missing script; it now does it for a missing stylesheet too.
 
 ### Orbit clean-up (one pass over the merged Orbit work)
@@ -190,6 +191,10 @@ the owner's release.
   taking its five lines, so left-out web lines no longer shrink the block.
 - The Brand Memory panel reloads when you come back to its tab, so facts an agent saved from
   another app appear without a page reload.
+- Two saves of the same memory at the same moment now leave one row (MT3b). The duplicate check
+  sits inside each INSERT for facts, links, owner rules and chat-extracted facts; a save that
+  meets a twin retries once and is treated as a duplicate under the usual tier rules. On staging,
+  19 of 50 same-moment tries had made two rows (MT3-0).
 - A planted-fact test (`evals/memory-trust/`, `scripts/memory-trust-eval.mjs`) measures the
   labels before production; its dry run is free and a paid run needs a spending cap.
   Verify: `docs/verify/memory-trust.md`.
