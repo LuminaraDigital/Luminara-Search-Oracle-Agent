@@ -115,6 +115,19 @@ describe('the Work panel below wide screens', () => {
     expect(read('components/orbit/CommandBar.tsx')).toContain('id={COMMAND_INPUT_ID}');
   });
 
+  it('a sheet that is open when the screen widens hands focus back the way a normal close does', () => {
+    // Past 1279px the shell draws the docked panel in place of the sheet, so the sheet leaves the page
+    // while open. Leaving must not drop focus on the page body.
+    const sheet = read('components/orbit/WorkSheet.tsx');
+    const back = 'focusBackTarget([cameFrom.current, opener.current, document.getElementById(COMMAND_INPUT_ID)])?.focus();';
+    expect(sheet).toContain(`const handBack = useCallback(() => {\n    ${back}\n  }, [opener]);`);
+    // One way back for both paths: the close, and leaving the page while open.
+    expect(sheet.split(back)).toHaveLength(2);
+    expect(sheet).toMatch(/else el\.removeAttribute\('open'\);\s*handBack\(\);/);
+    expect(sheet).toMatch(/useEffect\(\(\) => \(\) => \{\s*if \(openNow\.current\) handBack\(\);\s*\}, \[handBack\]\);/);
+    expect(sheet).toContain('openNow.current = open;');
+  });
+
   it('only a press on the dimmed page closes the sheet: its own padding is still the sheet', async () => {
     const { outsideBox } = await import('../components/orbit/WorkSheet');
     const box = { left: 0, right: 375, top: 200, bottom: 812 };
