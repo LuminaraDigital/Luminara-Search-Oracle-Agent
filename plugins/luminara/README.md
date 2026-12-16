@@ -59,6 +59,7 @@ When an action needs your approval, the agent gives you a luminarasuite.com link
 ## Included skills
 
 - luminara-coach: start here; it finds your project and offers the next step
+- luminara-add-connector: search, inspect, probe, and safely connect remote MCP or built-in connectors (zero secrets in chat, SHA-256 manifest pinning)
 - luminara-project-setup
 - luminara-report
 - luminara-audit

@@ -434,7 +434,7 @@ export interface Env extends DataPlaneEnv {
    * /agency routes; a saved client sign-off rule still stops staff approving alone on the publish route.
    */
   MK_AGENCY_ENABLED?: string;
-  /** Secret that AES-GCM encrypts connector credentials in D1 (`connector_connections`). Worker secret. */
+  /** Secret that AES-GCM encrypts connector credentials in D1 (`connector_connections` and `mcp_external_servers`). Worker secret. */
   CONNECTOR_ENCRYPTION_KEY?: string;
   /** Optional previous secret accepted for decryption during key rotation. */
   CONNECTOR_ENCRYPTION_KEY_PREVIOUS?: string;

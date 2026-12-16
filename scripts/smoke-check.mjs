@@ -60,6 +60,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0085_ai_answer_samples.sql',
   'migrations/0086_social_publish.sql',
   'migrations/0087_social_briefs.sql',
+  'migrations/0088_connector_fabric.sql',
 ];
 
 const REQUIRED_D1_TABLES = [

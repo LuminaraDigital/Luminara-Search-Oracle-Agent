@@ -109,7 +109,7 @@ export const TABLE_EXPORTS: ReadonlyArray<{ key: string; table: string; columns?
   {
     key: 'externalMcpServers',
     table: 'mcp_external_servers',
-    columns: 'id, project_id, name, endpoint_url, allowed_tools_json, enabled, created_at, updated_at',
+    columns: 'id, project_id, catalog_id, name, endpoint_url, auth_kind, auth_header_name, allowed_tools_json, enabled, status, manifest_hash, instructions, last_probed_at, created_at, updated_at',
   },
   { key: 'visibilityWatches', table: 'visibility_watches' },
   { key: 'visibilityWatchSnapshots', table: 'visibility_watch_snapshots' },

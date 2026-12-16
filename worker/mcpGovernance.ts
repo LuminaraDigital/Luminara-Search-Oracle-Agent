@@ -84,6 +84,14 @@ export const TOOL_GOVERNANCE: Record<string, ToolGovernanceEntry> = {
   memory_timeline: { risk: 'read', status: 'active' },
   memory_vault_snapshot: { risk: 'write', status: 'active' },
   memory_vault_verify_leaf: { risk: 'read', status: 'active' },
+  // Connector Fabric (0059 + 0088)
+  search_connectors: { risk: 'read', status: 'active' },
+  get_connector: { risk: 'read', status: 'active' },
+  list_connectors: { risk: 'read', status: 'active' },
+  probe_connector: { risk: 'read', status: 'active' },
+  connect_connector: { risk: 'destructive', status: 'active' },
+  call_connector_tool: { risk: 'destructive', status: 'active' },
+  disconnect_connector: { risk: 'destructive', status: 'active' },
 };
 
 /**
@@ -122,6 +130,9 @@ const APPROVAL_CONSEQUENCES: Record<string, string> = {
   crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
   social_publish: 'The approved post will be sent to Buffer, or copied for you to open on X if Buffer is not connected. Nothing is sent as a reply or a direct message.',
   social_voice: 'This voice profile will be saved for Luminara Social and used on later drafts.',
+  connect_connector: 'An external remote connector will be registered on your account with read-only tools enabled by default. No secret is passed through chat.',
+  call_connector_tool: 'One allowlisted tool on your connected external connector will be executed with the arguments shown below.',
+  disconnect_connector: 'The installed external connector and its encrypted credential will be removed from your account.',
 };
 
 export function approvalConsequence(toolName: string): string {

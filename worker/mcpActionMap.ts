@@ -45,6 +45,10 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   crm_bridge_pull_context: 'read',
   crm_bridge_sync_preview: 'read',
   crm_bridge_handoff_packet: 'read',
+  search_connectors: 'read',
+  get_connector: 'read',
+  list_connectors: 'read',
+  probe_connector: 'read',
 
   // draft: writes something that stays inside Luminara and is not live anywhere
   draft_fix: 'draft',
@@ -66,6 +70,7 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   prepare_cms_mcp_call: 'publish',
   // Gives an outside agent a credential for a project; no type fits, so the stricter class.
   mint_habitat_token: 'publish',
+  connect_connector: 'publish',
 
   // spend: uses paid research credits
   research_keywords: 'spend',
@@ -86,12 +91,14 @@ export const TOOL_ACTION_TYPES: Readonly<Record<string, ActionType>> = {
   set_project_monitor: 'send',
   // Pushes a record to the owner's outside CRM. Luminara CRM holds its own approval gate (see OWN_APPROVAL_GATE).
   crm_bridge_push_record: 'send',
+  call_connector_tool: 'send',
 
   // delete: removes or closes something
   memory_forget: 'delete',
   browse_close: 'delete',
   // Approving or rejecting a proposal changes what Luminara remembers, or discards it.
   review_dream_proposal: 'delete',
+  disconnect_connector: 'delete',
 };
 
 /** The action type of a tool, or null when the tool has no entry (the test makes that impossible for real tools). */

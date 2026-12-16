@@ -73,6 +73,13 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   crm_bridge_sync_preview: 'Preview external CRM sync diff',
   crm_bridge_push_record: 'Push approved record to external CRM',
   crm_bridge_handoff_packet: 'Build universal CRM handoff packet',
+  search_connectors: 'Search connectors',
+  get_connector: 'Inspect a connector',
+  list_connectors: 'List installed connectors',
+  probe_connector: 'Probe a connector',
+  connect_connector: 'Connect a connector',
+  call_connector_tool: 'Call a connector tool',
+  disconnect_connector: 'Disconnect a connector',
 };
 
 /** Reaches a live index, a public page, or an external CMS. Closed tools stay false. */
@@ -91,6 +98,9 @@ export const OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([
   'browser_extract_recipe',
   'browser_site_batch',
   'prepare_cms_mcp_call',
+  'probe_connector',
+  'connect_connector',
+  'call_connector_tool',
 ]);
 
 export const CRM_BRIDGE_OPEN_WORLD_TOOLS: ReadonlySet<string> = new Set([

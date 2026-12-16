@@ -182,6 +182,7 @@ import { handleRsiRoute } from './rsiRoutes';
 import { handleEnquiryDeskRoute } from './enquiryDeskService';
 import { handleRecoveryRoute, sweepDueRecoveryRuns } from './recoveryCampaignService';
 import { handleCmsMcpRoute } from './cmsMcpRelay';
+import { handleConnectorsRoute } from './connectorsRoutes';
 import { handleCrmBridgeRoute, handleCrmOutcomeWebhook } from './crmRoutes';
 import { crmBridgeOrigin, isCrmBridgeEnabled } from './crmBridgeClient';
 import { runRsiSkillCurator } from './rsiCurator';
@@ -1998,6 +1999,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       (await handleRecoveryRoute(request, env, who.user, path)) ??
       (await handleCmsMcpRoute(request, env, who.user, path));
     if (res) return withCors(res);
+  }
+
+  if (path === '/mcp-connectors' || path.startsWith('/mcp-connectors/')) {
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    const isOutbound =
+      (request.method === 'POST' && (path === '/mcp-connectors/probe' || path.endsWith('/probe') || path.endsWith('/call') || path.endsWith('/oauth/start'))) ||
+      (request.method === 'GET' && path === '/mcp-connectors/oauth/callback');
+    const dual = await enforceDualRateLimit(env, {
+      action: isOutbound ? 'connectors_outbound' : 'connectors',
+      accountId: billingId(who.user),
+      ip: clientIp(request),
+      limitPerKey: isOutbound ? 20 : 60,
+      windowSec: 60,
+    });
+    if (!dual.ok) return withCors(dual.response);
+    const connRes = await handleConnectorsRoute(request, env, who.user, path);
+    if (connRes) return withCors(connRes);
   }
 
   // Luminara CRM Agentic Middle Layer bridge (0060). Dark-launched behind CRM_BRIDGE_ENABLED === 'true'.

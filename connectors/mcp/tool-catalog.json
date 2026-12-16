@@ -1406,6 +1406,243 @@
     }
   },
   {
+    "name": "search_connectors",
+    "title": "Search connectors",
+    "description": "Uses no credits. Searches the Luminara connector catalog by service name or category and merges live install and auth status across external and native connectors.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Service name or keyword (e.g. linear, wordpress, cloudflare). Omit to list all."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "cms",
+            "seo",
+            "crm",
+            "productivity",
+            "dev",
+            "docs",
+            "comms"
+          ]
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Optional project id to scope installed status."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Search connectors",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "get_connector",
+    "title": "Inspect a connector",
+    "description": "Uses no credits. Returns setup fields (including which are secret), safety profile, or the pinned tool manifest and drift diff for one catalog or installed connector.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "description": "Stable catalog id from search_connectors."
+        },
+        "connectorId": {
+          "type": "string",
+          "description": "Installed connector id from list_connectors or search_connectors."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Optional project scope."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Inspect a connector",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "list_connectors",
+    "title": "List installed connectors",
+    "description": "Uses no credits. Lists every installed remote connector and built-in integration (Search Console, Luminara CRM) with live status, allowlist counts, and drift flags.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Optional project id to filter installed connectors."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "List installed connectors",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "probe_connector",
+    "title": "Probe a connector",
+    "description": "Uses no credits. Live-probes an installed connector for health and SHA-256 manifest drift, previews a candidate public HTTPS MCP URL, or checks a local stdio command.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "connectorId": {
+          "type": "string",
+          "description": "Installed connector id to re-probe for health and drift."
+        },
+        "endpointUrl": {
+          "type": "string",
+          "description": "Candidate public HTTPS MCP endpoint URL to preview without saving."
+        },
+        "localCommand": {
+          "type": "string",
+          "description": "Optional local stdio command (e.g. npx, uvx) to safety-check without running."
+        },
+        "localArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Arguments for localCommand."
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional display name used for a local config snippet."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Probe a connector",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "connect_connector",
+    "title": "Connect a connector",
+    "description": "Uses no credits. Installs a curated or custom public HTTPS MCP connector, pins its SHA-256 tool manifest, and enables read-only tools by default. Accepts no secrets.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "description": "Stable catalog id from search_connectors (never a display name)."
+        },
+        "endpointUrl": {
+          "type": "string",
+          "description": "Public HTTPS MCP endpoint URL (required for custom or self-hosted connectors)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Short display name (max 80 chars)."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Optional project id to scope this connector."
+        },
+        "instructions": {
+          "type": "string",
+          "description": "Optional usage instructions (max 1000 chars)."
+        },
+        "probe": {
+          "type": "boolean",
+          "description": "Probe the live endpoint immediately (default true)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Connect a connector",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "call_connector_tool",
+    "title": "Call a connector tool",
+    "description": "Uses no credits. Calls one pinned, explicitly allowlisted tool on an installed connector. Blocks drifted or unapproved tools and fences untrusted output.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "connectorId": {
+          "type": "string",
+          "description": "Installed connector id."
+        },
+        "toolName": {
+          "type": "string",
+          "description": "Exact tool name from the connector allowlist."
+        },
+        "arguments": {
+          "type": "object",
+          "description": "Arguments passed to the remote tool."
+        }
+      },
+      "required": [
+        "connectorId",
+        "toolName"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Call a connector tool",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "disconnect_connector",
+    "title": "Disconnect a connector",
+    "description": "Uses no credits. Removes an installed remote connector and its encrypted credential from this account.",
+    "creditClass": "free",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "connectorId": {
+          "type": "string",
+          "description": "Installed connector id to remove."
+        }
+      },
+      "required": [
+        "connectorId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Disconnect a connector",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "research_keywords",
     "title": "Research keywords",
     "description": "Uses paid DataForSEO credits unless BYOK. Discover keyword ideas from up to 5 seed topics. Returns at most 20 rows. This is a sample, not a full export.",

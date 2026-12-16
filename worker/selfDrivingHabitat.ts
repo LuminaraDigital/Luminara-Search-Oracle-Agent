@@ -71,6 +71,7 @@ const HABITAT_FORBIDDEN_TOOLS = new Set([
   'mint_habitat_token',
   'browse_observe',
   'browse_act',
+  'probe_connector',
 ]);
 
 export interface HabitatTokenRecord {

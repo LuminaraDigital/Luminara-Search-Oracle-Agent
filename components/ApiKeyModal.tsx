@@ -14,6 +14,7 @@ import {
   ApiKeyScrapingTab,
   ApiKeyExtraTab,
   ApiKeysTab,
+  ConnectorsTab,
 } from './settings/tabs';
 import { AccountPanel } from './settings/AccountPanel';
 import { NotificationsPanel } from './settings/NotificationsPanel';
@@ -28,10 +29,22 @@ interface ApiKeyModalProps {
   onKeySaved: () => void;
 }
 
-type TabType = 'account' | 'overview' | 'llm' | 'search' | 'scraping' | 'extra' | 'apikeys';
+type TabType = 'account' | 'connectors' | 'overview' | 'llm' | 'search' | 'scraping' | 'extra' | 'apikeys';
+
+function readConnectorDeepLink(): { openConnectors: boolean; connectId: string | null } {
+  if (typeof window === 'undefined' || !window.location?.search) {
+    return { openConnectors: false, connectId: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  return {
+    openConnectors: params.get('settings') === 'connectors' || params.has('connect'),
+    connectId: params.get('connect'),
+  };
+}
 
 export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKeySaved }) => {
-  const [activeTab, setActiveTab] = useState<TabType>('account');
+  const [activeTab, setActiveTab] = useState<TabType>(() => (readConnectorDeepLink().openConnectors ? 'connectors' : 'account'));
+  const [deepLinkConnectorId, setDeepLinkConnectorId] = useState<string | null>(() => readConnectorDeepLink().connectId);
   const inDesktop = isDesktopSurface(isInTelegram());
   const { requestConfirm, confirmModal } = useConfirm();
   const [statuses, setStatuses] = useState<ProviderStatus[]>([]);
@@ -118,6 +131,11 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
     if (isOpen) {
       refreshStatuses();
       setSavedSuccess(false);
+      const link = readConnectorDeepLink();
+      if (link.openConnectors) {
+        setActiveTab('connectors');
+        setDeepLinkConnectorId(link.connectId);
+      }
     }
   }, [isOpen]);
 
@@ -304,6 +322,15 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
           >
             Account
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'connectors'}
+            onClick={() => setActiveTab('connectors')}
+            className={`pb-2.5 px-2 border-b-2 font-bold transition-all outline-none focus-visible:ring-2 focus-visible:ring-gold rounded-t ${activeTab === 'connectors' ? 'border-gold text-gold-light' : 'border-transparent text-gray-400 hover:text-gray-200'}`}
+          >
+            Connectors
+          </button>
         </div>
         <details className="px-6 py-2 border-b border-white/5 bg-black/30">
           <summary className="cursor-pointer text-xs text-gray-300 py-1">Advanced (for developers)</summary>
@@ -488,6 +515,12 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
           )}
 
           {activeTab === 'apikeys' && <ApiKeysTab />}
+          {activeTab === 'connectors' && (
+            <ConnectorsTab
+              initialConnectorId={deepLinkConnectorId}
+              onOpenAccountTab={() => setActiveTab('account')}
+            />
+          )}
 
           {savedSuccess && (
             <div className="text-center text-xs font-bold text-success-400 animate-in fade-in py-1">
