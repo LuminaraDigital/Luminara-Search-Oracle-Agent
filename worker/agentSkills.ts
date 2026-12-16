@@ -138,6 +138,25 @@ export async function upsertAgentSkillVersion(
   return { version };
 }
 
+export async function readAgentSkillVersion(
+  env: SkillStoreEnv,
+  slug: string,
+  version: number,
+): Promise<AgentSkill | null> {
+  if (!env.DB) return null;
+  try {
+    const row = await env.DB.prepare(
+      'SELECT prompt_body, version, model_hint FROM agent_skills WHERE skill_slug = ? AND version = ? LIMIT 1',
+    )
+      .bind(slug, version)
+      .first<SkillRow>();
+    return row ? rowToSkill(slug, row) : null;
+  } catch (err) {
+    if (MISSING_TABLE_RE.test(String(err && (err as Error).message))) return null;
+    throw err;
+  }
+}
+
 export async function setAgentSkillEnabled(
   env: SkillStoreEnv,
   slug: string,

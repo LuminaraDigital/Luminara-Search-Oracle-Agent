@@ -231,7 +231,7 @@ import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlFo
 import { reportBrandForAccount } from './reportBrand';
 import { createApiKey, listApiKeys, resolveRequestApiKey, revokeApiKey } from './apiKeyService';
 import { normalizePlanId as normalizeEntitlementPlanId, entitlementsFor } from '../services/plans/planEntitlements';
-import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { loadAgentSkill, readAgentSkillVersion, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
 import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
@@ -1489,6 +1489,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }, 400));
     }
 
+    const rejectBrandedPrompt = (promptBody: string): Promise<Response> | null => {
+      const foreignBrands = findForeignBrands(promptBody);
+      if (!foreignBrands.length) return null;
+      return withCors(json({
+        ok: false,
+        error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+        code: 'PROMPT_NAMES_OTHER_BRAND',
+      }, 400));
+    };
+
     if (sub === '/versions') {
       if (request.method !== 'POST') return withCors(json({ error: 'Method not allowed' }, 405));
       const read = await readBody(request, MAX_SMALL_BODY_BYTES);
@@ -1497,14 +1507,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
       }
-      const foreignBrands = findForeignBrands(body.promptBody);
-      if (foreignBrands.length) {
-        return withCors(json({
-          ok: false,
-          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
-          code: 'PROMPT_NAMES_OTHER_BRAND',
-        }, 400));
-      }
+      const branded = rejectBrandedPrompt(body.promptBody);
+      if (branded) return branded;
       try {
         const { version } = await upsertAgentSkillVersion(env, {
           slug,
@@ -1532,6 +1536,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         return withCors(json({ ok: false, error: 'enabled must be a boolean (true to enable, false to disable)' }, 400));
       }
       try {
+        if (body.enabled) {
+          const target = await readAgentSkillVersion(env, slug, version as number);
+          const branded = target ? rejectBrandedPrompt(target.promptBody) : null;
+          if (branded) return branded;
+        }
         const changed = await setAgentSkillEnabled(env, slug, version as number, body.enabled);
         return withCors(json({ ok: true, changed }));
       } catch (err) {
