@@ -1,6 +1,7 @@
 /**
  * Shared tool types for MCP, Oracle tool loop, and audit consumer.
  */
+import type { GatewayLane } from '../gateway/suiteSeoAeo';
 import type { MeasuredSnapshot } from '../history/snapshotCapture';
 
 export type McpCreditClass = 'free' | 'paid';
@@ -57,4 +58,8 @@ export type PaidToolRuntime = {
   llmGenerate?: (prompt: string, model?: string) => Promise<string>;
   /** Persist a measured check on the project. Failures must not change the tool result. */
   onMeasured?: (event: MeasuredSnapshot) => Promise<void>;
+  /**
+   * Set only when TOOL_GATEWAY_ENABLED is on. Absent keeps the existing provider path.
+   */
+  gatewayLane?: GatewayLane;
 };

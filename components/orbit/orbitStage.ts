@@ -156,7 +156,8 @@ export function dayLabel(when: string | number): string {
 
 /**
  * What the foil seal states: the day, and the checks the run made (every page read and every
- * source cited). A run that measured neither states only the day.
+ * source handed in: the receipt hands in only the ones the report lists). A run that measured
+ * neither states only the day.
  */
 export function sealFields(receipt: { checkedAt: string; pagesRead: number; sources: { length: number } }): { date: string; checks: number | null } {
   const checks = Math.max(0, receipt.pagesRead) + receipt.sources.length;

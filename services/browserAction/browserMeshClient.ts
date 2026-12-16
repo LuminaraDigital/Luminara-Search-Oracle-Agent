@@ -25,6 +25,8 @@ export interface BrowserMeshStatus {
   lastSeenAt?: number | null;
   browserMeshUrl: string;
   downloadUrl: string;
+  source?: 'paired_node' | 'hosted_api' | 'none';
+  fallbackLabel?: string;
 }
 
 export interface BrowserMeshPairStart {
@@ -47,6 +49,10 @@ export interface RenderedAuditResult {
   actions?: Array<{ id: string; tag: string; role?: string; name?: string; href?: string }>;
   screenshot_base64?: string | null;
   receipt_id?: string | null;
+  spilled?: boolean;
+  result_spilled?: boolean;
+  spill_id?: string;
+  preview?: { url?: string; title?: string };
   error?: string;
 }
 
@@ -70,6 +76,8 @@ export async function fetchBrowserMeshStatus(): Promise<BrowserMeshStatus> {
     lastSeenAt: data.lastSeenAt ?? null,
     browserMeshUrl: data.browserMeshUrl || 'https://browser.luminarasuite.com',
     downloadUrl: data.downloadUrl || 'https://github.com/LuminaraDigital/Luminara-Browser/releases/latest',
+    source: data.source,
+    fallbackLabel: data.fallbackLabel,
   };
 }
 
@@ -91,11 +99,11 @@ export async function revokeBrowserMeshPairing(): Promise<{ ok: boolean }> {
   return (await res.json().catch(() => ({ ok: false }))) as { ok: boolean };
 }
 
-export async function runBrowserRenderedAudit(url: string): Promise<RenderedAuditResult> {
+export async function runBrowserRenderedAudit(url: string, includeScreenshot = true): Promise<RenderedAuditResult> {
   const res = await workerFetchWithAuthRetry(`${baseUrl()}/api/browser/rendered-audit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url, include_screenshot: includeScreenshot }),
   });
   return (await res.json().catch(() => ({ ok: false, error: 'Invalid response' }))) as RenderedAuditResult;
 }
