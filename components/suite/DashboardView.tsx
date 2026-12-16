@@ -9,6 +9,7 @@ import { auditCountFromStorage, shouldShowHomeCta } from './homeCtaStripLogic';
 import { WeeklyDecisionCard } from '../audit/WeeklyDecisionCard';
 import { ProjectHistoryOutcomes } from './ProjectHistoryOutcomes';
 import { ProofReportPanel } from './ProofReportPanel';
+import { CompetitorGapsPanel } from './CompetitorGapsPanel';
 import { WorkspaceClientsCard } from './WorkspaceClientsCard';
 import { AgencyPortfolio } from '../agency/AgencyPortfolio';
 import { DreamingDashboardCard } from './DreamingDashboardCard';
@@ -261,6 +262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
       <AgencyPortfolio signedIn={signedIn} />
       <ProjectHistoryOutcomes signedIn={signedIn} />
       <ProofReportPanel signedIn={signedIn} />
+      <CompetitorGapsPanel signedIn={signedIn} />
 
       {homeDomain && boardFindings.length > 0 && (
         <WeeklyDecisionCard

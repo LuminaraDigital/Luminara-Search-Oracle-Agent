@@ -48,6 +48,7 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0065_mk_drafts.sql',
   'migrations/0064_mk_publish.sql',
   'migrations/0066_mk_agency_approvals.sql',
+  'migrations/0068_ai_answer_samples.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -98,6 +99,7 @@ const REQUIRED_D1_TABLES = [
   'asset_publications',
   'client_approval_policies',
   'publish_approval_steps',
+  'ai_answer_samples',
 ];
 
 // 1. Verify build bundle integrity

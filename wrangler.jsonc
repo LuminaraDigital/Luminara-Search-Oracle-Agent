@@ -235,7 +235,8 @@
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true",
     // Luminara Browser VM Mesh (Cloudflare Service Binding + Durable Object Reverse-WebSocket Fabric).
-    "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+    "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+    "MK_COMPETITOR_GAPS_ENABLED": "false"
     // Optional secrets (wrangler secret put): SENTRY_DSN, AZURE_AI_SEARCH_KEY, GCP_VERTEX_ACCESS_TOKEN
     // Optional Vectorize: add vectorize binding MEMORY_VECTORS after `wrangler vectorize create luminara-memory`
   },
@@ -443,7 +444,8 @@
         "CRM_BRIDGE_ENABLED": "true",
         // Mesh relay only. The hosted /v1 client does not read this. Staging must set LUMINARA_BROWSER_API_URL
         // to a non-production origin before LUMINARA_BROWSER_RUNS_ENABLED is turned on.
-        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     },
     "production": {
@@ -615,7 +617,8 @@
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
-        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     }
   }
