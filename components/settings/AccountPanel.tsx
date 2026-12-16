@@ -8,6 +8,9 @@ import {
   reauthenticateForDelete,
   resetPasswordWithEmail,
   signOutFirebase,
+  socialProviderOf,
+  SOCIAL_PROVIDER_LABELS,
+  type SocialProvider,
 } from '../../services/auth/firebaseAuthService';
 import { getInitDataRaw, isInTelegram } from '../../services/telegram/tma';
 import { TELEGRAM_MINI_APP_URL } from '../paywall/paymentOptions';
@@ -47,9 +50,10 @@ export async function submitAccountDelete(input: {
   input.goHome();
 }
 
-function signInKind(user: { providerData?: { providerId: string }[] } | null): 'google' | 'password' | 'none' {
+function signInKind(user: { providerData?: { providerId: string }[] } | null): SocialProvider | 'password' | 'none' {
+  const social = socialProviderOf(user);
+  if (social) return social;
   const ids = user?.providerData?.map((row) => row.providerId) || [];
-  if (ids.includes('google.com') && !ids.includes('password')) return 'google';
   if (ids.includes('password')) return 'password';
   return 'none';
 }
@@ -137,7 +141,7 @@ export const AccountPanel: React.FC = () => {
             Sign out
           </Button>
         ) : null}
-        {kind === 'google' ? <p>Managed by Google.</p> : null}
+        {kind === 'google' || kind === 'microsoft' ? <p>Managed by {SOCIAL_PROVIDER_LABELS[kind]}.</p> : null}
         {kind === 'password' ? (
           <form
             className="space-y-2"
