@@ -76,6 +76,14 @@ function evidenceSourceOf(evidence: unknown): string | null {
   return text || null;
 }
 
+/**
+ * The sources of a run that the report lists: web links that name the audited site or brand.
+ * The receipt counts these too, so its number is the number of links on the report.
+ */
+export function citedSources(sources: ReadonlyArray<{ uri: string; title: string }>, host: string, brand?: string): Array<{ uri: string; title: string }> {
+  return visibleGroundingSources(sources, { domain: host, brand });
+}
+
 export function reportModel(report: ReportOutcome, brand?: string): ReportModel {
   const host = hostOf(report.url);
   const facts: ReportFact[] = report.measured.map((badge) => {
@@ -127,6 +135,6 @@ export function reportModel(report: ReportOutcome, brand?: string): ReportModel 
     findings: [...boardFindings, ...crawler],
     findingsRead: report.findings !== null,
     unmeasured: unmeasuredNote(handed),
-    sources: visibleGroundingSources(report.sources, { domain: host, brand }),
+    sources: citedSources(report.sources, host, brand),
   };
 }

@@ -25,6 +25,14 @@ export function useNarrow(enabled: boolean): boolean {
 }
 
 /**
+ * Whether being at this place closes the report screen. With the stage on the report belongs to Home:
+ * leaving Home closes it. Without the stage the classic report stays as it was left.
+ */
+export function reportClosesAt(stage: boolean, place: 'home' | 'teammates' | 'inbox'): boolean {
+  return stage && place !== 'home';
+}
+
+/**
  * Whether the classic audit engine's wrapper is hidden. With the stage on it always is: Orbit draws
  * the result itself (ReportView.tsx). Without the stage it shows on Home when the report is asked for.
  */

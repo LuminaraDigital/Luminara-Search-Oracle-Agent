@@ -555,9 +555,10 @@ async function browserExtractRecipe(
   const blocked = await ensureCrawler(rt);
   if (blocked) return blocked;
   const method = args.repair === true ? 'repair' : 'extract';
+  const { projectId: _pid, repair: _rep, ...rpcParams } = args;
   const res = await crawlerFetch(rt, '/rpc', {
     method: 'POST',
-    body: JSON.stringify({ method, params: args }),
+    body: JSON.stringify({ method, params: rpcParams }),
   });
   if (!res.ok) {
     return unavailable(String(res.body.error || `recipe ${method} HTTP ${res.status}`));
@@ -584,9 +585,10 @@ async function browserSiteBatch(
   }
   const blocked = await ensureCrawler(rt);
   if (blocked) return blocked;
+  const { projectId: _pid, repair: _rep, ...rpcParams } = args;
   const res = await crawlerFetch(rt, '/rpc', {
     method: 'POST',
-    body: JSON.stringify({ method: 'scrape', params: args }),
+    body: JSON.stringify({ method: 'scrape', params: rpcParams }),
   });
   if (!res.ok) {
     return unavailable(String(res.body.error || `site batch HTTP ${res.status}`));

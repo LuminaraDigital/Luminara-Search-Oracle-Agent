@@ -8,6 +8,7 @@
 import type { Env } from './env';
 import { safePublicHostname } from './security';
 import { billingId, identify, json } from './workerUtils';
+import { hostedBrowserConfigured, hostedMeshTransport, readHostedPage } from '../services/browserAction/hostedBrowser';
 
 const KV_NODE_PREFIX = 'browser:node:';
 const DOWNLOAD_URL = 'https://github.com/LuminaraDigital/Luminara-Browser/releases/latest';
@@ -23,7 +24,9 @@ const ALLOWED_RPC_METHODS = new Set([
   'assist',
   'screenshot',
   'rendered_audit',
+  'fetch_spill',
   'bot_screens',
+  'select_bot',
   'takeover',
   'resume_from_takeover',
   'approve_mutation',
@@ -94,13 +97,17 @@ export async function resolveAccountBrowserMesh(
   env: Env,
   accountId: string,
 ): Promise<{ nodeId: string; fetch: (path: string, init?: RequestInit) => Promise<Response> } | null> {
-  if (!isBrowserMeshConfigured(env)) return null;
-  const rec = await getPairedBrowserNode(env, accountId);
-  if (!rec) return null;
-  return {
-    nodeId: rec.nodeId,
-    fetch: (meshPath: string, init: RequestInit = {}) => meshFetch(env, accountId, meshPath, init),
-  };
+  if (isBrowserMeshConfigured(env)) {
+    const rec = await getPairedBrowserNode(env, accountId);
+    if (rec) {
+      return {
+        nodeId: rec.nodeId,
+        fetch: (meshPath: string, init: RequestInit = {}) => meshFetch(env, accountId, meshPath, init),
+      };
+    }
+  }
+  if (hostedBrowserConfigured(env)) return hostedMeshTransport(env);
+  return null;
 }
 
 export async function handleBrowserMeshRoute(request: Request, env: Env, path: string): Promise<Response> {
@@ -115,11 +122,14 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
     const configured = isBrowserMeshConfigured(env);
     const rec = await getPairedBrowserNode(env, accountId);
     if (!configured || !rec) {
+      const hosted = hostedBrowserConfigured(env);
       return json({
         ok: true,
         configured,
         paired: false,
-        online: false,
+        online: hosted,
+        source: hosted ? 'hosted_api' : 'none',
+        fallbackLabel: hosted ? 'Hosted Luminara Browser API. No desktop node is paired. This is not your Windows VM.' : undefined,
         browserMeshUrl: meshUrl,
         downloadUrl: DOWNLOAD_URL,
       });
@@ -133,6 +143,7 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
         ok: true,
         configured,
         paired: true,
+        source: 'paired_node',
         nodeId: rec.nodeId,
         pairedAt: rec.pairedAt,
         online: Boolean(remote.online),
@@ -158,6 +169,9 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
   }
 
   if (!isBrowserMeshConfigured(env)) {
+    if (path === '/browser/rendered-audit' && request.method === 'POST' && hostedBrowserConfigured(env)) {
+      return hostedRenderedAudit(request, env);
+    }
     return json(
       { ok: false, error: 'Luminara Browser Mesh is not configured on this Worker.', code: 'MESH_UNAVAILABLE' },
       503,
@@ -205,10 +219,14 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
 
   const rec = await getPairedBrowserNode(env, accountId);
   if (!rec) {
+    if (path === '/browser/rendered-audit' && request.method === 'POST' && hostedBrowserConfigured(env)) {
+      return hostedRenderedAudit(request, env);
+    }
     return json(
       {
         ok: false,
         measurementStatus: 'not_measured',
+        source: hostedBrowserConfigured(env) ? 'hosted_api' : 'none',
         code: 'BROWSER_NOT_PAIRED',
         error: 'No Luminara Browser VM node is paired to this account yet.',
       },
@@ -228,7 +246,11 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
   }
 
   if (path === '/browser/rendered-audit' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as { url?: string; keep_open?: boolean };
+    const body = (await request.json().catch(() => ({}))) as {
+      url?: string;
+      keep_open?: boolean;
+      include_screenshot?: boolean;
+    };
     const rawUrl = String(body.url || '').trim();
     const host = safePublicHostname(rawUrl);
     if (!host) {
@@ -237,7 +259,14 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
     const normalizedUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://') ? rawUrl : `https://${host}`;
     const res = await meshFetch(env, accountId, `/mesh/node/${encodeURIComponent(rec.nodeId)}/rpc`, {
       method: 'POST',
-      body: JSON.stringify({ method: 'rendered_audit', params: { url: normalizedUrl, keep_open: Boolean(body.keep_open) } }),
+      body: JSON.stringify({
+        method: 'rendered_audit',
+        params: {
+          url: normalizedUrl,
+          keep_open: Boolean(body.keep_open),
+          include_screenshot: body.include_screenshot !== false,
+        },
+      }),
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     return json(data, res.status);
@@ -258,4 +287,37 @@ export async function handleBrowserMeshRoute(request: Request, env: Env, path: s
   }
 
   return json({ ok: false, error: 'Unknown browser mesh route', path }, 404);
+}
+
+async function hostedRenderedAudit(request: Request, env: Env): Promise<Response> {
+  const body = (await request.json().catch(() => ({}))) as { url?: string };
+  const rawUrl = String(body.url || '').trim();
+  const host = safePublicHostname(rawUrl);
+  if (!host) return json({ ok: false, error: 'Enter a public http(s) URL.', code: 'UNSAFE_URL' }, 400);
+  const normalizedUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://') ? rawUrl : `https://${host}`;
+  const page = await readHostedPage(env, normalizedUrl);
+  if (page.verdict !== 'measured') {
+    return json(
+      {
+        ok: false,
+        measurementStatus: 'not_measured',
+        source: 'hosted_api',
+        code: page.verdict === 'disallow' ? 'ROBOTS_DISALLOW' : 'BROWSER_UNAVAILABLE',
+        error: page.verdict === 'disallow' ? 'robots.txt disallows this path.' : 'The hosted browser did not return page text.',
+      },
+      409,
+    );
+  }
+  return json({
+    ok: true,
+    measurementStatus: 'measured',
+    source: 'hosted_api',
+    url: normalizedUrl,
+    title: page.title,
+    text_excerpt: page.text.slice(0, 2000),
+    cited: Boolean(page.citation),
+    ...(page.citation
+      ? { citation: { url: page.citation.url, contentSha256: page.citation.contentSha256, retrievedAt: page.citation.retrievedAt } }
+      : {}),
+  });
 }

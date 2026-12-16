@@ -174,6 +174,42 @@ describe('orbit components render only what happened', () => {
     expect(full).toContain('>12</dd>');
     expect(full).toContain('Share the receipt');
   });
+
+  it('the receipt counts only the sources the report lists', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ReceiptCard } = await import('../components/orbit/ReceiptCard');
+    const { reportModel } = await import('../components/orbit/orbitReport');
+    const sources = [
+      { uri: 'https://www.acme.com/about', title: 'About Acme' },
+      { uri: 'javascript:alert(1)', title: 'acme.com bad link' },
+      { uri: 'https://other.example.org/page', title: 'A page about something else' },
+    ];
+    const receipt = { url: 'https://acme.com', markdownText: '# r', sources, pagesRead: 12, checkedAt: '2026-12-10T09:00:00Z' };
+    const listed = reportModel({ kind: 'report', ...receipt, findings: [], measured: [], crawlerChecks: [] }).sources.length;
+    expect(listed).toBe(1);
+    const html = renderToStaticMarkup(createElement(ReceiptCard, { receipt, onShowReport: () => {}, reportShown: false, stage: true }));
+    expect(html).toContain(`<dt>Sources cited</dt><dd>${listed}</dd>`);
+    expect(html).toContain('13 checks');
+    // A run whose sources all fail the report's rule states no source count at all.
+    const none = renderToStaticMarkup(createElement(ReceiptCard, {
+      receipt: { ...receipt, sources: sources.slice(1) }, onShowReport: () => {}, reportShown: false, stage: true,
+    }));
+    expect(none).not.toContain('Sources cited');
+    expect(none).toContain('12 checks');
+    // With the stage off the row uses the same count (there is no seal count to state).
+    const off = renderToStaticMarkup(createElement(ReceiptCard, { receipt, onShowReport: () => {}, reportShown: false }));
+    expect(off).toContain(`<dt>Sources cited</dt><dd>${listed}</dd>`);
+    // A source that names the business, not the domain, counts once the business name is known, as on the report.
+    const named = { ...receipt, sources: [...sources, { uri: 'https://directory.example.org/p', title: 'Brightline Plumbing in Sydney' }] };
+    const brand = 'Brightline Plumbing';
+    const listedNamed = reportModel({ kind: 'report', ...named, findings: [], measured: [], crawlerChecks: [] }, brand).sources.length;
+    expect(listedNamed).toBe(2);
+    const withBrand = renderToStaticMarkup(createElement(ReceiptCard, { receipt: named, dnaName: brand, onShowReport: () => {}, reportShown: false, stage: true }));
+    expect(withBrand).toContain(`<dt>Sources cited</dt><dd>${listedNamed}</dd>`);
+    const noBrand = renderToStaticMarkup(createElement(ReceiptCard, { receipt: named, onShowReport: () => {}, reportShown: false, stage: true }));
+    expect(noBrand).toContain('<dt>Sources cited</dt><dd>1</dd>');
+  });
 });
 
 describe('Orbit hides the classic first-run tour', () => {

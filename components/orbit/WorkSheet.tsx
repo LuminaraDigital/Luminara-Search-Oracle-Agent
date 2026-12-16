@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { CrewMark } from './Crew';
 import { COMMAND_INPUT_ID } from './CommandBar';
 import { STEP_LABELS, type AuditPhase } from './orbitActivity';
@@ -63,7 +63,8 @@ export function outsideBox(point: { clientX: number; clientY: number }, box: { l
  * browser keeps focus inside it and closes it on Esc. Its body is drawn only while it is open.
  * On close, focus goes back to what had it when the sheet opened (the strip, a move chip, the
  * command field). `opener` is the strip, for where a pressed button never took focus; with no
- * strip on the page and the chip hidden again, the command field takes it.
+ * strip on the page and the chip hidden again, the command field takes it. The same happens when
+ * the sheet leaves the page while open (the screen widened and the panel is docked).
  */
 export const WorkSheet: React.FC<{
   open: boolean;
@@ -74,7 +75,12 @@ export const WorkSheet: React.FC<{
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const cameFrom = useRef<HTMLElement | null>(null);
+  const openNow = useRef(false);
+  const handBack = useCallback(() => {
+    focusBackTarget([cameFrom.current, opener.current, document.getElementById(COMMAND_INPUT_ID)])?.focus();
+  }, [opener]);
   useEffect(() => {
+    openNow.current = open;
     const el = ref.current;
     if (!el || Boolean(el.open) === open) return;
     // A webview without modal dialogs still shows the sheet; it only loses the focus trap.
@@ -87,8 +93,12 @@ export const WorkSheet: React.FC<{
     }
     if (typeof el.close === 'function') el.close();
     else el.removeAttribute('open');
-    focusBackTarget([cameFrom.current, opener.current, document.getElementById(COMMAND_INPUT_ID)])?.focus();
-  }, [open, opener]);
+    handBack();
+  }, [open, handBack]);
+  // Leaving the page while open takes the focused sheet with it: focus goes back as on a close.
+  useEffect(() => () => {
+    if (openNow.current) handBack();
+  }, [handBack]);
   return (
     <dialog
       ref={ref}

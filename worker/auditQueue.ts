@@ -5,7 +5,7 @@ import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { billingId, json } from './workerUtils';
 import { randomId } from '../services/projects/projectUtils';
-import { buildPaidToolRuntime, executePaidTool } from '../services/tools/registry';
+import { buildPaidToolRuntime, executePaidTool, suiteCreditsApply } from '../services/tools/registry';
 import { getProject } from './projectService';
 import { mirrorProjectSnapshot } from './projectHistoryService';
 import { sameProjectHost } from '../services/history/snapshotCapture';
@@ -295,7 +295,7 @@ export async function processAuditJob(
         rt,
       );
       domainOverview = toolResult.structuredContent || { text: toolResult.text };
-      if (!toolResult.isError) {
+      if (suiteCreditsApply(toolResult)) {
         await recordCostEvent(env, {
           accountId: msg.accountId,
           toolName: 'get_domain_overview',

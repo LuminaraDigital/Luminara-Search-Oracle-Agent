@@ -18,6 +18,7 @@ import { acceptedMcpResources } from './mcpOAuthResource';
 import { logMcpAbuse } from './mcpLimits';
 import { identifyHabitatToken } from './selfDrivingHabitat';
 import { AGENT_SESSION_ACTIONS } from './oracleAgent/sessionActions';
+import { resolveLsiMcpUser } from './suiteLsiLink';
 
 /** Paths that require an Agency (apiAccess) plan in addition to authentication. */
 export const API_ACCESS_PATH_PATTERNS: RegExp[] = [
@@ -122,6 +123,13 @@ export async function resolveMcpUser(
   request: Request,
   env: Env,
 ): Promise<{ user: HostedIdentity; credential: McpCredential } | { response: Response }> {
+  const lsi = await resolveLsiMcpUser(request, env);
+  if (lsi) {
+    if ('response' in lsi) return lsi;
+    const denied = await requireMcpAccess(env, lsi.user);
+    if (denied) return { response: denied };
+    return lsi;
+  }
   const bearer = bearerFromAuthorization(request.headers.get('authorization'));
   const habitat = await identifyHabitatToken(env, bearer);
   if (habitat) {
