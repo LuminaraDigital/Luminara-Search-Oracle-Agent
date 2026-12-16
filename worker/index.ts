@@ -162,6 +162,7 @@ import { handleAgentHabitatRoute } from './selfDrivingHabitat';
 import { compileDenialRule } from './denialRule';
 import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
 import { handleFirebaseAuthProxy } from './firebaseAuthProxy';
+import { handleMicrosoftIdentityAssociation } from './microsoftIdentityAssociation';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
@@ -2699,6 +2700,9 @@ const handler = {
 
     const assetLinks = handleAssetLinks(request, env);
     if (assetLinks) return guard(assetLinks);
+
+    const microsoftAssociation = handleMicrosoftIdentityAssociation(request);
+    if (microsoftAssociation) return guard(microsoftAssociation);
 
     const securityTxt = handleSecurityTxt(request);
     if (securityTxt) return guard(securityTxt);

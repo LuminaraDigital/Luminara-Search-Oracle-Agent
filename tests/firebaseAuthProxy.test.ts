@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { firebaseAuthUpstream, handleFirebaseAuthProxy } from '../worker/firebaseAuthProxy';
 import { authDomainForHost, isEmbeddedBrowser } from '../services/auth/socialRedirect';
+import { handleMicrosoftIdentityAssociation } from '../worker/microsoftIdentityAssociation';
 
 const prod = { FIREBASE_PROJECT_ID: 'luminara-suite' };
 
@@ -105,5 +106,14 @@ describe('isEmbeddedBrowser', () => {
     expect(isEmbeddedBrowser('Mozilla/5.0 (Linux; Android 14; wv) LinkedInApp')).toBe(true);
     expect(isEmbeddedBrowser('Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36')).toBe(false);
     expect(isEmbeddedBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile/15E148 Safari/604.1')).toBe(false);
+  });
+});
+
+describe('handleMicrosoftIdentityAssociation', () => {
+  it('serves the publisher-domain proof Entra ID reads, and nothing else', async () => {
+    const res = handleMicrosoftIdentityAssociation(new Request('https://luminarasuite.com/.well-known/microsoft-identity-association.json'));
+    expect(res!.headers.get('content-type')).toBe('application/json');
+    expect(await res!.json()).toEqual({ associatedApplications: [{ applicationId: 'f2e944d8-94a8-4cd9-acc3-5868a527e864' }] });
+    expect(handleMicrosoftIdentityAssociation(new Request('https://luminarasuite.com/.well-known/assetlinks.json'))).toBeNull();
   });
 });
