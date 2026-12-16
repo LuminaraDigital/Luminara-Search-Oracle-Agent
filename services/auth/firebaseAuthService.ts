@@ -597,6 +597,7 @@ export async function signInWithSocial(kind: SocialProvider, opts?: SocialSignIn
     if (code === 'auth/account-exists-with-different-credential') {
       rememberPendingSocialLink(kind, err);
     }
+    reportSocialFailure(kind, err);
     throw Object.assign(err instanceof Error ? err : new Error(String(err)), { provider: kind });
   }
   await persisting;
@@ -630,6 +631,7 @@ async function completeSocialRedirect(a: Auth): Promise<void> {
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/account-exists-with-different-credential') rememberPendingSocialLink(intent.kind, err);
+    reportSocialFailure(intent.kind, err);
     socialRedirectError = Object.assign(err instanceof Error ? err : new Error(String(err)), { provider: intent.kind });
     outcome = { ok: false, kind: intent.kind, error: socialRedirectError };
   }
@@ -780,6 +782,7 @@ export function friendlyFirebaseError(err: unknown): string {
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
+      if (providerLabel(err)) return socialProviderFailed(err);
       return 'Email or password is incorrect.';
     case 'ACCOUNT_RATE_LIMITED':
       return (err as Error)?.message || 'Too many failed sign-in attempts. This account is temporarily locked.';
@@ -811,6 +814,19 @@ export function friendlyFirebaseError(err: unknown): string {
     case 'auth/network-request-failed':
       return 'Network error while reaching authentication service. Check your connection and try again.';
     default:
+      if (providerLabel(err)) return socialProviderFailed(err);
       return (err as Error)?.message || 'Sign-in failed. Try again.';
   }
+}
+
+/** A Google or Microsoft sign-in that the provider or Firebase refused, in words a person can act on. */
+function socialProviderFailed(err: unknown): string {
+  return `${providerLabel(err).trim()} could not confirm your sign-in. Try again, or use another sign-in option.`;
+}
+
+/** Leaves Firebase's own reason in the console, so a refused Google or Microsoft sign-in can be diagnosed. */
+function reportSocialFailure(kind: SocialProvider, err: unknown): void {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || code === 'auth/user-cancelled') return;
+  console.warn(`[auth] ${SOCIAL_PROVIDER_LABELS[kind]} sign-in failed`, code, (err as Error)?.message || '');
 }

@@ -186,6 +186,14 @@ describe('Microsoft sign-in', () => {
       'Microsoft sign-in was cancelled.',
     );
     expect(auth.friendlyFirebaseError({ code: 'auth/popup-closed-by-user' })).toBe('Sign-in was cancelled.');
+    // A refused Microsoft or Google sign-in is never blamed on an email and password.
+    expect(auth.friendlyFirebaseError({ code: 'auth/invalid-credential', provider: 'microsoft' })).toBe(
+      'Microsoft could not confirm your sign-in. Try again, or use another sign-in option.',
+    );
+    expect(auth.friendlyFirebaseError({ code: 'auth/internal-error', provider: 'google', message: 'Firebase: Error (auth/internal-error).' })).toBe(
+      'Google could not confirm your sign-in. Try again, or use another sign-in option.',
+    );
+    expect(auth.friendlyFirebaseError({ code: 'auth/invalid-credential' })).toBe('Email or password is incorrect.');
     expect(auth.friendlyFirebaseError({ code: 'auth/popup-blocked' })).toMatch(/Allow pop-ups/);
     expect(auth.friendlyFirebaseError({ code: 'auth/operation-not-allowed' })).not.toMatch(/Firebase/);
   });
