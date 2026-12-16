@@ -2,10 +2,12 @@
  * The Worker serves Firebase's /__/auth pages first-party, so a full-page Google or Microsoft
  * sign-in comes back in browsers that partition third-party storage.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { firebaseAuthUpstream, handleFirebaseAuthProxy } from '../worker/firebaseAuthProxy';
 import { authDomainForHost, isEmbeddedBrowser } from '../services/auth/socialRedirect';
 import { handleMicrosoftIdentityAssociation } from '../worker/microsoftIdentityAssociation';
+import type { Env } from '../worker/env';
+import worker from '../worker/index';
 
 const prod = { FIREBASE_PROJECT_ID: 'luminara-suite' };
 
@@ -16,7 +18,13 @@ describe('handleFirebaseAuthProxy', () => {
       headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'SAMEORIGIN' },
     }));
     const req = new Request('https://www.luminarasuite.com/__/auth/handler?apiKey=k&providerId=microsoft.com', {
-      headers: { cookie: 'lsoa_session=secret', authorization: 'Bearer t', accept: 'text/html' },
+      headers: {
+        cookie: 'lsoa_session=secret',
+        authorization: 'Bearer t',
+        accept: 'text/html',
+        'cf-connecting-ip': '203.0.113.7',
+        'x-forwarded-for': '203.0.113.7',
+      },
     });
 
     const res = await handleFirebaseAuthProxy(req, prod, fetcher as unknown as typeof fetch);
@@ -31,7 +39,10 @@ describe('handleFirebaseAuthProxy', () => {
     expect(sent.get('cookie')).toBeNull();
     expect(sent.get('authorization')).toBeNull();
     expect(sent.get('accept')).toBe('text/html');
+    expect(sent.get('cf-connecting-ip')).toBeNull();
+    expect(sent.get('x-forwarded-for')).toBeNull();
     expect(init.redirect).toBe('manual');
+    expect(res!.headers.get('x-robots-tag')).toBe('noindex');
   });
 
   it('never passes a Firebase cookie on to this site', async () => {
@@ -115,5 +126,30 @@ describe('handleMicrosoftIdentityAssociation', () => {
     expect(res!.headers.get('content-type')).toBe('application/json');
     expect(await res!.json()).toEqual({ associatedApplications: [{ applicationId: 'f2e944d8-94a8-4cd9-acc3-5868a527e864' }] });
     expect(handleMicrosoftIdentityAssociation(new Request('https://luminarasuite.com/.well-known/assetlinks.json'))).toBeNull();
+  });
+});
+
+describe('/__/auth through the whole Worker', () => {
+  const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+  const env = { ENVIRONMENT: 'production', FIREBASE_PROJECT_ID: 'luminara-suite' } as unknown as Env;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['https://luminarasuite.com', 'https://www.luminarasuite.com'])(
+    'answers %s/__/auth/iframe from Firebase before any redirect or site headers',
+    async (origin) => {
+      const upstream = vi.fn(async () => new Response('<html>iframe</html>', { headers: { 'content-type': 'text/html' } }));
+      vi.stubGlobal('fetch', upstream);
+      const res = await worker.fetch(new Request(`${origin}/__/auth/iframe?apiKey=k`), env, ctx);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('<html>iframe</html>');
+      expect(res.headers.get('content-security-policy')).toBeNull();
+      expect((upstream.mock.calls[0] as unknown as [string])[0]).toBe('https://luminara-suite.firebaseapp.com/__/auth/iframe?apiKey=k');
+    },
+  );
+
+  it('serves the Microsoft domain proof on the www host', async () => {
+    const res = await worker.fetch(new Request('https://www.luminarasuite.com/.well-known/microsoft-identity-association.json'), env, ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ associatedApplications: [{ applicationId: 'f2e944d8-94a8-4cd9-acc3-5868a527e864' }] });
   });
 });

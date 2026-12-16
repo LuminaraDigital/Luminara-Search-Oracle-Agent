@@ -5,11 +5,13 @@
  * first-party, so browsers that partition third-party storage still return the sign-in result.
  */
 import type { Env } from './env';
+import { HSTS_VALUE } from './security';
 
 const PROXIED_PREFIX = '/__/auth/';
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST']);
-/** Request headers that belong to this site and never go to Firebase. */
-const DROPPED_REQUEST_HEADERS = ['cookie', 'authorization', 'host'];
+/** Request headers that belong to this site or its edge and never go to Firebase. */
+const DROPPED_REQUEST_HEADERS = ['cookie', 'authorization', 'host', 'x-real-ip', 'true-client-ip'];
+const DROPPED_REQUEST_PREFIXES = ['cf-', 'x-forwarded-'];
 
 export function isFirebaseAuthPath(pathname: string): boolean {
   return pathname.startsWith(PROXIED_PREFIX);
@@ -36,6 +38,9 @@ export async function handleFirebaseAuthProxy(
   }
   const headers = new Headers(request.headers);
   for (const name of DROPPED_REQUEST_HEADERS) headers.delete(name);
+  for (const name of [...headers.keys()]) {
+    if (DROPPED_REQUEST_PREFIXES.some((prefix) => name.startsWith(prefix))) headers.delete(name);
+  }
   const target = new URL(url.pathname + url.search, upstream);
   try {
     const res = await fetcher(target.toString(), {
@@ -48,7 +53,8 @@ export async function handleFirebaseAuthProxy(
     // Firebase's cookies are for firebaseapp.com; they never land on this site.
     out.delete('set-cookie');
     out.set('X-Content-Type-Options', 'nosniff');
-    out.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    out.set('Strict-Transport-Security', HSTS_VALUE);
+    out.set('X-Robots-Tag', 'noindex');
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
   } catch {
     return new Response('Sign-in is temporarily unavailable. Try again.', {
