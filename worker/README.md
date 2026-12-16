@@ -629,11 +629,19 @@ See `docs/adr/0001-firebase-gcp-data-plane.md` for the staging export commands a
 
 `SUITE_LSI_BRIDGE_ENABLED=true` sends `suite.site_checked` after a change and accepts `POST /lsi/events`. Set `SUITE_LSI_WEBHOOK_URL`, `SUITE_LSI_OUTBOUND_SECRET` and `SUITE_LSI_INBOUND_SECRET` with `wrangler secret put`. The signature header is `X-Luminara-Signature`. Contract: `docs/contracts/suite-lsi-events.v1.json`. `suite.lead_opportunity` uses the same sender and is not wired into Instant Audit.
 
+## Social publish
+
+`CREW_SOCIAL_PUBLISH_ENABLED=true` lets an owner send one approved post through Buffer, or copy it and open it on X when no Buffer token is stored. The token is encrypted with `SOCIAL_TOKEN_KEY` (`wrangler secret put SOCIAL_TOKEN_KEY`) in `social_accounts`. The route is 404 while the flag is off. A reply or a direct message is refused. Publish calls `consumeApprovedRequest` first, so a missing or used approval sends nothing.
+
+## Social brief
+
+`CREW_SOCIAL_BRIEF_ENABLED=true` runs `social_brief` on the hourly cron. An account that opted in, and that has a saved voice or a Buffer token, gets one idea brief at 08:00 in `time_zone`. On Monday that hour it also gets a review. The review says `not measured` unless a puller returned a number. A second fire the same local day writes nothing. The flag is `false` in every wrangler block.
+
 ## Env vars
 
 Read: `ADMIN_SECRET`, `BOT_TOKEN`, `FIREBASE_PROJECT_ID`, `MCP_OAUTH_SECRET`,
 `PAGESPEED_API_KEY`, `REQUIRE_APP_CHECK`, `REQUIRE_TG_AUTH`,
-`REQUIRE_SUBSCRIPTION`, `FREE_DAILY_LIMIT`, `AUDIT_QUEUE_ENABLED`, `HERO_AB_ENABLED`, `CREW_SOCIAL_ENABLED`, `ORBIT_ACTIVITY`, `ORBIT_ANDROID`, `ORBIT_TELEGRAM`, provider
+`REQUIRE_SUBSCRIPTION`, `FREE_DAILY_LIMIT`, `AUDIT_QUEUE_ENABLED`, `HERO_AB_ENABLED`, `CREW_SOCIAL_ENABLED`, `CREW_SOCIAL_PUBLISH_ENABLED`, `CREW_SOCIAL_BRIEF_ENABLED`, `ORBIT_ACTIVITY`, `ORBIT_ANDROID`, `ORBIT_TELEGRAM`, provider
 keys (`GEMINI`, `GROQ`, `OPENROUTER`, `DATAFORSEO`, `NIM`, `OLLAMA`), sidecar
 URLs, TON pricing vars, D1 `DB`, KV `LUMINARA_KV`. Secrets stay server-side.
 

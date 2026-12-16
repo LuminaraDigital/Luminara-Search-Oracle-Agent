@@ -50,6 +50,8 @@ export const PREPROD_GATED_FLAGS = [
   'LUMINARA_BROWSER_RUNS_ENABLED',
   'VISIBILITY_CREW_ENABLED',
   'VISIBILITY_GROWTH_ENABLED',
+  'CREW_SOCIAL_PUBLISH_ENABLED',
+  'CREW_SOCIAL_BRIEF_ENABLED',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

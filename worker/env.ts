@@ -487,6 +487,18 @@ export interface Env extends DataPlaneEnv {
    * migration 0073 first. Off, absent or any other value: governance is exactly as before.
    */
   ORBIT_RULES?: string;
+  /**
+   * "true" lets an approved post be sent through Buffer, or handed back to open on X.
+   * Absent and anything other than an on value refuse the route. Replies and direct messages stay refused.
+   */
+  CREW_SOCIAL_PUBLISH_ENABLED?: string;
+  /**
+   * "true" writes an opt-in idea brief at local 08:00 and a Monday review in that hour.
+   * Absent and anything other than an on value skip the sweep.
+   */
+  CREW_SOCIAL_BRIEF_ENABLED?: string;
+  /** Encrypts the per-account Buffer token. `wrangler secret put SOCIAL_TOKEN_KEY`. Not a wrangler var. */
+  SOCIAL_TOKEN_KEY?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */

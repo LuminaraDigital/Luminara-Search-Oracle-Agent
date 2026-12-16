@@ -120,6 +120,8 @@ const APPROVAL_CONSEQUENCES: Record<string, string> = {
   set_project_monitor: "Your project's scheduled checks will be switched on or off, and its email digest turned on or off, with the cadence the agent chose.",
   memory_forget: 'One saved memory will be removed from what Luminara remembers about your business.',
   crm_bridge_push_record: 'An approved CRM record and verified receipt note will be pushed to your connected external CRM.',
+  social_publish: 'The approved post will be sent to Buffer, or copied for you to open on X if Buffer is not connected. Nothing is sent as a reply or a direct message.',
+  social_voice: 'This voice profile will be saved for Luminara Social and used on later drafts.',
 };
 
 export function approvalConsequence(toolName: string): string {

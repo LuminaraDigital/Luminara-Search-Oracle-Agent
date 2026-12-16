@@ -49,6 +49,8 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0064_mk_publish.sql',
   'migrations/0066_mk_agency_approvals.sql',
   'migrations/0068_ai_answer_samples.sql',
+  'migrations/0070_social_publish.sql',
+  'migrations/0071_social_briefs.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -91,6 +93,8 @@ const REQUIRED_D1_TABLES = [
   'memory_vault_snapshots',
   'agent_trace_spans',
   'suite_crm_links',
+  'social_accounts',
+  'social_briefs',
   'enquiry_crm_promotions',
   'decision_checks',
   'brand_kits',
