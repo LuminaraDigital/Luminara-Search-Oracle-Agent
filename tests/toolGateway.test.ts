@@ -147,16 +147,22 @@ describe('gateway contract and origin', () => {
     expect(bytes.toString('utf8').includes('\u2013')).toBe(false);
   });
 
-  it('accepts only the staging gateway host', () => {
+  it('accepts only the staging gateway host by default and only production hosts in production', () => {
     expect(gatewayOrigin('')).toBeNull();
     expect(gatewayOrigin('   ')).toBeNull();
     expect(gatewayOrigin('https://www.luminarasuite.com')).toBeNull();
     expect(gatewayOrigin('https://luminarasuite.com')).toBeNull();
     expect(gatewayOrigin('https://staging.luminarasuite.com')).toBeNull();
     expect(gatewayOrigin('https://luminara-gateway.workers.dev')).toBeNull();
+    expect(gatewayOrigin('https://luminara-gateway.fake.workers.dev', 'staging')).toBeNull();
+    expect(gatewayOrigin('https://gateway.luminarasuite.com', 'staging')).toBeNull();
     expect(gatewayOrigin('http://luminara-gateway-staging.fake.workers.dev')).toBeNull();
     expect(gatewayOrigin('https://luminara-gateway-staging.fake.workers.dev/gw')).toBeNull();
     expect(gatewayOrigin(ORIGIN)).toBe(ORIGIN);
+    expect(gatewayOrigin(ORIGIN, 'staging')).toBe(ORIGIN);
+    expect(gatewayOrigin(ORIGIN, 'production')).toBeNull();
+    expect(gatewayOrigin('https://luminara-gateway.fake.workers.dev', 'production')).toBe('https://luminara-gateway.fake.workers.dev');
+    expect(gatewayOrigin('https://gateway.luminarasuite.com', 'production')).toBe('https://gateway.luminarasuite.com');
   });
 
   it('keeps the checked-in gateway URL empty and the flag off', () => {

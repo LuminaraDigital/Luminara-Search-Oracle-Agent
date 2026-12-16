@@ -355,6 +355,8 @@ export interface Env extends DataPlaneEnv {
   LUMINARA_BROWSER_RUNS_ENABLED?: string;
   /** Secret. Bearer token for the hosted browser API. `wrangler secret put LUMINARA_BROWSER_API_KEY`. */
   LUMINARA_BROWSER_API_KEY?: string;
+  /** Optional secret. Shared LUM-SIG-V2 citation HMAC key matching Browser LUMINARA_CITATION_SECRET. */
+  LUMINARA_BROWSER_SOURCE_SECRET?: string;
   /**
    * Optional https origin for POST /v1/contents.
    * Unset uses https://browser.luminarasuite.com, except when ENVIRONMENT is staging.
@@ -372,8 +374,9 @@ export interface Env extends DataPlaneEnv {
    */
   TOOL_GATEWAY_ENABLED?: string;
   /**
-   * Gateway origin. Empty disables calls. The only accepted host is
-   * https://luminara-gateway-staging.<account>.workers.dev. A production host is refused.
+   * Gateway origin. Empty disables calls. Staging accepts only
+   * https://luminara-gateway-staging.<account>.workers.dev; production accepts only
+   * https://luminara-gateway.<account>.workers.dev or https://gateway.luminarasuite.com.
    */
   TOOL_GATEWAY_URL?: string;
   /**

@@ -213,6 +213,53 @@ describe('hosted Luminara Browser fallback', () => {
     expect(hostedApiBase({ LUMINARA_BROWSER_API_KEY: KEY })).toBe('https://browser.luminarasuite.com');
   });
 
+  it('verifies LUM-SIG-V2 citation signatures when LUMINARA_BROWSER_SOURCE_SECRET is set and drops forged ones', async () => {
+    const { createHash, createHmac } = await import('node:crypto');
+    const secret = 'shared-citation-secret-0123456789abcdef';
+    const core = {
+      url: 'https://acme.io/pricing',
+      content_sha256: 'page-hash',
+      trust_score: 0.9,
+      retrieved_at: '2026-12-16T00:00:00.000Z',
+    };
+    const digest = createHash('sha256').update(JSON.stringify(core)).digest('hex');
+    const keyId = createHash('sha256').update(secret).digest('hex').slice(0, 12);
+    const mac = createHmac('sha256', secret).update(`LUM-SIG-V2:${digest}`).digest('hex').slice(0, 40);
+    const validEnvelope = { signature_scheme: 'LUM-SIG-V2', digest, signature: `lum-hmac256:${keyId}:${mac}`, ...core };
+    const forgedEnvelope = { ...validEnvelope, signature: `lum-hmac256:${keyId}:${'0'.repeat(40)}` };
+
+    const makeFetcher = (envelope: Record<string, unknown>): typeof fetch => async (input) => {
+      if (String(input).endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /', { status: 200 });
+      return new Response(JSON.stringify({ results: [{ title: 'Pricing', text: 'Measured text', citation_envelope: envelope }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const validPage = await readHostedPage(
+      {
+        LUMINARA_BROWSER_RUNS_ENABLED: 'true',
+        LUMINARA_BROWSER_API_KEY: KEY,
+        LUMINARA_BROWSER_SOURCE_SECRET: secret,
+      },
+      'https://acme.io/pricing',
+      makeFetcher(validEnvelope),
+    );
+    expect(validPage.citation).toMatchObject({ scheme: 'LUM-SIG-V2', verified: true, url: 'https://acme.io/pricing' });
+
+    const forgedPage = await readHostedPage(
+      {
+        LUMINARA_BROWSER_RUNS_ENABLED: 'true',
+        LUMINARA_BROWSER_API_KEY: KEY,
+        LUMINARA_BROWSER_SOURCE_SECRET: secret,
+      },
+      'https://acme.io/pricing',
+      makeFetcher(forgedEnvelope),
+    );
+    expect(forgedPage.verdict).toBe('measured');
+    expect(forgedPage.citation).toBeUndefined();
+  });
+
   it('shows the hosted fallback sentence in the Browser VM screen', () => {
     const html = renderToStaticMarkup(createElement(BrowserVMView, { onSelectView: () => undefined, initialUrl: 'https://acme.io' }));
     expect(html).toContain('hosted Luminara Browser API');

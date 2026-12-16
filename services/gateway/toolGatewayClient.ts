@@ -1,5 +1,5 @@
 /**
- * Suite client for the staging tool gateway (luminara-gateway-staging).
+ * Suite client for the Luminara tool gateway (staging and production hosts).
  *
  * Provenance: builder, 2026-12-16. Read the phase 6 gateway spec, the v1
  * client on Luminara-Browser PR 12, and docs/contracts/approval-receipt.v1.json
@@ -10,60 +10,42 @@
  * quotes use the same header shape over canonical JSON with sorted keys.
  */
 import contract from '../../docs/contracts/approval-receipt.v1.json';
+import {
+  validateApprovalRequest,
+  verifyReceipt as verifyContractReceipt,
+  type ActionKind,
+  type ApprovalApp,
+  type ApprovalEvidence,
+  type ApprovalRequest,
+  type ApprovalRisk,
+  type CostEstimate,
+  type DecisionKind,
+  type Receipt,
+  type ReceiptOutcome,
+} from '../trust/approvalReceipt';
 import { canonicalJson } from '../trust/receiptCrypto';
 
-const APPS = contract.$defs.ApprovalRequest.properties.app.enum;
-const ACTION_KINDS = contract.$defs.ApprovalRequest.properties.action_kind.enum;
-const RISKS = contract.$defs.ApprovalRequest.properties.risk.enum;
-const OUTCOMES = contract.$defs.Receipt.properties.outcome.enum;
+export type {
+  ActionKind,
+  ApprovalApp,
+  ApprovalEvidence,
+  ApprovalRequest,
+  ApprovalRisk,
+  CostEstimate,
+  DecisionKind,
+  Receipt,
+  ReceiptOutcome,
+};
+
 const DECISIONS = contract.$defs.ApprovalDecision.properties.decision.enum;
 
 const STAGING_HOST = /^luminara-gateway-staging\.[a-z0-9-]+\.workers\.dev$/;
+const PROD_HOST = /^(luminara-gateway\.[a-z0-9-]+\.workers\.dev|gateway\.luminarasuite\.com)$/;
 const BLOCKED_KEY = /^(proxy|proxies|captcha|captcha_token|robots|robots_txt|ignore_robots|robots_override|override_robots|stealth|anti_bot)$/i;
 const SIG_RE = /^t=([0-9]+),v1=([0-9a-fA-F]{64})$/;
-const APR_RE = /^apr_.+$/;
-const RCPT_RE = /^rcpt_.+$/;
 const HEX64_RE = /^[0-9a-fA-F]{64}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const TENANT_RE = /^[A-Za-z0-9._:-]{1,200}$/;
-
-export type ApprovalApp = (typeof APPS)[number];
-export type ActionKind = (typeof ACTION_KINDS)[number];
-export type ApprovalRisk = (typeof RISKS)[number];
-export type ReceiptOutcome = (typeof OUTCOMES)[number];
-export type DecisionKind = (typeof DECISIONS)[number];
-
-export type CostEstimate = { amount: number; currency: string; verified: boolean };
-
-export type ApprovalEvidence = { source_url: string; excerpt: string; citation_envelope?: Record<string, unknown> };
-
-export type ApprovalRequest = {
-  id: string;
-  app: ApprovalApp;
-  action_kind: ActionKind;
-  title: string;
-  summary: string;
-  evidence: ApprovalEvidence[];
-  risk: ApprovalRisk;
-  cost_estimate?: CostEstimate;
-  batch_id?: string;
-  requested_by: string;
-  created_at: string;
-  expires_at: string;
-};
-
-export type Receipt = {
-  id: string;
-  request_id: string;
-  app: ApprovalApp;
-  action_kind: ActionKind;
-  outcome: ReceiptOutcome;
-  occurred_at: string;
-  inputs_sha256: string;
-  evidence_sha256: string;
-  prev_receipt_id?: string;
-  signature: string;
-};
 
 export type ToolSummary = {
   id: string;
@@ -103,8 +85,11 @@ export type GatewayClient = {
   decide: (id: string, body: { decision: DecisionKind; decided_by_user_id: string }) => Promise<GatewayRun | GatewayFailure>;
 };
 
-/** Empty is off. Anything other than the staging worker host is refused. */
-export function gatewayOrigin(raw: string | undefined): string | null {
+/**
+ * Empty is off. Staging accepts only luminara-gateway-staging.<account>.workers.dev;
+ * production accepts only luminara-gateway.<account>.workers.dev or gateway.luminarasuite.com.
+ */
+export function gatewayOrigin(raw: string | undefined, environment?: string): string | null {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return null;
   let url: URL;
@@ -115,7 +100,9 @@ export function gatewayOrigin(raw: string | undefined): string | null {
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
   if (url.pathname !== '/' && url.pathname !== '') return null;
-  if (!STAGING_HOST.test(url.hostname)) return null;
+  const envName = (environment ?? '').trim().toLowerCase();
+  const hostPattern = envName === 'production' ? PROD_HOST : STAGING_HOST;
+  if (!hostPattern.test(url.hostname)) return null;
   return url.origin;
 }
 
@@ -233,60 +220,17 @@ export function createGatewayClient(opts: {
 
 export async function verifyReceipt(secret: string, receipt: unknown): Promise<{ ok: true; receipt: Receipt } | GatewayFailure> {
   if (!secret) return { ok: false, status: 0, code: 'missing_secret', message: 'LUMINARA_GATEWAY_SIGNING_SECRET is not set.' };
-  const verified = await verifySigned(secret, receipt);
-  if (!verified.ok) return { ok: false, status: 0, code: verified.reason, message: 'The receipt signature did not verify.' };
-  const parsed = parseReceipt(receipt);
-  if (!parsed) return { ok: false, status: 0, code: 'malformed_receipt', message: 'The receipt does not match the contract.' };
-  return { ok: true, receipt: parsed };
+  const verified = await verifyContractReceipt(secret, receipt, Number.MAX_SAFE_INTEGER);
+  if (!verified.ok) {
+    const code = verified.reason.startsWith('receipt') ? 'malformed_receipt' : verified.reason;
+    return { ok: false, status: 0, code, message: 'The receipt signature did not verify.' };
+  }
+  return { ok: true, receipt: verified.receipt };
 }
 
 export function parseApprovalRequest(value: unknown): ApprovalRequest | null {
-  if (!isPlain(value)) return null;
-  const allowed = ['id', 'app', 'action_kind', 'title', 'summary', 'evidence', 'risk', 'cost_estimate', 'batch_id', 'requested_by', 'created_at', 'expires_at'];
-  if (Object.keys(value).some((key) => !allowed.includes(key))) return null;
-  if (typeof value.id !== 'string' || !APR_RE.test(value.id)) return null;
-  if (!oneOf(value.app, APPS) || !oneOf(value.action_kind, ACTION_KINDS) || !oneOf(value.risk, RISKS)) return null;
-  if (typeof value.title !== 'string' || titleRejected(value.title)) return null;
-  if (typeof value.summary !== 'string' || [...value.summary].length > 600) return null;
-  if (!Array.isArray(value.evidence)) return null;
-  const evidence: ApprovalEvidence[] = [];
-  for (const item of value.evidence) {
-    const row = parseEvidence(item);
-    if (!row) return null;
-    evidence.push(row);
-  }
-  if (typeof value.requested_by !== 'string' || !/^(agent_|bot_).+$/.test(value.requested_by)) return null;
-  if (typeof value.created_at !== 'string' || !DATE_RE.test(value.created_at)) return null;
-  if (typeof value.expires_at !== 'string' || !DATE_RE.test(value.expires_at)) return null;
-  const card: ApprovalRequest = {
-    id: value.id,
-    app: value.app,
-    action_kind: value.action_kind,
-    title: value.title,
-    summary: value.summary,
-    evidence,
-    risk: value.risk,
-    requested_by: value.requested_by,
-    created_at: value.created_at,
-    expires_at: value.expires_at,
-  };
-  if (value.cost_estimate !== undefined) {
-    const cost = parseCost(value.cost_estimate);
-    if (!cost) return null;
-    card.cost_estimate = cost;
-  }
-  if (value.batch_id !== undefined) {
-    if (typeof value.batch_id !== 'string' || !value.batch_id) return null;
-    card.batch_id = value.batch_id;
-  }
-  return card;
-}
-
-function titleRejected(title: string): boolean {
-  const chars = [...title];
-  if (chars.length < 1 || chars.length > 120) return true;
-  if (/[<>]/.test(title)) return true;
-  return /[\p{Cc}\p{Cf}]/u.test(title);
+  const checked = validateApprovalRequest(value);
+  return checked.ok ? checked.value : null;
 }
 
 async function signRaw(secret: string, rawBody: string, unix: number): Promise<string> {
@@ -376,35 +320,6 @@ function parseQuote(value: unknown): SignedQuote | null {
   };
 }
 
-function parseReceipt(value: unknown): Receipt | null {
-  if (!isPlain(value)) return null;
-  const allowed = ['id', 'request_id', 'app', 'action_kind', 'outcome', 'occurred_at', 'inputs_sha256', 'evidence_sha256', 'prev_receipt_id', 'signature'];
-  if (Object.keys(value).some((key) => !allowed.includes(key))) return null;
-  if (typeof value.id !== 'string' || !RCPT_RE.test(value.id)) return null;
-  if (typeof value.request_id !== 'string' || !APR_RE.test(value.request_id)) return null;
-  if (!oneOf(value.app, APPS) || !oneOf(value.action_kind, ACTION_KINDS) || !oneOf(value.outcome, OUTCOMES)) return null;
-  if (typeof value.occurred_at !== 'string' || !DATE_RE.test(value.occurred_at)) return null;
-  if (typeof value.inputs_sha256 !== 'string' || !HEX64_RE.test(value.inputs_sha256)) return null;
-  if (typeof value.evidence_sha256 !== 'string' || !HEX64_RE.test(value.evidence_sha256)) return null;
-  if (typeof value.signature !== 'string' || !SIG_RE.test(value.signature)) return null;
-  const receipt: Receipt = {
-    id: value.id,
-    request_id: value.request_id,
-    app: value.app,
-    action_kind: value.action_kind,
-    outcome: value.outcome,
-    occurred_at: value.occurred_at,
-    inputs_sha256: value.inputs_sha256,
-    evidence_sha256: value.evidence_sha256,
-    signature: value.signature,
-  };
-  if (value.prev_receipt_id !== undefined) {
-    if (typeof value.prev_receipt_id !== 'string' || !RCPT_RE.test(value.prev_receipt_id)) return null;
-    receipt.prev_receipt_id = value.prev_receipt_id;
-  }
-  return receipt;
-}
-
 function parseTools(json: unknown): ToolSummary[] {
   if (!isPlain(json) || !Array.isArray(json.tools)) return [];
   const tools: ToolSummary[] = [];
@@ -440,21 +355,11 @@ function parseEvidence(value: unknown): ApprovalEvidence | null {
   return row;
 }
 
-function parseCost(value: unknown): CostEstimate | null {
-  if (!isPlain(value) || typeof value.amount !== 'number' || !Number.isFinite(value.amount)) return null;
-  if (typeof value.currency !== 'string' || value.currency.length !== 3 || typeof value.verified !== 'boolean') return null;
-  return { amount: value.amount, currency: value.currency, verified: value.verified };
-}
-
 function failure(status: number, json: unknown): GatewayFailure {
   const error = isPlain(json) && isPlain(json.error) ? json.error : null;
   const code = error && typeof error.code === 'string' ? error.code : 'gateway_error';
   const message = error && typeof error.message === 'string' ? error.message : 'The gateway refused the call.';
   return { ok: false, status, code, message };
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
 }
 
 function isPlain(value: unknown): value is Record<string, unknown> {

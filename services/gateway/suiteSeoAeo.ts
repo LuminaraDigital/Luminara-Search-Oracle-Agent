@@ -60,12 +60,12 @@ export type GatewayAccess =
   | { status: 'blocked'; reason: string }
   | { status: 'ready'; origin: string; requestSecret: string; signingSecret: string };
 
-/** Null when the flag is off. Blocked when the flag is on and staging cannot be called. */
+/** Null when the flag is off. Blocked when the flag is on and the environment gateway host cannot be called. */
 export function gatewayAccess(env: Env): GatewayAccess | null {
   if (!flagEnabled(env.TOOL_GATEWAY_ENABLED)) return null;
-  const origin = gatewayOrigin(env.TOOL_GATEWAY_URL);
+  const origin = gatewayOrigin(env.TOOL_GATEWAY_URL, env.ENVIRONMENT);
   if (!env.TOOL_GATEWAY_URL?.trim()) return { status: 'blocked', reason: 'TOOL_GATEWAY_URL is empty.' };
-  if (!origin) return { status: 'blocked', reason: 'TOOL_GATEWAY_URL is not the staging gateway.' };
+  if (!origin) return { status: 'blocked', reason: 'TOOL_GATEWAY_URL is not an allowed gateway host for this environment.' };
   const requestSecret = env.LUMINARA_GATEWAY_HMAC_SUITE?.trim() ?? '';
   const signingSecret = env.LUMINARA_GATEWAY_SIGNING_SECRET?.trim() ?? '';
   if (!requestSecret) return { status: 'blocked', reason: 'LUMINARA_GATEWAY_HMAC_SUITE is not set.' };

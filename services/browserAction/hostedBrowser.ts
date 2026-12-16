@@ -14,14 +14,16 @@ export type HostedEnv = {
   LUMINARA_BROWSER_RUNS_ENABLED?: string;
   LUMINARA_BROWSER_API_URL?: string;
   LUMINARA_BROWSER_API_KEY?: string;
+  LUMINARA_BROWSER_SOURCE_SECRET?: string;
 };
 
-/** Fields copied from Browser's citation_envelope. The signature stays on Browser: Suite has no citation secret. */
+/** Fields copied from Browser's citation_envelope. Verified with HMAC when LUMINARA_BROWSER_SOURCE_SECRET is configured. */
 export type HostedCitation = {
   scheme: 'LUM-SIG-V2';
   url: string;
   contentSha256: string;
   retrievedAt: string;
+  verified?: boolean;
 };
 
 export type HostedPage = {
@@ -107,7 +109,7 @@ export async function readHostedPage(env: HostedEnv, pageUrl: string, fetcher: t
     body: JSON.stringify({ urls: [pageUrl] }),
   }).catch(() => null);
   if (!res?.ok) return empty('unavailable');
-  const page = pageFromContents(await res.json().catch(() => null));
+  const page = await pageFromContents(await res.json().catch(() => null), env.LUMINARA_BROWSER_SOURCE_SECRET);
   if (!page) return empty('unavailable');
   return { source: 'hosted_api', verdict: 'measured', title: page.title, text: page.text, citation: page.citation };
 }
@@ -117,14 +119,61 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Browser (hosted_api.js runContents) puts title, text and citation_envelope on results[], not the top level. */
-function pageFromContents(data: unknown): { title: string; text: string; citation?: HostedCitation } | null {
+async function pageFromContents(
+  data: unknown,
+  sourceSecret?: string,
+): Promise<{ title: string; text: string; citation?: HostedCitation } | null> {
   if (!isRecord(data) || !Array.isArray(data.results)) return null;
   const row = data.results[0];
   if (!isRecord(row) || typeof row.text !== 'string' || !row.text) return null;
-  return { title: typeof row.title === 'string' ? row.title : '', text: row.text, citation: citationOf(row) };
+  return {
+    title: typeof row.title === 'string' ? row.title : '',
+    text: row.text,
+    citation: await citationOf(row, sourceSecret),
+  };
 }
 
-function citationOf(row: Record<string, unknown>): HostedCitation | undefined {
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function equalConstantTime(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Matches Browser cloudflare/src/policy.js signCitation (LUM-SIG-V2). */
+export async function verifyLumSigV2(secret: string, envelope: Record<string, unknown>): Promise<boolean> {
+  if (!secret || envelope.signature_scheme !== 'LUM-SIG-V2') return false;
+  const core = {
+    url: String(envelope.url || ''),
+    content_sha256: String(envelope.content_sha256 || ''),
+    trust_score: Number(envelope.trust_score || 0),
+    retrieved_at: String(envelope.retrieved_at || ''),
+  };
+  const digest = await sha256Hex(JSON.stringify(core));
+  const keyId = (await sha256Hex(secret)).slice(0, 12);
+  const mac = await hmacHex(secret, `LUM-SIG-V2:${digest}`);
+  const expectedSig = `lum-hmac256:${keyId}:${mac.slice(0, 40)}`;
+  return equalConstantTime(digest, String(envelope.digest || '')) && equalConstantTime(expectedSig, String(envelope.signature || ''));
+}
+
+async function citationOf(row: Record<string, unknown>, sourceSecret?: string): Promise<HostedCitation | undefined> {
   if (!isRecord(row.citation_envelope)) return undefined;
   const envelope = row.citation_envelope;
   const url = envelope.url;
@@ -135,7 +184,13 @@ function citationOf(row: Record<string, unknown>): HostedCitation | undefined {
   if (typeof url !== 'string' || !url || typeof contentSha256 !== 'string' || !contentSha256) return undefined;
   if (typeof retrievedAt !== 'string' || !retrievedAt) return undefined;
   if (typeof signature !== 'string' || !signature.startsWith('lum-hmac256:')) return undefined;
-  return { scheme: 'LUM-SIG-V2', url, contentSha256, retrievedAt };
+  const secret = String(sourceSecret || '').trim();
+  if (secret) {
+    const valid = await verifyLumSigV2(secret, envelope);
+    if (!valid) return undefined;
+    return { scheme: 'LUM-SIG-V2', url, contentSha256, retrievedAt, verified: true };
+  }
+  return { scheme: 'LUM-SIG-V2', url, contentSha256, retrievedAt, verified: false };
 }
 
 export function hostedMeshTransport(env: HostedEnv, fetcher: typeof fetch = fetch): {
