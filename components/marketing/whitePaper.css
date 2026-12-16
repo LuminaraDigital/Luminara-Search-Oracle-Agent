@@ -3,35 +3,289 @@
   line-height: 1.35;
 }
 
-.lx-story-stage {
-  perspective: 1800px;
+/* Chart palette: gold, blue, magenta. Validated for colour vision and contrast on the dark page. */
+.lx-wp {
+  --wp-series-1: #b48c2c;
+  --wp-series-1-soft: rgb(180 140 44 / 0.5);
+  --wp-series-2: #3987e5;
+  --wp-series-3: #d55181;
+  --wp-surface: #100e0a;
+  --wp-grid: rgb(255 255 255 / 0.08);
+  --wp-axis: oklch(74% 0.012 85 / 0.85);
 }
 
-.lx-story-page {
-  transform-origin: left center;
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+.wp-chart {
+  border: 1px solid var(--color-rule);
+  background: linear-gradient(180deg, rgb(191 149 63 / 0.05), rgb(255 255 255 / 0.01));
+}
+
+.wp-tile {
+  border: 1px solid var(--color-rule);
+  background: rgb(191 149 63 / 0.06);
+}
+
+.wp-tooltip {
+  min-width: 168px;
+  border: 1px solid var(--color-rule-strong);
+  background: #17140e;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+/* ---------------------------------------------------------------- toolbar */
+
+.wp-tool {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  padding: 0 1rem;
+  font-size: 13px;
+  color: var(--color-ink);
+  background: rgb(0 0 0 / 0.4);
+}
+
+.wp-tool:hover:not(:disabled) {
+  border-color: var(--color-rule-strong);
+  color: var(--gold-light);
+}
+
+.wp-tool:disabled {
+  opacity: 0.35;
+}
+
+@media (max-width: 639px) {
+  .wp-tool-wide {
+    display: none;
+  }
+}
+
+.wp-toc {
+  border: 1px solid var(--color-rule-strong);
+  background: #0f0d0a;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+}
+
+.wp-toc-item {
+  color: var(--color-ink-2);
+}
+
+.wp-toc-item:hover,
+.wp-toc-item[aria-current='true'] {
+  background: rgb(191 149 63 / 0.1);
+  color: var(--gold-light);
+}
+
+.wp-progress {
+  background: var(--color-rule);
+}
+
+.wp-progress > span {
+  background: linear-gradient(90deg, #bf953f, #fcf6ba);
+}
+
+/* ------------------------------------------------------------------- book */
+
+.wp-book {
+  height: clamp(540px, calc(100dvh - 16rem), 880px);
+  max-width: 1240px;
+  perspective: 2600px;
+  transform-style: preserve-3d;
+}
+
+.wp-book::before,
+.wp-book::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 8px;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, rgb(191 149 63 / 0.28) 0 1px, transparent 1px 3px);
+}
+
+.wp-book::before {
+  left: -7px;
+  border-radius: 6px 0 0 6px;
+}
+
+.wp-book::after {
+  right: -7px;
+  border-radius: 0 6px 6px 0;
+}
+
+.wp-book-wrap[data-layout='single'] .wp-book::before {
+  display: none;
+}
+
+.wp-page {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: block;
+  width: 50%;
+  overflow: hidden;
   backface-visibility: hidden;
+  touch-action: pan-y;
+  outline: none;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgb(191 149 63 / 0.07), transparent 60%),
+    linear-gradient(180deg, #13110c, #0d0c09);
+  box-shadow:
+    inset 0 0 0 1px rgb(191 149 63 / 0.22),
+    0 30px 80px rgb(0 0 0 / 0.55);
 }
 
-.lx-story[data-motion='turn'] .lx-story-page.is-out {
-  transform: rotateY(-78deg);
-  opacity: 0.15;
+.wp-page[hidden] {
+  display: none;
 }
 
-.lx-story[data-motion='fade'] .lx-story-page,
-.lx-story[data-motion='fade'] .lx-story-page.is-out {
-  transform: none;
+.wp-page:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--color-focus),
+    0 30px 80px rgb(0 0 0 / 0.55);
 }
 
-.lx-story[data-motion='fade'] .lx-story-page.is-out {
-  opacity: 0;
+.wp-book[data-turning] .wp-page {
+  will-change: transform;
 }
 
+.wp-page[data-slot='L'] {
+  left: 0;
+  border-radius: 18px 3px 3px 18px;
+  background:
+    linear-gradient(90deg, transparent 82%, rgb(0 0 0 / 0.45)),
+    radial-gradient(120% 80% at 50% 0%, rgb(191 149 63 / 0.07), transparent 60%),
+    linear-gradient(180deg, #13110c, #0d0c09);
+}
+
+.wp-page[data-slot='R'] {
+  left: 50%;
+  border-radius: 3px 18px 18px 3px;
+  background:
+    linear-gradient(270deg, transparent 82%, rgb(0 0 0 / 0.45)),
+    radial-gradient(120% 80% at 50% 0%, rgb(191 149 63 / 0.07), transparent 60%),
+    linear-gradient(180deg, #13110c, #0d0c09);
+}
+
+.wp-page[data-slot='S'] {
+  left: 0;
+  width: 100%;
+  border-radius: 4px 18px 18px 4px;
+  background:
+    linear-gradient(270deg, transparent 90%, rgb(0 0 0 / 0.35)),
+    radial-gradient(120% 80% at 50% 0%, rgb(191 149 63 / 0.07), transparent 60%),
+    linear-gradient(180deg, #13110c, #0d0c09);
+}
+
+.wp-page-inner {
+  position: absolute;
+  inset: 0;
+  padding: 26px 44px 44px;
+}
+
+.wp-page[data-slot='L'] .wp-page-inner {
+  padding-right: 52px;
+}
+
+.wp-page[data-slot='R'] .wp-page-inner {
+  padding-left: 52px;
+}
+
+.wp-page[data-slot='S'] .wp-page-inner {
+  padding: 20px 22px 40px 26px;
+}
+
+.wp-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 22px);
+  z-index: 2;
+  width: 44px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.55) 46%, rgb(191 149 63 / 0.18) 50%, rgb(0 0 0 / 0.55) 54%, transparent);
+}
+
+.wp-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.25));
+}
+
+.wp-page[data-slot='L'] .wp-shade {
+  background: linear-gradient(270deg, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.25));
+}
+
+.wp-running-head {
+  border-bottom: 1px solid var(--color-rule);
+  padding-bottom: 10px;
+  color: oklch(74% 0.012 85 / 0.75);
+}
+
+.wp-folio {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  translate: -50% 0;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: oklch(74% 0.012 85 / 0.6);
+}
+
+.wp-numeral {
+  font-size: clamp(5rem, 9vw, 8rem);
+  color: transparent;
+  -webkit-text-stroke: 1px var(--color-accent);
+}
+
+.wp-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(191 149 63 / 0.4) transparent;
+}
+
+/* A curled corner says the page can be turned. */
+.wp-corner {
+  position: absolute;
+  bottom: 0;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+}
+
+.wp-corner-next {
+  right: 0;
+  border-bottom-right-radius: 18px;
+  background: linear-gradient(315deg, transparent 50%, rgb(252 246 186 / 0.22) 50%, rgb(191 149 63 / 0.05) 100%);
+}
+
+.wp-corner-prev {
+  left: 0;
+  border-bottom-left-radius: 18px;
+  background: linear-gradient(45deg, transparent 50%, rgb(252 246 186 / 0.22) 50%, rgb(191 149 63 / 0.05) 100%);
+}
+
+.wp-book:hover .wp-corner {
+  width: 44px;
+  height: 44px;
+}
+
+@media (max-width: 1023px) {
+  .wp-book {
+    height: clamp(520px, calc(100dvh - 10.5rem), 820px);
+  }
+}
+
+/* Turns are skipped in script; this keeps the layout flat as well. */
 @media (prefers-reduced-motion: reduce) {
-  .lx-story-page,
-  .lx-story-page.is-out {
-    transform: none !important;
-    transition: opacity 0.2s ease !important;
+  .wp-book {
+    perspective: none;
   }
 }
 
@@ -45,8 +299,32 @@
   .lx-wp .lx-horizon,
   .lx-wp .lx-skip,
   .lx-wp .lx-wp-screen,
-  .lx-wp .pointer-events-none {
+  .lx-wp .pointer-events-none,
+  .lx-wp .wp-toolbar,
+  .lx-wp .wp-spine,
+  .lx-wp .wp-folio,
+  .lx-wp .wp-corner,
+  .lx-wp .wp-shade,
+  .lx-wp .wp-orbit {
     display: none !important;
+  }
+  .lx-wp .wp-book {
+    height: auto !important;
+  }
+  .lx-wp .wp-page,
+  .lx-wp .wp-page[hidden] {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+    box-shadow: none !important;
+    break-after: page;
+  }
+  .lx-wp .wp-page-inner,
+  .lx-wp .wp-scroll {
+    position: static !important;
+    overflow: visible !important;
   }
   .lx-wp,
   .lx-wp main,

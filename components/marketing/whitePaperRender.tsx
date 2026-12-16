@@ -3,44 +3,18 @@ import {
   isCited,
   WHITE_PAPER_PRODUCT_LINKS,
   WHITE_PAPER_SHOTS,
-  type Cited,
-  type ClaimLabel,
   type Rich,
   type ShotFile,
   type WhitePaperBlock,
 } from '../../services/marketing/whitePaper';
 import { WHITE_PAPER_AGENCY_BRIEF } from '../../services/marketing/whitePaperSections';
-import { compareSourceIds, WHITE_PAPER_SOURCES } from '../../services/marketing/whitePaperSources';
+import { accessedLabel, compareSourceIds, WHITE_PAPER_SOURCES } from '../../services/marketing/whitePaperSources';
 import { MARKETING_BODY } from './MarketingPageShell';
+import { CitedSpan, openSource } from './whitePaperCite';
+import { WhitePaperChart } from './WhitePaperChart';
 import './whitePaper.css';
 
-const CHIP: Record<ClaimLabel, string> = {
-  Fact: 'border-[var(--color-accent)] text-[var(--gold-light)]',
-  Estimate: 'border-[var(--color-accent)] text-[var(--color-ink)]',
-  Speculation: 'border-dashed border-[var(--color-ink)] text-[var(--color-ink)]',
-};
-
-export function openSource(id: string) {
-  const el = document.getElementById(`src-${id}`);
-  if (el instanceof HTMLDetailsElement) el.open = true;
-}
-
-export const CitedSpan: React.FC<{ cited: Cited }> = ({ cited }) => (
-  <>
-    {cited.text ? <span>{cited.text} </span> : null}
-    <span className="mx-0.5 inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1 align-baseline">
-      <span className={`lx-claim inline-flex items-baseline gap-1 rounded-full border px-2 py-0.5 font-semibold uppercase tracking-[0.08em] ${CHIP[cited.label]}`}>
-        {cited.label}
-        {cited.note ? <span className="font-normal normal-case tracking-normal">{cited.note}</span> : null}
-      </span>
-      {cited.sources.map((id) => (
-        <a key={id} href={`#src-${id}`} className="lx-link text-[13px]" onClick={() => openSource(id)}>
-          {id}
-        </a>
-      ))}
-    </span>
-  </>
-);
+export { CitedSpan, openSource };
 
 export const RichText: React.FC<{ parts: readonly Rich[] }> = ({ parts }) => (
   <>
@@ -152,6 +126,9 @@ export const BlockView: React.FC<{ block: WhitePaperBlock }> = ({ block }) => {
       </div>
     );
   }
+  if (block.kind === 'chart') {
+    return <WhitePaperChart block={block} />;
+  }
   if (block.kind === 'links') {
     return (
       <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-3">
@@ -197,7 +174,7 @@ export const SourceAppendix: React.FC = () => {
           </summary>
           <div className={`max-w-3xl pb-5 ${MARKETING_BODY}`}>
             <p>{source.notes}</p>
-            <p className="mt-2">Accessed 2 November 2026.</p>
+            <p className="mt-2">Accessed {accessedLabel(source.accessed)}.</p>
             <ul className="mt-2 space-y-1">
               {source.urls.map((url) => (
                 <li key={url}>
