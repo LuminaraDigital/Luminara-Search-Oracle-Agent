@@ -26,16 +26,24 @@ function makeKv() {
 
 function makeEnv(opts: { withKv?: boolean; nodeOnline?: boolean } = {}) {
   const { store, kv } = makeKv();
-  const seenCalls: Array<{ url: string; method: string; secret: string | null; accountId: string | null }> = [];
+  const seenCalls: Array<{ url: string; method: string; secret: string | null; accountId: string | null; body?: Record<string, unknown> }> = [];
   const binding = {
     fetch: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = input instanceof Request ? input : new Request(String(input), init);
       const url = new URL(req.url);
+      let body: Record<string, unknown> | undefined;
+      if (req.method === 'POST') {
+        const raw = await req.clone().text().catch(() => '');
+        if (raw.trim().startsWith('{')) {
+          try { body = JSON.parse(raw) as Record<string, unknown>; } catch { body = undefined; }
+        }
+      }
       seenCalls.push({
         url: url.pathname,
         method: req.method,
         secret: req.headers.get('X-Luminara-Mesh-Secret'),
         accountId: req.headers.get('X-Luminara-Account-Id'),
+        body,
       });
       if (url.pathname === '/mesh/pair/start') {
         return new Response(JSON.stringify({ ok: true, code: '654321', nodeId: 'lbn_demo1', expiresAt: 9999999999 }), { status: 200 });
@@ -140,7 +148,7 @@ describe('Luminara Browser Mesh integration', () => {
       new Request('https://luminarasuite.com/api/browser/rendered-audit', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ url: 'https://example.com' }),
+        body: JSON.stringify({ url: 'https://example.com', include_screenshot: true }),
       }),
       env,
       '/browser/rendered-audit',
@@ -149,6 +157,53 @@ describe('Luminara Browser Mesh integration', () => {
     const auditJson = (await auditRes.json()) as { measurementStatus: string; receipt_id: string };
     expect(auditJson.measurementStatus).toBe('measured');
     expect(auditJson.receipt_id).toBe('LUM-1-abc');
+    expect(seenCalls.at(-1)?.body).toEqual({
+      method: 'rendered_audit',
+      params: { url: 'https://example.com', keep_open: false, include_screenshot: true },
+    });
+
+    const auditDefaultRes = await handleBrowserMeshRoute(
+      new Request('https://luminarasuite.com/api/browser/rendered-audit', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ url: 'https://example.com' }),
+      }),
+      env,
+      '/browser/rendered-audit',
+    );
+    expect(auditDefaultRes.status).toBe(200);
+    expect(seenCalls.at(-1)?.body).toEqual({
+      method: 'rendered_audit',
+      params: { url: 'https://example.com', keep_open: false, include_screenshot: true },
+    });
+
+    const auditNoShotRes = await handleBrowserMeshRoute(
+      new Request('https://luminarasuite.com/api/browser/rendered-audit', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ url: 'https://example.com', include_screenshot: false }),
+      }),
+      env,
+      '/browser/rendered-audit',
+    );
+    expect(auditNoShotRes.status).toBe(200);
+    expect(seenCalls.at(-1)?.body).toEqual({
+      method: 'rendered_audit',
+      params: { url: 'https://example.com', keep_open: false, include_screenshot: false },
+    });
+
+    for (const rpcMethod of ['fetch_spill', 'select_bot']) {
+      const okRpc = await handleBrowserMeshRoute(
+        new Request('https://luminarasuite.com/api/browser/rpc', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ method: rpcMethod, params: { spill_id: 'spill_001122334455' } }),
+        }),
+        env,
+        '/browser/rpc',
+      );
+      expect(okRpc.status).toBe(200);
+    }
 
     const badRpc = await handleBrowserMeshRoute(
       new Request('https://luminarasuite.com/api/browser/rpc', {
@@ -172,7 +227,7 @@ describe('Luminara Browser Mesh integration', () => {
   });
 
   it('routes MCP browse_* & recipe/batch tools through Service Binding mesh and stays honest when offline', async () => {
-    const { env } = makeEnv({ nodeOnline: true });
+    const { env, seenCalls } = makeEnv({ nodeOnline: true });
     expect(isBrowserMeshConfigured(env)).toBe(true);
     expect(isToolListedFor('browse_observe', { env, credential: { kind: 'api_key', keyId: 'k1' } as never })).toBe(true);
     expect(isToolListedFor('browser_extract_recipe', { env, credential: { kind: 'api_key', keyId: 'k1' } as never })).toBe(true);
@@ -195,8 +250,27 @@ describe('Luminara Browser Mesh integration', () => {
     expect(obs.structuredContent?.measurementStatus).toBe('measured');
     expect(obs.structuredContent?.sessionId).toBe('lbm_1');
 
-    const rec = await executeBrowserActionTool('browser_extract_recipe', { schema: { type: 'object' } }, rtOnline);
+    const rec = await executeBrowserActionTool(
+      'browser_extract_recipe',
+      { projectId: 'proj_1', repair: true, schema: { type: 'object' }, evidence: [{ url: 'https://example.com' }] },
+      rtOnline,
+    );
     expect(rec.structuredContent?.measurementStatus).toBe('measured');
+    expect(seenCalls.at(-1)?.body).toEqual({
+      method: 'repair',
+      params: { schema: { type: 'object' }, evidence: [{ url: 'https://example.com' }] },
+    });
+
+    const batch = await executeBrowserActionTool(
+      'browser_site_batch',
+      { projectId: 'proj_1', mode: 'start', urls: ['https://example.com'] },
+      rtOnline,
+    );
+    expect(batch.structuredContent?.measurementStatus).toBe('measured');
+    expect(seenCalls.at(-1)?.body).toEqual({
+      method: 'scrape',
+      params: { mode: 'start', urls: ['https://example.com'] },
+    });
 
     const { env: envOffline } = makeEnv({ nodeOnline: false });
     const rtOffline: BrowserActionRuntime = {

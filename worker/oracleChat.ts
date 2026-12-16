@@ -5,7 +5,7 @@
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { billingId } from './workerUtils';
-import { buildPaidToolRuntime, executePaidTool, PAID_TOOL_CATALOGUE, BROWSER_ACTION_CATALOGUE } from '../services/tools/registry';
+import { buildPaidToolRuntime, executePaidTool, suiteCreditsApply, PAID_TOOL_CATALOGUE, BROWSER_ACTION_CATALOGUE } from '../services/tools/registry';
 import { planCapsFor } from './telegramBot';
 import { getActiveSubscription } from './quotaMiddleware';
 import { GROQ_DEFAULT_MODEL } from '../services/llm/nativeModelDefaults';
@@ -564,7 +564,7 @@ export async function handleOracleChatSse(
             rt,
           );
           toolNote = `\n\n${fenceToolResult('research_keywords', toolResult.text)}`;
-          if (!toolResult.isError) {
+          if (suiteCreditsApply(toolResult)) {
             const billedCents = dfsCred ? BYOK_PAID_CALL_COST_CENTS : HOSTED_PAID_CALL_COST_CENTS;
             if (billedCents > 0) {
               await recordCostEvent(env, {

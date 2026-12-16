@@ -5,6 +5,8 @@
 import type { Env } from './index';
 import { telegramApi } from './telegramApi';
 import { orbitTelegramOn } from './orbitShell';
+import { flagEnabled } from './preprodFlags';
+import { handleVisibilityTelegram } from './visibilityTelegram';
 import { APPROVALS_COMMAND_RE, HOME_COMMAND_RE, handleApprovalsCommand, handleHomeCommand, handleOrbitCallback } from './telegramOrbit';
 import { resolveAccountId, writeSubscriptionRecord, listAllUsers, getWorkspace } from './userStore';
 import { memoryRecallV2Enabled, NO_RECALL, recallBlock } from './memoryRecall';
@@ -691,6 +693,9 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
           (orbitTelegramOn(env)
             ? '• /home - What needs you and what is running now\n• /approvals on|off - Get a message when an agent asks for your OK (off by default)\n'
             : '') +
+          (flagEnabled(env.VISIBILITY_WATCH_ENABLED)
+            ? '• /watchbrief - This week\'s visibility briefing\n• /watchinbox - Pending visibility approvals\n• /watchok <id> - Approve one item\n• /watchno <id> - Reject one item\n'
+            : '') +
           '• /help - Display this command overview\n\n' +
           '*Direct AI Chat:*\n' +
           'You can ask any question, query your competitors, or send a URL directly in this chat! Oracle Agent will answer right here.\n\n' +
@@ -777,6 +782,8 @@ export async function handleTelegramUpdate(update: any, env: Env): Promise<void>
 
     // /reply, /close and /requests: how an admin answers a payment support request.
     if (await handleSupportAdminCommand(env, msg, text)) return;
+
+    if (await handleVisibilityTelegram(env, msg)) return;
 
     if (text.startsWith('/')) {
       await api(env, 'sendMessage', {

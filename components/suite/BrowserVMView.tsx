@@ -30,6 +30,14 @@ const DEFAULT_BOTS: MeshBotScreen[] = [
   { id: 'enquiry', name: 'Enquiry Desk', role: 'Booking & Outcomes Verification' },
 ];
 
+function toSafeFrameUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=\r\n]+$/.test(trimmed)) return trimmed;
+  if (/^[A-Za-z0-9+/=\r\n]+$/.test(trimmed)) return `data:image/jpeg;base64,${trimmed}`;
+  return null;
+}
+
 export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, initialUrl }) => {
   const [status, setStatus] = useState<BrowserMeshStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,10 +48,13 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
   const [takeoverActive, setTakeoverActive] = useState(false);
   const [liveFrame, setLiveFrame] = useState<string | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
+  const [spillBusy, setSpillBusy] = useState(false);
   const [auditResult, setAuditResult] = useState<RenderedAuditResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const activeBotRef = useRef(activeBot);
+  activeBotRef.current = activeBot;
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -70,11 +81,19 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
     }
     const ws = new WebSocket(browserStreamWebSocketUrl());
     wsRef.current = ws;
+    ws.onopen = () => {
+      try {
+        ws.send(JSON.stringify({ type: 'select_bot', bot_id: activeBotRef.current }));
+      } catch {
+        // Ignore send errors while socket settles.
+      }
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data)) as { type?: string; data_base64?: string; takeover?: boolean };
         if (msg.type === 'frame' && msg.data_base64) {
-          setLiveFrame(`data:image/jpeg;base64,${msg.data_base64}`);
+          const safe = toSafeFrameUrl(msg.data_base64);
+          if (safe) setLiveFrame(safe);
         } else if (msg.type === 'bot_event' && typeof msg.takeover === 'boolean') {
           setTakeoverActive(msg.takeover);
         }
@@ -123,16 +142,45 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
     setAuditBusy(true);
     setErrorMsg(null);
     try {
-      const res = await runBrowserRenderedAudit(targetUrl.trim());
+      const res = await runBrowserRenderedAudit(targetUrl.trim(), true);
       setAuditResult(res);
-      if (res.screenshot_base64) {
-        setLiveFrame(`data:image/jpeg;base64,${res.screenshot_base64}`);
+      const nextFrame = toSafeFrameUrl(res.screenshot_base64);
+      if (nextFrame) {
+        setLiveFrame(nextFrame);
       }
       if (!res.ok && res.error) {
         setErrorMsg(res.error);
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to run live rendered audit.');
     } finally {
       setAuditBusy(false);
+    }
+  };
+
+  const handleLoadSpill = async () => {
+    const spillId = auditResult?.spill_id;
+    if (!spillId || spillBusy) return;
+    setSpillBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = (await invokeBrowserMeshRpc('fetch_spill', {
+        spill_id: spillId,
+      })) as unknown as RenderedAuditResult & { payload?: RenderedAuditResult };
+      const next = res.payload ? { ...res, ...res.payload } : res;
+      if (next.ok !== false) {
+        setAuditResult(next);
+        const spillFrame = toSafeFrameUrl(next.screenshot_base64);
+        if (spillFrame) {
+          setLiveFrame(spillFrame);
+        }
+      } else {
+        setErrorMsg(next.error || 'Could not load full spilled snapshot.');
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not load full spilled snapshot.');
+    } finally {
+      setSpillBusy(false);
     }
   };
 
@@ -194,7 +242,7 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
             className="inline-flex items-center gap-1.5 rounded-xl border border-rule bg-surface-2 px-3 py-2 min-h-11 text-xs font-mono text-ink hover:border-gold/50 transition-colors"
           >
             <ICONS.Download className="h-3.5 w-3.5 text-gold" />
-            <span>Windows Host v4.1.0</span>
+            <span>Luminara Browser Host</span>
           </a>
         </div>
       </header>
@@ -220,7 +268,16 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
               <button
                 key={bot.id}
                 type="button"
-                onClick={() => setActiveBot(bot.id)}
+                onClick={() => {
+                  setActiveBot(bot.id);
+                  if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                    try {
+                      wsRef.current.send(JSON.stringify({ type: 'select_bot', bot_id: bot.id }));
+                    } catch {
+                      // Ignore transient socket close race.
+                    }
+                  }
+                }}
                 className={`text-left rounded-xl border p-3.5 transition-all ${
                   selected
                     ? 'border-gold/60 bg-gold/10'
@@ -253,6 +310,15 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
             No port forwarding or cloud VM bills. Your local Luminara Browser connects outbound over TLS WebSockets to
             Cloudflare Durable Objects (`browser.luminarasuite.com`).
           </p>
+          {status?.fallbackLabel ? (
+            <p role="status" className="text-xs text-ink-2 leading-relaxed">
+              {status.fallbackLabel}
+            </p>
+          ) : (
+            <p className="text-xs text-ink-2 leading-relaxed">
+              Pair a Windows node to browse on your machine. When no node is paired, reads can use the hosted Luminara Browser API. The status line names which one is in use.
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="primary" size="sm" disabled={pairBusy} onClick={() => void handleStartPair()} className="min-h-11 font-mono text-xs">
@@ -361,12 +427,22 @@ export const BrowserVMView: React.FC<BrowserVMViewProps> = ({ onSelectView, init
           {auditResult && (
             <div className="rounded-xl border border-rule bg-surface-2 p-4 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
-                <span className="text-gold-light font-semibold">{auditResult.title || auditResult.url || 'Rendered Snapshot'}</span>
+                <span className="text-gold-light font-semibold">
+                  {auditResult.title || auditResult.preview?.title || auditResult.url || auditResult.preview?.url || 'Rendered Snapshot'}
+                </span>
                 <span className="text-ink-2">
                   Status: {auditResult.measurementStatus || (auditResult.ok ? 'measured' : 'not_measured')}
                   {auditResult.receipt_id ? ` · Receipt: ${auditResult.receipt_id}` : ''}
                 </span>
               </div>
+              {(auditResult.spilled || auditResult.result_spilled) && auditResult.spill_id && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold/40 bg-gold/10 px-3 py-2 text-[11px] font-mono">
+                  <span className="text-gold-light">Snapshot truncated at 256 KiB ({auditResult.spill_id}).</span>
+                  <Button type="button" variant="secondary" size="sm" disabled={spillBusy} onClick={() => void handleLoadSpill()}>
+                    {spillBusy ? 'Loading...' : 'Load Full Snapshot'}
+                  </Button>
+                </div>
+              )}
               {auditResult.text_excerpt && (
                 <p className="text-ink-2 line-clamp-4 whitespace-pre-wrap">{auditResult.text_excerpt}</p>
               )}
