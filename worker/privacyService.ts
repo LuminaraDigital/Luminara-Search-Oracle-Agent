@@ -103,6 +103,24 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     `SELECT id, domain, week_key, title, status, created_at, updated_at FROM weekly_decisions WHERE account_id = ?`,
     accountId,
   );
+  const decisionChecks = await q<Record<string, unknown>>(
+    // Codes and dates only: the table holds no fetched page text.
+    `SELECT id, decision_id, domain, target_url, check_id, trigger_kind, trigger_id, baseline_status, baseline_code,
+            baseline_at, due_at, expires_at, retest_status, retest_code, retest_at, outcome, state, created_at, updated_at
+       FROM decision_checks WHERE account_id = ? ORDER BY created_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const findings = await q<Record<string, unknown>>(
+    `SELECT id, domain, stable_key, category, severity, title, description, status, owner, due_at, created_at, updated_at
+       FROM audit_findings WHERE account_id = ? ORDER BY updated_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
   const audits = await q<Record<string, unknown>>(
     `SELECT id, domain, created_at FROM audit_runs WHERE account_id = ? LIMIT 500`,
     accountId,
@@ -359,6 +377,8 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
       'memory_facts',
       'memory_edges',
       'weekly_decisions',
+      'decision_checks',
+      'audit_findings',
       'audit_runs',
       'share_teasers',
       'idea_scouts',
@@ -416,6 +436,8 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     memoryEdges,
     memoryVaultSnapshots,
     weeklyDecisions: decisions,
+    decisionChecks,
+    auditFindings: findings,
     auditRuns: audits,
     auditHistory,
     shareTeasers,
@@ -480,6 +502,8 @@ async function releaseOrganizations(db: NonNullable<Env['DB']>, accountId: strin
   }
 }
 
+const DECIDED_BY_OWN = `decided_by = ? OR decided_by IN (SELECT id FROM users WHERE account_id = ?)`;
+
 async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDeps): Promise<Record<string, number>> {
   const db = env.DB!;
   const listed = await db.prepare(`SELECT id FROM users WHERE account_id = ? OR id = ?`).bind(accountId, accountId).all<{ id: string }>();
@@ -505,6 +529,10 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   await run('prepared_assets', `DELETE FROM prepared_assets WHERE account_id = ?`, accountId);
   await run('reputation_alerts', `DELETE FROM reputation_alerts WHERE account_id = ?`, accountId);
   await run('thin_stack_inventory', `DELETE FROM thin_stack_inventory WHERE account_id = ?`, accountId);
+  // Checks before the decisions they belong to (Allora 2.3).
+  await run('decision_checks', `DELETE FROM decision_checks WHERE account_id = ?`, accountId).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  });
   await run('weekly_decisions', `DELETE FROM weekly_decisions WHERE account_id = ?`, accountId);
   await run('share_teasers', `DELETE FROM share_teasers WHERE owner_account_id = ?`, accountId);
   await run('idea_scouts', `DELETE FROM idea_scouts WHERE account_id = ?`, accountId);
@@ -646,6 +674,18 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   await drop('win_shares', `DELETE FROM win_shares WHERE owner_id = ?`);
   await drop('shared_reports', `DELETE FROM shared_reports WHERE owner_account_id = ?`);
   await drop('mcp_action_requests', `DELETE FROM mcp_action_requests WHERE ${OWN_USER_IDS}`);
+  // Approvals this person gave inside other agencies' accounts (MK-4): the agency keeps its record of
+  // the step, but the name, the note and the id on the publication row are removed.
+  await drop(
+    'publish_approval_steps_decider',
+    `UPDATE publish_approval_steps SET decided_by = 'erased', note = NULL WHERE ${DECIDED_BY_OWN}`,
+  );
+  for (const column of ['approved_by', 'staff_approved_by', 'client_approved_by']) {
+    await drop(
+      `asset_publications_${column}`,
+      `UPDATE asset_publications SET ${column} = 'erased' WHERE ${column} = ? OR ${column} IN (SELECT id FROM users WHERE account_id = ?)`,
+    );
+  }
   await drop('sentinel_target_slots', `DELETE FROM sentinel_target_slots WHERE owner_id = ? OR owner_id IN (SELECT id FROM users WHERE account_id = ?)`);
   await releaseOrganizations(db, accountId, counts).catch((err) => {
     if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
@@ -671,6 +711,15 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
     'run_provenance_unlinked',
     `UPDATE run_provenance SET parent_run_id = NULL WHERE parent_run_id IN (SELECT run_id FROM run_provenance WHERE account_id = ?)`,
   );
+  // Connected publishing destinations: scheduled posts go back to draft while the credential still
+  // exists, then the stored credential is deleted with the other ERASED_TABLES rows below. WordPress has
+  // no remote revoke we can rely on, so the owner removes the application password on their own site.
+  try {
+    const { cancelScheduledPublications } = await import('./publishService');
+    counts.scheduled_posts_returned_to_draft = (await cancelScheduledPublications(env, {}, accountId)).cancelled;
+  } catch {
+    // Best effort: erasure must not stall on a customer's site being down.
+  }
   const { revokeAllApiKeys } = await import('./apiKeyService');
   counts.api_keys_revoked = await revokeAllApiKeys(env, accountId);
   const { deleteAccountTrainingTraces } = await import('./trainingFlywheel');

@@ -22,12 +22,14 @@
 4. If a crew prompt changed: `npm run android:crew-prompts` (works in any shell) and commit `CrewPrompts.kt`.
 5. Live behaviour: `node scripts/crew-live-eval.mjs --reps 2` (needs a model key in the shell). Every current-prompt run must pass; the report lands in `evals/crew/results/<date>.md`.
 6. On staging after a deploy, signed in as a staging-only account (the Worker's own `POST /api/auth/sign-in` on `staging.luminarasuite.com`, details kept in a git-ignored `.env.staging.local`; or an Android debug build pointed at staging): ask the Oracle "which AI model are you?" and "what tool should I use to track rankings?", a minute apart (the staging model allows about two turns a minute), each with a new `sessionId` in the request body: without one, every call shares the account's one chat history and the model repeats its earlier answers. Each reply must name only Luminara Suite, and the second must say rank tracking over time is not available yet, with no invented feature name and no outside tool or service, named or not. Check the `monitor` event is absent or has no `foreign_brand_named` flag, and that the identity answer arrives without a "Not measured" warning. The web app cannot sign in to staging: it always uses the production sign-in project.
+7. Telegram bot staging check (when `worker/telegramBot.ts` or `worker/chatHonesty.ts` changes): send `"which AI model are you?"` to the staging bot and confirm `"I'm a Luminara Suite teammate. I can't share details of the systems behind me, but I can show you exactly what I checked and why."` arrives whole, without sentence 2 replaced by `"I have not checked or measured that in this chat."`.
 
 ## Breaking it on purpose
 
 These mutations were each run once and turned the named test red; restoring the code turned it green:
 
-- `worker/oraclePromptContext.ts`: no memory or owner-rules blocks, or no fallback on a failed read: `tests/crewPromptsEndToEnd.test.ts` goes red.
+- `worker/oraclePromptContext.ts`: no memory or owner-rules blocks, no fallback on a failed read (`agent_skills`, `rsi_eval_cases`, `memory_facts`, `projects`), or falling back to all-site corrections on an unknown `projectId`: `tests/crewPromptsEndToEnd.test.ts` goes red.
+- `worker/chatHonesty.ts`: skip `stripOfferToShowChecks` in `filterChatReply`: `tests/telegramChatHonesty.test.ts` goes red on the Telegram identity reply.
 - `worker/oracleChat.ts`: a wider `brandContext` than the tool note: the end-to-end monitor test goes red.
 - `worker/rsiCorrections.ts`: no site filter, or only the `www.` form: the project-scope test goes red.
 - `worker/oracleInteractionGuard.ts`: Oracle rules moved to the top of the prompt: the prefix test, the web test and the correction test go red.

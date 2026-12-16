@@ -18,6 +18,8 @@ const CATEGORIES = new Set([
   'competitor_gap',
 ]);
 const SEVERITIES = new Set(['critical', 'high', 'medium', 'low']);
+/** Crew rule ids such as finding-schema-org. Server ids (fnd_...) and stable keys (fk_...) never match. */
+const RULE_ID = /^[a-z0-9-]{1,64}$/;
 
 export type FindingRow = {
   id: string;
@@ -38,7 +40,7 @@ export type FindingRow = {
   updated_at: number;
 };
 
-function randomId(prefix: string): string {
+export function randomId(prefix: string): string {
   const buf = new Uint8Array(12);
   crypto.getRandomValues(buf);
   return `${prefix}_${Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -53,7 +55,27 @@ function normalizeDomain(raw: string): string {
     .trim();
 }
 
-function rowToPublic(row: FindingRow) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Keeps the client's rule id as evidence.provenance.ruleId, never as the row id.
+ * Any other value in that slot is dropped.
+ */
+function withRuleId(evidence: unknown, itemId: unknown): unknown {
+  if (!isPlainObject(evidence)) return evidence;
+  const next = { ...evidence };
+  const provenance = isPlainObject(next.provenance) ? { ...next.provenance } : {};
+  const ruleId = [provenance.ruleId, itemId].find((v) => typeof v === 'string' && RULE_ID.test(v));
+  if (ruleId) provenance.ruleId = ruleId;
+  else delete provenance.ruleId;
+  if (Object.keys(provenance).length) next.provenance = provenance;
+  else delete next.provenance;
+  return next;
+}
+
+export function rowToPublic(row: FindingRow) {
   let evidence: unknown = null;
   if (row.evidence_json) {
     try {
@@ -79,6 +101,66 @@ function rowToPublic(row: FindingRow) {
     updatedAt: row.updated_at,
     clientId: row.client_id,
   };
+}
+
+export type FindingUpsert = {
+  id: string;
+  auditRunId: string;
+  accountId: string;
+  clientId: string | null;
+  domain: string;
+  stableKey: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  evidenceJson: string | null;
+  status: string;
+  owner: string | null;
+  dueAt: number | null;
+  now: number;
+};
+
+/** One row per account, domain and stable key. A repeat updates the text and evidence and keeps the work status. */
+export async function upsertAuditFinding(env: Env, f: FindingUpsert): Promise<FindingRow | null> {
+  await env.DB!.prepare(
+    `INSERT INTO audit_findings (
+      id, audit_run_id, account_id, client_id, domain, stable_key,
+      category, severity, title, description, evidence_json, status, owner, due_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account_id, domain, stable_key) DO UPDATE SET
+      audit_run_id = excluded.audit_run_id,
+      category = excluded.category,
+      severity = excluded.severity,
+      title = excluded.title,
+      description = excluded.description,
+      evidence_json = COALESCE(excluded.evidence_json, audit_findings.evidence_json),
+      updated_at = excluded.updated_at,
+      client_id = COALESCE(excluded.client_id, audit_findings.client_id)
+    `,
+  )
+    .bind(
+      f.id,
+      f.auditRunId,
+      f.accountId,
+      f.clientId,
+      f.domain,
+      f.stableKey,
+      f.category,
+      f.severity,
+      f.title,
+      f.description,
+      f.evidenceJson,
+      f.status,
+      f.owner,
+      f.dueAt,
+      f.now,
+      f.now,
+    )
+    .run();
+  return env.DB!.prepare(`SELECT * FROM audit_findings WHERE account_id = ? AND domain = ? AND stable_key = ?`)
+    .bind(f.accountId, f.domain, f.stableKey)
+    .first<FindingRow>();
 }
 
 type BulkItem = {
@@ -164,7 +246,7 @@ export async function handleFindingsRoute(
       let evidenceJson: string | null = null;
       if (item.evidence !== undefined) {
         try {
-          evidenceJson = JSON.stringify(item.evidence).slice(0, 20_000);
+          evidenceJson = JSON.stringify(withRuleId(item.evidence, item.id)).slice(0, 20_000);
         } catch {
           evidenceJson = null;
         }
@@ -172,47 +254,23 @@ export async function handleFindingsRoute(
       const owner = item.owner ? String(item.owner).slice(0, 120) : null;
       const dueAt = typeof item.dueAt === 'number' && Number.isFinite(item.dueAt) ? item.dueAt : null;
 
-      await env.DB.prepare(
-        `INSERT INTO audit_findings (
-          id, audit_run_id, account_id, client_id, domain, stable_key,
-          category, severity, title, description, evidence_json, status, owner, due_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(account_id, domain, stable_key) DO UPDATE SET
-          audit_run_id = excluded.audit_run_id,
-          category = excluded.category,
-          severity = excluded.severity,
-          title = excluded.title,
-          description = excluded.description,
-          evidence_json = COALESCE(excluded.evidence_json, audit_findings.evidence_json),
-          updated_at = excluded.updated_at,
-          client_id = COALESCE(excluded.client_id, audit_findings.client_id)
-        `,
-      )
-        .bind(
-          id,
-          auditRunId,
-          accountId,
-          clientId,
-          domain,
-          stableKey,
-          category,
-          severity,
-          title,
-          description,
-          evidenceJson,
-          status,
-          owner,
-          dueAt,
-          now,
-          now,
-        )
-        .run();
-
-      const row = await env.DB.prepare(
-        `SELECT * FROM audit_findings WHERE account_id = ? AND domain = ? AND stable_key = ?`,
-      )
-        .bind(accountId, domain, stableKey)
-        .first<FindingRow>();
+      const row = await upsertAuditFinding(env, {
+        id,
+        auditRunId,
+        accountId,
+        clientId,
+        domain,
+        stableKey,
+        category,
+        severity,
+        title,
+        description,
+        evidenceJson,
+        status,
+        owner,
+        dueAt,
+        now,
+      });
       if (row) upserted.push(rowToPublic(row));
     }
 
@@ -242,13 +300,27 @@ export async function handleFindingsRoute(
     const findingId = decodeURIComponent(patchMatch[1]);
     const raw = await readBody(request, MAX_SMALL_BODY_BYTES);
     if (!raw.ok) return json({ ok: false, error: raw.error }, raw.status);
-    const body = (raw.value || {}) as { status?: string; owner?: string | null; dueAt?: number | null };
+    const body = (raw.value || {}) as {
+      status?: string;
+      owner?: string | null;
+      dueAt?: number | null;
+      domain?: string;
+    };
 
-    const existing = await env.DB.prepare(
+    let existing = await env.DB.prepare(
       `SELECT * FROM audit_findings WHERE id = ? AND account_id = ?`,
     )
       .bind(findingId, accountId)
       .first<FindingRow>();
+    // A client whose row has not synced yet only knows the stable key, which is unique per domain.
+    const patchDomain = normalizeDomain(typeof body.domain === 'string' ? body.domain : '');
+    if (!existing && patchDomain) {
+      existing = await env.DB.prepare(
+        `SELECT * FROM audit_findings WHERE account_id = ? AND domain = ? AND stable_key = ?`,
+      )
+        .bind(accountId, patchDomain, findingId)
+        .first<FindingRow>();
+    }
     if (!existing) return json({ ok: false, error: 'Not found' }, 404);
 
     const nextStatus =
@@ -270,11 +342,11 @@ export async function handleFindingsRoute(
     await env.DB.prepare(
       `UPDATE audit_findings SET status = ?, owner = ?, due_at = ?, updated_at = ? WHERE id = ? AND account_id = ?`,
     )
-      .bind(nextStatus, nextOwner, nextDue, now, findingId, accountId)
+      .bind(nextStatus, nextOwner, nextDue, now, existing.id, accountId)
       .run();
 
     const row = await env.DB.prepare(`SELECT * FROM audit_findings WHERE id = ? AND account_id = ?`)
-      .bind(findingId, accountId)
+      .bind(existing.id, accountId)
       .first<FindingRow>();
     if (row) {
       try {

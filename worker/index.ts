@@ -23,7 +23,7 @@
  *   POST /api/telegram/invoice            creates a Telegram Stars invoice link for a plan
  *   GET  /api/findings?domain=            signed-in Instant Audit findings board (D1)
  *   POST /api/findings/bulk               upsert crew findings by stable_key (never Oracle validators)
- *   PATCH /api/findings/:id               status / owner / due_at
+ *   PATCH /api/findings/:id               status / owner / due_at (:id may be a stable key with body.domain)
  *   GET/PUT /api/audits/history           signed-in Instant Audit history (D1); the browser list is a cache
  *   POST /api/privacy/export|delete       self-serve GDPR export / soft-delete
  *   GET/POST /api/email/unsubscribe       one-click welcome-mail opt-out (D1)
@@ -117,8 +117,10 @@ import {
   looksLikeJwt,
 } from './authMiddleware';
 import { guardApiAccessRoute, resolveMcpUser } from './apiAccess';
+import { isOracleAgentEnabled } from './oracleAgent/admission';
 import { handleShareRoute } from './shareService';
 import { handleFindingsRoute } from './findingsService';
+import { handleCompetitorGapRoute } from './competitorGaps';
 import { handleAuditHistoryRoute } from './auditHistoryRoute';
 import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
@@ -161,14 +163,20 @@ import { handleMemoryVaultRoute } from './memoryVaultService';
 import { handleAgentHabitatRoute } from './selfDrivingHabitat';
 import { compileDenialRule } from './denialRule';
 import { deepHealth, handleCspReport, handleSecurityTxt } from './trustEndpoints';
+import { handleFirebaseAuthProxy } from './firebaseAuthProxy';
+import { handleMicrosoftIdentityAssociation } from './microsoftIdentityAssociation';
 import { handlePrivacyRoute, purgeExpiredPrivacyDeletes, purgeExpiredPrivacyExports } from './privacyService';
 import { isCronMapped, jobsForCron, shouldRunScheduledJob } from './scheduledJobs';
 import { ingestProductAnalytics } from './productAnalytics';
 import { handleWeeklyDecisionsRoute, sendWeeklyDecisionDigest } from './weeklyDecisionService';
+import { handlePublishRoute, isPublishPath } from './publishRoutes';
+import { handleAgencyRoute, isAgencyPath } from './agencyRoutes';
 import { handleWeeklyReportRoute, sendWeeklyVisibilityEmails } from './weeklyVisibilityEmail';
 import { handleFixDraftRoute } from './fixDraftRoute';
 import { handleGscRoute } from './gscOAuth';
 import { handleToolGatewayRoute } from './toolGatewayRoute';
+import { handleSocialPublishRoute } from './socialPublish';
+import { handleSocialBriefRoute, runSocialBriefTick } from './socialBrief';
 import { handleDreamingRoute } from './dreamingService';
 import { handleRsiRoute } from './rsiRoutes';
 import { handleEnquiryDeskRoute } from './enquiryDeskService';
@@ -180,6 +188,7 @@ import { runRsiSkillCurator } from './rsiCurator';
 import { runPostingReflection } from './rsiPosting';
 import { handleLaunchpadRoute } from './launchpadService';
 import { handleTrustReceiptsRoute, isTrustReceiptsEnabled, revokeGatewayIssuedReceipts, TrustReceiptsTableMissing } from './trustReceipts';
+import { decisionChecksHealth } from './decisionCheckFlags';
 import { handleCitationWatchRoute, runCitationWatchTick } from './citationWatch';
 import { handleLsiInbound } from './suiteLsiBridge';
 import { handleSuiteLsiLinkRoute } from './suiteLsiLink';
@@ -215,10 +224,13 @@ import { handleEmailUnsubscribe, runWithWaitUntil } from './welcomeEmail';
 export { DailyQuota } from './dailyQuota';
 import { createProject, deleteProject, getProject, setProjectIndustry } from './projectService';
 import { handleIndustryWorkspaceRoute } from './workspaceRoutes';
+import { handleBrandKitRoute, isBrandKitPath } from './brandKitRoutes';
+import { handleMarketingDraftsRoute, isMarketingDraftsPath } from './marketingDrafts';
 import { accountForProjectPath, accountForReportId, createTargetAccount, listVisibleProjects } from './tenantGate';
 import { assertNewClientAllowed } from './clientWorkspace';
 import { parseIndustryId, readOptionalIndustry } from '../services/industries/industryProfiles';
 import { handleProjectHistoryRoute } from './projectHistoryRoute';
+import { handleProofReportRoute } from './proofReportRoute';
 import { handleProjectMonitorRoute, runProjectMonitorTick } from './projectMonitor';
 import { handleProjectActionRulesRoute } from './projectActionRulesRoute';
 import { runOutcomeFollowUpTick } from './outcomeFollowups';
@@ -227,7 +239,7 @@ import { getAgentReport, listAgentReports, saveAgentReport, getAgentReportHtmlFo
 import { reportBrandForAccount } from './reportBrand';
 import { createApiKey, listApiKeys, resolveRequestApiKey, revokeApiKey } from './apiKeyService';
 import { normalizePlanId as normalizeEntitlementPlanId, entitlementsFor } from '../services/plans/planEntitlements';
-import { loadAgentSkill, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
+import { loadAgentSkill, readAgentSkillVersion, setAgentSkillEnabled, upsertAgentSkillVersion, type AgentSkill } from './agentSkills';
 import { findForeignBrands } from '../services/prompts/crew/brandGuard';
 import type { ProjectContextPatch } from '../services/projects/types';
 import type { BusinessDNA } from '../types';
@@ -424,6 +436,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (gscConnect) return withCors(gscConnect);
   const gatewayApproval = await handleToolGatewayRoute(request, env, path);
   if (gatewayApproval) return withCors(gatewayApproval);
+  const socialPublish = await handleSocialPublishRoute(request, env, path);
+  if (socialPublish) return withCors(socialPublish);
+  const socialBrief = await handleSocialBriefRoute(request, env, path);
+  if (socialBrief) return withCors(socialBrief);
 
   const oidc = handleGcpOidcRoute(request, env, path);
   if (oidc) return withCors(oidc);
@@ -444,6 +460,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
   if (path === '/health') {
     if (request.method !== 'GET') return withCors(json({ error: 'Method not allowed' }, 405));
+    // Allora fix retest: vars, effective state and last run, from KV only.
+    const decisionChecks = await decisionChecksHealth(env);
     const adminCheck = isAdminAuthorized(env, request);
     if (!adminCheck.ok) {
       return withCors(json({
@@ -458,7 +476,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         // from this; without it the panel has nothing to list.
         plans: publicPlanCatalogue(),
         stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
+        // Oracle chat runs its tool loop for every signed-in plan (worker/oracleAgent).
+        oracleAgent: isOracleServerEnabled(env) && isOracleAgentEnabled(env),
         trust: { receiptsEnabled: isTrustReceiptsEnabled(env), domainVerifyEnabled: isDomainVerifyEnabled(env) },
+        decisionChecks,
       }));
     }
 
@@ -508,6 +529,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         receiptSigningConfigured: isReceiptSigningConfigured(env),
         domainVerifyEnabled: isDomainVerifyEnabled(env),
       },
+      decisionChecks,
       requireAuth: env.REQUIRE_TG_AUTH === 'true',
       requireSubscription: env.REQUIRE_SUBSCRIPTION === 'true',
       freeDailyLimit: Number(env.FREE_DAILY_LIMIT || 3),
@@ -1479,6 +1501,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }, 400));
     }
 
+    const rejectBrandedPrompt = (promptBody: string): Promise<Response> | null => {
+      const foreignBrands = findForeignBrands(promptBody);
+      if (!foreignBrands.length) return null;
+      return withCors(json({
+        ok: false,
+        error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
+        code: 'PROMPT_NAMES_OTHER_BRAND',
+      }, 400));
+    };
+
     if (sub === '/versions') {
       if (request.method !== 'POST') return withCors(json({ error: 'Method not allowed' }, 405));
       const read = await readBody(request, MAX_SMALL_BODY_BYTES);
@@ -1487,14 +1519,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (typeof body.promptBody !== 'string' || !body.promptBody.trim() || body.promptBody.length > 32000) {
         return withCors(json({ ok: false, error: 'promptBody must be a non-empty string of at most 32000 chars' }, 400));
       }
-      const foreignBrands = findForeignBrands(body.promptBody);
-      if (foreignBrands.length) {
-        return withCors(json({
-          ok: false,
-          error: `promptBody names ${foreignBrands.join(', ')}. Prompts may name only Luminara Suite.`,
-          code: 'PROMPT_NAMES_OTHER_BRAND',
-        }, 400));
-      }
+      const branded = rejectBrandedPrompt(body.promptBody);
+      if (branded) return branded;
       try {
         const { version } = await upsertAgentSkillVersion(env, {
           slug,
@@ -1522,6 +1548,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         return withCors(json({ ok: false, error: 'enabled must be a boolean (true to enable, false to disable)' }, 400));
       }
       try {
+        if (body.enabled) {
+          const target = await readAgentSkillVersion(env, slug, version as number);
+          const branded = target ? rejectBrandedPrompt(target.promptBody) : null;
+          if (branded) return branded;
+        }
         const changed = await setAgentSkillEnabled(env, slug, version as number, body.enabled);
         return withCors(json({ ok: true, changed }));
       } catch (err) {
@@ -1879,6 +1910,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     }
     const wdl = await handleWeeklyDecisionsRoute(request, env, who.user, path);
     if (wdl) return withCors(wdl);
+  }
+
+  // MK-3 approved publish and connector credentials. Session auth only: no API key or MCP token path.
+  if (isPublishPath(path)) {
+    const who = await identify(request, env);
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    const publishRes = await handlePublishRoute(request, env, who.user, path);
+    if (publishRes) return withCors(publishRes);
+  }
+
+  // MK-4 agency approvals and portfolio. Session auth only: no API key or MCP token path.
+  if (isAgencyPath(path)) {
+    const who = await identify(request, env);
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Unauthorized', code: 'AUTH_REQUIRED' }, 401));
+    }
+    const agencyRes = await handleAgencyRoute(request, env, who.user, path);
+    if (agencyRes) return withCors(agencyRes);
   }
 
   // Luminara Dreaming (0022). Business DNA memory consolidation & reflection.
@@ -2332,6 +2383,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (industryResponse) return withCors(industryResponse);
   }
 
+  if (isBrandKitPath(path)) {
+    const brandKitResponse = await handleBrandKitRoute(request, env, path);
+    if (brandKitResponse) return withCors(brandKitResponse);
+  }
+
+  if (isMarketingDraftsPath(path)) {
+    const draftsResponse = await handleMarketingDraftsRoute(request, env, path);
+    if (draftsResponse) return withCors(draftsResponse);
+  }
+
   // APS: projects + context
   if (path === '/projects' || path.startsWith('/projects/')) {
     const who = await identify(request, env);
@@ -2343,8 +2404,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const accountId = scoped.accountId;
     const historyResponse = await handleProjectHistoryRoute(request, env, path, accountId);
     if (historyResponse) return withCors(historyResponse);
+    const proofResponse = await handleProofReportRoute(request, env, path, accountId);
+    if (proofResponse) return withCors(proofResponse);
     const monitorResponse = await handleProjectMonitorRoute(request, env, path, accountId);
     if (monitorResponse) return withCors(monitorResponse);
+    const gapResponse = await handleCompetitorGapRoute(request, env, path);
+    if (gapResponse) return withCors(gapResponse);
 
     if (path === '/projects' && request.method === 'GET') {
       const projects = await listVisibleProjects(env, who.user);
@@ -2759,8 +2824,15 @@ const handler = {
     const assetLinks = handleAssetLinks(request, env);
     if (assetLinks) return guard(assetLinks);
 
+    const microsoftAssociation = handleMicrosoftIdentityAssociation(request);
+    if (microsoftAssociation) return guard(microsoftAssociation);
+
     const securityTxt = handleSecurityTxt(request);
     if (securityTxt) return guard(securityTxt);
+
+    // Firebase's sign-in pages, served first-party. Their own headers pass through untouched.
+    const firebaseAuthPage = await handleFirebaseAuthProxy(request, env);
+    if (firebaseAuthPage) return firebaseAuthPage;
 
     // Canonical redirect: redirect naked domain to www.luminarasuite.com for web/marketing traffic in production
     if (env.ENVIRONMENT === 'production' && url.hostname === 'luminarasuite.com' && !url.pathname.startsWith('/api/')) {
@@ -3058,6 +3130,14 @@ const handler = {
         runVisibilityWatchTick(env, { now: scheduledAt })
           .then(() => undefined)
           .catch((err) => console.error('[visibility-watch] sweep failed', err)),
+      );
+    }
+    if (jobs.includes('social_brief')) {
+      const scheduledAt = controller.scheduledTime;
+      ctx.waitUntil(
+        runSocialBriefTick(env, scheduledAt)
+          .then(() => undefined)
+          .catch((err) => console.error('[social-brief] sweep failed', err)),
       );
     }
     if (jobs.includes('mcp_oauth_refresh_prune')) {

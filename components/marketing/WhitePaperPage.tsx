@@ -1,20 +1,20 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AuditHandoff } from '../../services/activation/auditHandoff';
-import { collectSourceIds, WHITE_PAPER_PDF_PATH } from '../../services/marketing/whitePaper';
+import { collectSourceIds, WHITE_PAPER_PATH, WHITE_PAPER_PDF_PATH } from '../../services/marketing/whitePaper';
 import { WHITE_PAPER_SECTIONS } from '../../services/marketing/whitePaperSections';
 import { whitePaperSource } from '../../services/marketing/whitePaperSources';
 import { DomainCheck } from './DomainCheck';
 import { prefersReducedMotion } from './deviceCapability';
 import { MARKETING_BODY, MARKETING_SECTION, MarketingPageHeader, MarketingPageShell } from './MarketingPageShell';
+import WhitePaperBook, { BOOK_CHECK_INPUT_ID } from './WhitePaperBook';
 import { AgencyBrief, BlockView, openSource, SourceAppendix } from './whitePaperRender';
 
-const WhitePaperStory = lazy(() => import('./WhitePaperStory'));
+const CHECK_INPUT_ID = BOOK_CHECK_INPUT_ID;
 
-const CHECK_INPUT_ID = 'white-paper-domain';
-
-function storyFromLocation(): boolean {
+/** The book is the default. ?view=page is the long form on one page. Old ?view=story links open the book. */
+function onePageFromLocation(): boolean {
   if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('view') === 'story';
+  return new URLSearchParams(window.location.search).get('view') === 'page';
 }
 
 interface WhitePaperPageProps {
@@ -25,17 +25,21 @@ interface WhitePaperPageProps {
 /** Product and methodology paper. Claims are labeled and linked to the source appendix. */
 const WhitePaperPage: React.FC<WhitePaperPageProps> = ({ isAuthenticated, onFullAudit }) => {
   const [current, setCurrent] = useState<(typeof WHITE_PAPER_SECTIONS)[number]['id']>(WHITE_PAPER_SECTIONS[0].id);
-  const [story, setStory] = useState(storyFromLocation);
+  const [onePage, setOnePage] = useState(onePageFromLocation);
+  const story = !onePage;
 
   useEffect(() => {
-    const sync = () => setStory(storyFromLocation());
+    const sync = () => setOnePage(onePageFromLocation());
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
   useEffect(() => {
     if (story) return;
-    window.scrollTo(0, 0);
+    const hash = window.location.hash;
+    const target = hash && !hash.startsWith('#src-') ? document.getElementById(hash.slice(1)) : null;
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
     const openFromHash = () => {
       const id = window.location.hash.replace(/^#src-/, '');
       if (id) openSource(id);
@@ -71,20 +75,22 @@ const WhitePaperPage: React.FC<WhitePaperPageProps> = ({ isAuthenticated, onFull
     window.setTimeout(() => input?.focus({ preventScroll: true }), 400);
   };
 
-  const openStory = (event: React.MouseEvent<HTMLAnchorElement>) => {
+  const openBook = (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    const url = new URL(window.location.href);
-    url.searchParams.set('view', 'story');
-    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
-    setStory(true);
+    window.history.pushState({}, '', `${WHITE_PAPER_PATH}${window.location.hash}`);
+    setOnePage(false);
+  };
+
+  const showOnePage = () => {
+    const hash = window.location.hash;
+    window.history.pushState({}, '', `${WHITE_PAPER_PATH}?view=page${hash}`);
+    setOnePage(true);
   };
 
   if (story) {
     return (
       <MarketingPageShell skipLink rootClassName="lx-wp" wide footerStatement="Measure when we can. Label when we cannot.">
-        <Suspense fallback={<p className={MARKETING_BODY}>Opening story mode.</p>}>
-          <WhitePaperStory />
-        </Suspense>
+        <WhitePaperBook isAuthenticated={isAuthenticated} onFullAudit={onFullAudit} onOnePage={showOnePage} />
       </MarketingPageShell>
     );
   }
@@ -121,8 +127,8 @@ const WhitePaperPage: React.FC<WhitePaperPageProps> = ({ isAuthenticated, onFull
         <a href={`${WHITE_PAPER_PDF_PATH}`} className="lx-link inline-flex min-h-11 items-center text-sm">
           Download PDF
         </a>
-        <a href="/white-paper?view=story" className="lx-link inline-flex min-h-11 items-center text-sm" onClick={openStory}>
-          Story mode
+        <a href={WHITE_PAPER_PATH} className="lx-link inline-flex min-h-11 items-center text-sm" onClick={openBook}>
+          Open the book
         </a>
       </MarketingPageHeader>
 

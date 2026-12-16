@@ -72,7 +72,7 @@ export function base64UrlEncode(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-export function base64UrlDecode(encoded: string): Uint8Array {
+export function base64UrlDecode(encoded: string): Uint8Array<ArrayBuffer> {
   const padded = encoded.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (encoded.length % 4)) % 4);
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
@@ -207,7 +207,7 @@ export async function mintLaunchAssertion(
   }
 
   const rawKeyBytes = base64UrlDecode(keyB64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''));
-  let pkcs8Bytes: Uint8Array;
+  let pkcs8Bytes: Uint8Array<ArrayBuffer>;
   if (rawKeyBytes.length === 32) {
     pkcs8Bytes = new Uint8Array(ED25519_PKCS8_PREFIX.length + 32);
     pkcs8Bytes.set(ED25519_PKCS8_PREFIX, 0);

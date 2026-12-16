@@ -11,6 +11,7 @@ import {
 } from '../telegram/tma';
 import { hasPersistedAuthSession, persistedAuthSessionInIndexedDb } from './firebaseIdToken';
 import { isFirebaseConfigured } from './firebasePublicConfig';
+import { hasSocialRedirectIntent, SOCIAL_REDIRECT_EVENT, type SocialRedirectOutcome } from './socialRedirect';
 
 type FirebaseAccount = { email?: string | null; displayName?: string | null };
 import { telegramAuth } from '../apiClient';
@@ -102,7 +103,8 @@ export function useAppAuth(): AppAuthState {
   const [tgError, setTgError] = useState<string | null>(null);
   const [authAttempt, setAuthAttempt] = useState(0);
   // Sync read during render, before paint. IndexedDB is checked after paint below.
-  const [resumePersistedSession] = useState(hasPersistedAuthSession);
+  // A full-page Google or Microsoft sign-in coming back must finish now, not after a tap.
+  const [resumePersistedSession] = useState(() => hasPersistedAuthSession() || hasSocialRedirectIntent());
 
   const retryTelegram = useCallback(() => {
     setAuthAttempt((n) => n + 1);
@@ -169,6 +171,25 @@ export function useAppAuth(): AppAuthState {
       unsub();
     };
   }, [resumePersistedSession]);
+
+  // A full-page Google or Microsoft sign-in came back: finish signup extras, or reopen sign-in to show why it failed.
+  useEffect(() => {
+    const onRedirect = (event: Event) => {
+      const outcome = (event as CustomEvent<SocialRedirectOutcome>).detail;
+      if (!outcome) return;
+      if (!outcome.ok) {
+        window.dispatchEvent(new CustomEvent('luminara-open-login', { detail: { mode: 'signin' } }));
+        return;
+      }
+      if (!outcome.signup) return;
+      void import('../industries/industryClient').then((m) => m.flushPendingIndustry()).catch(() => {});
+      void Promise.all([import('../analytics/productTelemetry'), import('../marketing/heroExperimentClient')])
+        .then(([t, hero]) => t.productTelemetry.track('signup_completed', { method: outcome.kind, ...hero.signupHeroData() }))
+        .catch(() => {});
+    };
+    window.addEventListener(SOCIAL_REDIRECT_EVENT, onRedirect);
+    return () => window.removeEventListener(SOCIAL_REDIRECT_EVENT, onRedirect);
+  }, []);
 
   useEffect(() => {
     return subscribeTelegramReady((inside) => {

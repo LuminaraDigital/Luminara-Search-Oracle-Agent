@@ -15,7 +15,7 @@ export const WHITE_PAPER_H1 = 'Product and methodology.';
 
 /** Source-access date on the appendix, and the day this edition was revised. */
 export const WHITE_PAPER_PUBLISHED = '2026-11-02';
-export const WHITE_PAPER_MODIFIED = '2026-11-17';
+export const WHITE_PAPER_MODIFIED = '2026-11-30';
 
 export const WHITE_PAPER_DESCRIPTION =
   'Product and methodology paper for independent real estate agencies. Every number is tagged Fact, Estimate, or Speculation, with a source.';
@@ -25,6 +25,7 @@ export const WHITE_PAPER_SECTION_IDS = [
   'how-measurement-works',
   'competitive-map',
   'problem',
+  'evidence',
   'market-category',
   'product-surfaces-gtm',
   'monetization',
@@ -108,12 +109,71 @@ export type WhitePaperBlock =
   | { kind: 'ul'; items: readonly (readonly Rich[])[] }
   | { kind: 'table'; caption: string; columns: readonly string[]; rows: readonly (readonly Rich[])[] }
   | { kind: 'shots'; files: readonly ShotFile[] }
-  | { kind: 'links' };
+  | { kind: 'links' }
+  | ChartBlock;
+
+/** A dated point. t is YYYY-MM. secondary marks a figure that rests on a secondary source. */
+export interface LinePoint {
+  t: string;
+  value: number;
+  display: string;
+  secondary?: boolean;
+}
+
+export interface BarRow {
+  label: string;
+  value: number;
+  display: string;
+  emphasis?: boolean;
+}
+
+export interface PairedRow {
+  label: string;
+  before: { value: number; display: string };
+  after: { value: number; display: string };
+}
+
+export interface StatTile {
+  value: string;
+  label: string;
+  cited: Cited;
+}
+
+export type ChartSpec =
+  | {
+      form: 'line';
+      unit: string;
+      max: number;
+      ticks: readonly { value: number; label: string }[];
+      xTicks: readonly { t: string; label: string }[];
+      series: readonly { name: string; points: readonly LinePoint[] }[];
+    }
+  | { form: 'bars'; unit: string; max: number; rows: readonly BarRow[] }
+  | { form: 'paired'; unit: string; max: number; before: string; after: string; rows: readonly PairedRow[] }
+  | { form: 'tiles'; tiles: readonly StatTile[] };
+
+/** Every label and value inside a chart is covered by its cited span. */
+export interface ChartBlock {
+  kind: 'chart';
+  id: string;
+  title: string;
+  takeaway: string;
+  cited: Cited;
+  caveat?: string;
+  spec: ChartSpec;
+}
+
+/** The left-hand page of each chapter in the book. */
+export interface ChapterOpener {
+  kicker: string;
+  figure?: { value: string; label: string; cited: Cited };
+}
 
 export interface WhitePaperSection {
   id: (typeof WHITE_PAPER_SECTION_IDS)[number];
   nav: string;
   title: string;
+  opener?: ChapterOpener;
   blocks: readonly WhitePaperBlock[];
 }
 
@@ -149,6 +209,11 @@ export function collectSourceIds(section: WhitePaperSection): SourceId[] {
     if (block.kind === 'p') block.parts.forEach(add);
     if (block.kind === 'ul') block.items.forEach((item) => item.forEach(add));
     if (block.kind === 'table') block.rows.forEach((row) => row.forEach(add));
+    if (block.kind === 'chart') {
+      add(block.cited);
+      if (block.spec.form === 'tiles') block.spec.tiles.forEach((tile) => add(tile.cited));
+    }
   }
+  if (section.opener?.figure) add(section.opener.figure.cited);
   return ids.sort(compareSourceIds);
 }
