@@ -46,6 +46,8 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0062_mk_proof_snapshots.sql',
   'migrations/0063_mk_brand_kit.sql',
   'migrations/0065_mk_drafts.sql',
+  'migrations/0064_mk_publish.sql',
+  'migrations/0066_mk_agency_approvals.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
@@ -92,6 +94,10 @@ const REQUIRED_D1_TABLES = [
   'decision_checks',
   'brand_kits',
   'marketing_drafts',
+  'connector_connections',
+  'asset_publications',
+  'client_approval_policies',
+  'publish_approval_steps',
 ];
 
 // 1. Verify build bundle integrity

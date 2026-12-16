@@ -41,6 +41,8 @@ export interface WorkspaceMember {
   clientId: string | null;
   status: 'invited' | 'active';
   expiresAt: number | null;
+  /** MK-4: a client_viewer who may approve publishes for their own client. Only active rows count. */
+  clientApprover?: boolean;
 }
 
 export interface PendingInvite {
@@ -195,6 +197,7 @@ type MemberRow = {
   client_id: string | null;
   status: string;
   expires_at?: number | null;
+  client_approver?: number | null;
   account_id: string;
 };
 
@@ -205,7 +208,7 @@ function isRole(value: string): value is WorkspaceRole {
 export async function membershipsForUser(env: Env, userId: string): Promise<Array<WorkspaceMember & { accountId: string }>> {
   if (!env.DB) return [];
   const res = await env.DB.prepare(
-    `SELECT m.id, m.workspace_id, m.email, m.user_id, m.role, m.client_id, m.status, m.expires_at, w.account_id
+    `SELECT m.id, m.workspace_id, m.email, m.user_id, m.role, m.client_id, m.status, m.expires_at, m.client_approver, w.account_id
      FROM client_workspace_members m
      JOIN client_workspaces w ON w.id = m.workspace_id
      WHERE m.user_id = ? AND m.status = 'active'`,
@@ -224,6 +227,7 @@ export async function membershipsForUser(env: Env, userId: string): Promise<Arra
       clientId: row.client_id,
       status: row.status,
       expiresAt: row.expires_at ?? null,
+      clientApprover: row.role === 'client_viewer' && row.client_approver === 1,
       accountId: row.account_id,
     });
   }
@@ -233,7 +237,7 @@ export async function membershipsForUser(env: Env, userId: string): Promise<Arra
 export async function listMembers(env: Env, workspaceId: string): Promise<WorkspaceMember[]> {
   if (!env.DB) return [];
   const res = await env.DB.prepare(
-    `SELECT id, workspace_id, email, user_id, role, client_id, status, expires_at
+    `SELECT id, workspace_id, email, user_id, role, client_id, status, expires_at, client_approver
      FROM client_workspace_members
      WHERE workspace_id = ? AND declined_at IS NULL
      ORDER BY invited_at ASC`,
@@ -248,6 +252,7 @@ export async function listMembers(env: Env, workspaceId: string): Promise<Worksp
       client_id: string | null;
       status: string;
       expires_at: number | null;
+      client_approver: number | null;
     }>();
   const members: WorkspaceMember[] = [];
   for (const row of res.results || []) {
@@ -261,6 +266,7 @@ export async function listMembers(env: Env, workspaceId: string): Promise<Worksp
       clientId: row.client_id,
       status: row.status,
       expiresAt: row.expires_at,
+      clientApprover: row.role === 'client_viewer' && row.client_approver === 1,
     });
   }
   return members;
@@ -297,7 +303,7 @@ async function countOpenInvites(env: Env, email: string): Promise<number> {
 export async function inviteMember(
   env: Env,
   workspace: ClientWorkspace,
-  input: { email: string; role: 'staff' | 'client_viewer'; clientId?: string },
+  input: { email: string; role: 'staff' | 'client_viewer'; clientId?: string; clientApprover?: boolean },
 ): Promise<{ ok: true; member: WorkspaceMember } | { ok: false; error: string; status: number }> {
   const email = normalizeEmail(input.email);
   if (!isEmail(email)) return { ok: false, error: 'Enter a valid email address.', status: 400 };
@@ -322,8 +328,8 @@ export async function inviteMember(
   const expiresAt = now + INVITE_TTL_MS;
   await env.DB!.prepare(
     `INSERT INTO client_workspace_members
-      (id, workspace_id, email, user_id, role, client_id, status, invited_at, accepted_at, expires_at, declined_at)
-     VALUES (?, ?, ?, NULL, ?, ?, 'invited', ?, NULL, ?, NULL)
+      (id, workspace_id, email, user_id, role, client_id, status, invited_at, accepted_at, expires_at, declined_at, client_approver)
+     VALUES (?, ?, ?, NULL, ?, ?, 'invited', ?, NULL, ?, NULL, ?)
      ON CONFLICT(workspace_id, email) DO UPDATE SET
        id = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.id ELSE excluded.id END,
        user_id = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.user_id ELSE NULL END,
@@ -333,9 +339,10 @@ export async function inviteMember(
        invited_at = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.invited_at ELSE excluded.invited_at END,
        accepted_at = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.accepted_at ELSE NULL END,
        expires_at = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.expires_at ELSE excluded.expires_at END,
-       declined_at = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.declined_at ELSE NULL END`,
+       declined_at = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.declined_at ELSE NULL END,
+       client_approver = CASE WHEN client_workspace_members.status = 'active' THEN client_workspace_members.client_approver ELSE excluded.client_approver END`,
   )
-    .bind(id, workspace.id, email, input.role, clientId, now, expiresAt)
+    .bind(id, workspace.id, email, input.role, clientId, now, expiresAt, input.role === 'client_viewer' && input.clientApprover === true ? 1 : 0)
     .run();
   const saved = await env.DB!.prepare(
     `SELECT id, status FROM client_workspace_members WHERE workspace_id = ? AND email = ?`,
@@ -356,6 +363,7 @@ export async function inviteMember(
       clientId,
       status: 'invited',
       expiresAt,
+      clientApprover: input.role === 'client_viewer' && input.clientApprover === true,
     },
   };
 }
