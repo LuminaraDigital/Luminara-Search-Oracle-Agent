@@ -103,6 +103,24 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     `SELECT id, domain, week_key, title, status, created_at, updated_at FROM weekly_decisions WHERE account_id = ?`,
     accountId,
   );
+  const decisionChecks = await q<Record<string, unknown>>(
+    // Codes and dates only: the table holds no fetched page text.
+    `SELECT id, decision_id, domain, target_url, check_id, trigger_kind, trigger_id, baseline_status, baseline_code,
+            baseline_at, due_at, expires_at, retest_status, retest_code, retest_at, outcome, state, created_at, updated_at
+       FROM decision_checks WHERE account_id = ? ORDER BY created_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
+  const findings = await q<Record<string, unknown>>(
+    `SELECT id, domain, stable_key, category, severity, title, description, status, owner, due_at, created_at, updated_at
+       FROM audit_findings WHERE account_id = ? ORDER BY updated_at DESC LIMIT 500`,
+    accountId,
+  ).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return [] as Record<string, unknown>[];
+  });
   const audits = await q<Record<string, unknown>>(
     `SELECT id, domain, created_at FROM audit_runs WHERE account_id = ? LIMIT 500`,
     accountId,
@@ -359,6 +377,8 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
       'memory_facts',
       'memory_edges',
       'weekly_decisions',
+      'decision_checks',
+      'audit_findings',
       'audit_runs',
       'share_teasers',
       'idea_scouts',
@@ -416,6 +436,8 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     memoryEdges,
     memoryVaultSnapshots,
     weeklyDecisions: decisions,
+    decisionChecks,
+    auditFindings: findings,
     auditRuns: audits,
     auditHistory,
     shareTeasers,
@@ -505,6 +527,10 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
   await run('prepared_assets', `DELETE FROM prepared_assets WHERE account_id = ?`, accountId);
   await run('reputation_alerts', `DELETE FROM reputation_alerts WHERE account_id = ?`, accountId);
   await run('thin_stack_inventory', `DELETE FROM thin_stack_inventory WHERE account_id = ?`, accountId);
+  // Checks before the decisions they belong to (Allora 2.3).
+  await run('decision_checks', `DELETE FROM decision_checks WHERE account_id = ?`, accountId).catch((err) => {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  });
   await run('weekly_decisions', `DELETE FROM weekly_decisions WHERE account_id = ?`, accountId);
   await run('share_teasers', `DELETE FROM share_teasers WHERE owner_account_id = ?`, accountId);
   await run('idea_scouts', `DELETE FROM idea_scouts WHERE account_id = ?`, accountId);
