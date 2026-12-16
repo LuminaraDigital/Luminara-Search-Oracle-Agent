@@ -38,6 +38,9 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
   get_backlinks_overview: { label: 'look up a backlink overview with paid credits', question: 'Look up a backlink overview with paid credits?' },
   get_visibility_snapshot: { label: 'check AI answer visibility with paid credits', question: 'Check AI answer visibility with paid credits?' },
   get_pagespeed_summary: { label: 'check page speed with paid credits', question: 'Check page speed with paid credits?' },
+  connect_connector: { label: 'connect a new external connector', question: 'Connect this external connector?' },
+  call_connector_tool: { label: 'run a tool on a connected service', question: 'Run a tool on this connected service?' },
+  disconnect_connector: { label: 'disconnect an external connector', question: 'Disconnect this external connector?' },
 };
 
 const isBrowserTool = (toolName: string) => toolName.startsWith('browse_') || toolName.startsWith('browser_');

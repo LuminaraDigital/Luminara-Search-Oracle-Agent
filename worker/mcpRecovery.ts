@@ -81,6 +81,31 @@ const RECOVERY: Record<string, Recovery> = {
     retry: 'now',
     nextSteps: ['Repeat this call once after one second.'],
   },
+  CONNECTOR_NEEDS_AUTH: {
+    retry: 'never',
+    nextSteps: [
+      'Send the user the connectUrl from this response so they can enter credentials in Luminara Settings.',
+      'Never ask the user to paste an API key or token into chat.',
+    ],
+  },
+  CONNECTOR_DRIFT_DETECTED: {
+    retry: 'never',
+    nextSteps: [
+      'Tell the user this connector changed its tool manifest since pinning and is paused for safety.',
+      'Send them the connectUrl to review the diff and re-pin in Settings before retrying.',
+    ],
+  },
+  CONNECTOR_TOOL_NOT_ALLOWED: {
+    retry: 'never',
+    nextSteps: [
+      'Tell the user this tool is disabled on the connector allowlist (Luminara enables read-only tools by default).',
+      'They can enable it in Settings if they want it to run.',
+    ],
+  },
+  CONNECTOR_INVALID_ENDPOINT: {
+    retry: 'after_fix',
+    nextSteps: ['Use a public https:// endpoint URL with no embedded username, password, or secret query parameter.'],
+  },
 };
 
 function isStringArray(value: unknown): value is string[] {

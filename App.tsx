@@ -265,6 +265,10 @@ const App: React.FC = () => {
   useEffect(() => {
     const handleOpenVault = () => setIsVaultModalOpen(true);
     window.addEventListener('luminara-open-vault', handleOpenVault);
+    const settingsParam = new URLSearchParams(window.location.search).get('settings');
+    if (settingsParam === 'connectors' || settingsParam === 'account') {
+      setIsKeyModalOpen(true);
+    }
     return () => window.removeEventListener('luminara-open-vault', handleOpenVault);
   }, []);
 

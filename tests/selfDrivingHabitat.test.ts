@@ -589,6 +589,7 @@ describe('Habitat token scope on /mcp', () => {
         'memory_forget',
         'memory_vault_verify_leaf',
         'mint_habitat_token',
+        'probe_connector',
       ].sort(),
     );
     // browse_act and review_dream_proposal are destructive and blocked by Habitat risk ceiling.
