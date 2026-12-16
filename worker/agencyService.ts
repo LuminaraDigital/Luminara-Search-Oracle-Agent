@@ -347,7 +347,7 @@ type ProjectLite = { id: string; client_id: string | null; name: string; domain:
 
 /**
  * TODO(MK-P): read the latest proof-report readings per project once the MK-P tables
- * (migrations/0062_mk_proof_snapshots.sql, PR #482) are on this branch. Until then every client reads
+ * (migrations/0080_mk_proof_snapshots.sql, PR #482) are on this branch. Until then every client reads
  * "not measured", which is the honest answer and never a made-up zero.
  */
 export async function latestProofReadings(
