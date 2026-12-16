@@ -81,7 +81,7 @@ function findMetricSpans(text: string): Array<{ start: number; end: number; term
   return spans;
 }
 
-function findNumberSpans(text: string): Array<{ start: number; end: number; raw: string; value: number }> {
+export function findNumberSpans(text: string): Array<{ start: number; end: number; raw: string; value: number }> {
   const spans: Array<{ start: number; end: number; raw: string; value: number }> = [];
   NUMBER_RE.lastIndex = 0;
   let m: RegExpExecArray | null;

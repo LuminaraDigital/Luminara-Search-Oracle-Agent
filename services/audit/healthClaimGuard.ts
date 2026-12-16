@@ -66,6 +66,17 @@ export function siteLooksHealthRelated(input: { domain?: string; title?: string;
   return HEALTH_SITE_KEYWORDS.some((word) => hay.includes(word));
 }
 
+/** The therapeutic phrases found in copy, in order. The asset check turns a hit into a block. */
+export function findHealthClaimPhrases(input: string): string[] {
+  const text = String(input ?? '');
+  const found: string[] = [];
+  for (const pattern of CLAIM_PATTERNS) {
+    pattern.lastIndex = 0;
+    for (const match of text.matchAll(pattern)) found.push(match[0]);
+  }
+  return found;
+}
+
 /** Strip high-risk therapeutic phrases from copy a founder might paste, then add one warning. */
 export function guardPasteReadyCopy(input: string): { text: string; changed: boolean } {
   let text = String(input ?? '');
