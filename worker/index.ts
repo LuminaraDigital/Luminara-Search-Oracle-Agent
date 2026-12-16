@@ -180,6 +180,11 @@ import { runPostingReflection } from './rsiPosting';
 import { handleLaunchpadRoute } from './launchpadService';
 import { handleTrustReceiptsRoute, isTrustReceiptsEnabled, revokeGatewayIssuedReceipts, TrustReceiptsTableMissing } from './trustReceipts';
 import { handleCitationWatchRoute, runCitationWatchTick } from './citationWatch';
+import { handleLsiInbound } from './suiteLsiBridge';
+import { handleSuiteLsiLinkRoute } from './suiteLsiLink';
+import { handleVisibilityWatchRoute, runVisibilityWatchTick, visibilityApiEnabled } from './visibilityWatch';
+import { handleVisibilityCrewRoute, visibilityCrewEnabled } from './visibilityCrew';
+import { handlePublicScorecard, handleVisibilityGrowthRoute, visibilityGrowthEnabled } from './visibilityGrowth';
 import { handleAuditReceiptRoute, revokeSignedAuditReceipt } from './auditReceipts';
 import { own } from '../services/own';
 import { enforceRequestSigning, isRequestSigningRequired, verifyAuthWebhookFallback } from './requestSigning';
@@ -1985,6 +1990,58 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (res) return withCors(res);
   }
 
+  if (path === '/visibility-watches' || path === '/visibility-inbox' || path.startsWith('/visibility-inbox/')) {
+    if (!visibilityApiEnabled(env)) {
+      return withCors(json({ ok: false, error: 'Not found' }, 404));
+    }
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleVisibilityWatchRoute(request, env, who.user, path));
+  }
+  if (path.startsWith('/scorecards/')) {
+    if (!visibilityGrowthEnabled(env)) {
+      return withCors(json({ ok: false, error: 'Not found' }, 404));
+    }
+    return withCors(handlePublicScorecard(env, path));
+  }
+  if (path === '/visibility-growth' || path.startsWith('/visibility-growth/')) {
+    if (!visibilityGrowthEnabled(env)) {
+      return withCors(json({ ok: false, error: 'Not found' }, 404));
+    }
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleVisibilityGrowthRoute(request, env, who.user, path));
+  }
+  if (path === '/visibility-board' || path === '/visibility-fixes/run' || path === '/visibility-signals') {
+    if (!visibilityCrewEnabled(env)) {
+      return withCors(json({ ok: false, error: 'Not found' }, 404));
+    }
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleVisibilityCrewRoute(request, env, who.user, path));
+  }
+  if (path === '/lsi/events') {
+    const hit = limited('lsi_inbound', 60);
+    if (hit) return hit;
+    return withCors(handleLsiInbound(request, env));
+  }
+  if (path === '/lsi/links' || path.startsWith('/lsi/links/')) {
+    const hit = limited('lsi_link', 30);
+    if (hit) return hit;
+    if (path === '/lsi/links/redeem') return withCors(handleSuiteLsiLinkRoute(request, env, null, path));
+    const who = identifiedForRequest(request) ?? (await identify(request, env));
+    if (who.error || !who.user) {
+      return withCors(json({ ok: false, error: who.error || 'Sign in required.', code: 'AUTH_REQUIRED' }, 401));
+    }
+    return withCors(handleSuiteLsiLinkRoute(request, env, who.user, path));
+  }
+
   if (path === '/citation-watches' || path.startsWith('/citation-watches/')) {
     const who = identifiedForRequest(request);
     if (!who?.user) {
@@ -2990,6 +3047,14 @@ const handler = {
         runOutcomeFollowUpTick(env, { now: scheduledAt })
           .then(() => undefined)
           .catch((err) => console.error('[outcome-followup] sweep failed', err)),
+      );
+    }
+    if (jobs.includes('visibility_watch')) {
+      const scheduledAt = controller.scheduledTime;
+      ctx.waitUntil(
+        runVisibilityWatchTick(env, { now: scheduledAt })
+          .then(() => undefined)
+          .catch((err) => console.error('[visibility-watch] sweep failed', err)),
       );
     }
     if (jobs.includes('mcp_oauth_refresh_prune')) {

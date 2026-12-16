@@ -162,6 +162,17 @@ Orbit is the redesigned Luminara app: Home, Teammates and an Inbox where connect
 
 How to check it by hand: [`docs/verify/orbit.md`](docs/verify/orbit.md). The shared card format: [`shared/README.md`](shared/README.md). The desktop tray and notifications: [`docs/desktop.md`](docs/desktop.md).
 
+## Visibility watch
+
+Phase 1 of the always-on check. Both switches stay off in production.
+
+| Switch | What it turns on | Staging | Production |
+| --- | --- | --- | --- |
+| `VISIBILITY_WATCH_ENABLED` | Daily diff of enrolled sites, findings, and the approval inbox. Run migration 0074 first. | off | off |
+| `SUITE_LSI_BRIDGE_ENABLED` | Signed events to LSI and `POST /api/lsi/events` | off | off |
+
+`SUITE_LSI_WEBHOOK_URL` and `SUITE_LSI_WEBHOOK_SECRET` are secrets (`wrangler secret put`), not vars. The contract is [`docs/contracts/suite-lsi-events.v1.json`](docs/contracts/suite-lsi-events.v1.json). Approve does not publish to the client site.
+
 ## Reliability and quality
 
 - **CI on every PR and push:** secrets scan, env schema validation, typecheck, ESLint, Vitest with coverage thresholds, `npm audit`, production build, bundle secret-leak guard, smoke dry-run, Wrangler staging/production dry-run.

@@ -234,6 +234,63 @@ export interface Env extends DataPlaneEnv {
   CITATION_WATCH_LIVE?: string;
   /** Optional JSON override of per-engine Citation Watch thresholds. A bad field keeps the default. */
   CITATION_WATCH_THRESHOLDS?: string;
+  /**
+   * "true" runs the daily Visibility Watch for enrolled sites. Absent and any other off value skip the tick
+   * and answer 404 on /visibility-watches. Default "false" in wrangler vars.
+   */
+  VISIBILITY_WATCH_ENABLED?: string;
+  /** Per-agency UTC-month cap, in cents, for Visibility Watch model calls. Unset uses 200. */
+  VISIBILITY_WATCH_BUDGET_CENTS?: string;
+  /** Estimated cents charged to the cap for one Visibility Watch model call. Unset uses 5. */
+  VISIBILITY_WATCH_LLM_CENTS?: string;
+  /**
+   * "true" accepts signed lsi.listing_created posts and sends Suite events to SUITE_LSI_WEBHOOK_URL.
+   * Absent and any other off value answer 404 on /lsi/events and send nothing. Default "false".
+   */
+  SUITE_LSI_BRIDGE_ENABLED?: string;
+  /**
+   * "true" opens the opt-in Suite workspace to LSI org link, the revocable MCP credential,
+   * and v2 handoff events. Absent and any other off value answer 404. Default "false".
+   */
+  SUITE_LSI_LINK_ENABLED?: string;
+  /**
+   * Secret. HTTPS URL Suite posts signed events to. Set with `wrangler secret put SUITE_LSI_WEBHOOK_URL`.
+   * Not a wrangler var. Query strings are refused.
+   */
+  SUITE_LSI_WEBHOOK_URL?: string;
+  /**
+   * Secret. HMAC for posts Suite sends to LSI. Same bytes as LSI SUITE_BRIDGE_INBOUND_SECRET.
+   * At least 32 characters. `wrangler secret put SUITE_LSI_OUTBOUND_SECRET`.
+   */
+  SUITE_LSI_OUTBOUND_SECRET?: string;
+  /**
+   * Secret. HMAC for posts LSI sends to Suite. Same bytes as LSI SUITE_BRIDGE_OUTBOUND_SECRET.
+   * At least 32 characters. `wrangler secret put SUITE_LSI_INBOUND_SECRET`.
+   */
+  SUITE_LSI_INBOUND_SECRET?: string;
+  /** Optional previous inbound secret, accepted during a rotation. */
+  SUITE_LSI_INBOUND_SECRET_PREVIOUS?: string;
+  /**
+   * Secret. Older single secret. Used for a direction when that direction's secret is unset.
+   * At least 32 characters. Prefer the two secrets above, matching LSI.
+   */
+  SUITE_LSI_WEBHOOK_SECRET?: string;
+  /**
+   * "true" opens the crew board and the Fixer publish step. Absent and any other off value answer 404.
+   * Default "false". Publish still requires an approved inbox item.
+   */
+  VISIBILITY_CREW_ENABLED?: string;
+  /** Secret. Google Business Profile OAuth client id. `wrangler secret put GBP_OAUTH_CLIENT_ID`. */
+  GBP_OAUTH_CLIENT_ID?: string;
+  /** Secret. Google Business Profile OAuth client secret. `wrangler secret put GBP_OAUTH_CLIENT_SECRET`. */
+  GBP_OAUTH_CLIENT_SECRET?: string;
+  /** Secret. Google Business Profile refresh token. `wrangler secret put GBP_OAUTH_REFRESH_TOKEN`. */
+  GBP_OAUTH_REFRESH_TOKEN?: string;
+  /**
+   * "true" opens the white-label console, public scorecards, referrals and listing drafts.
+   * Absent and any other off value answer 404. Default "false".
+   */
+  VISIBILITY_GROWTH_ENABLED?: string;
   /** Daily Signed Audit Receipt cap per account. Unset uses 10. Integer 1 to 1000. The day starts at 00:00 UTC (11:00 in Sydney during AEDT). */
   AUDIT_RECEIPT_DAILY_QUOTA?: string;
   /**
@@ -291,6 +348,19 @@ export interface Env extends DataPlaneEnv {
   BROWSER_MESH_URL?: string;
   /** Shared Worker-to-Worker secret for LUMINARA_BROWSER Service Binding (wrangler secret put). */
   LUMINARA_MESH_SECRET?: string;
+  /**
+   * "true" lets rendered audits, browse_observe and crew read-back use the hosted
+   * Luminara Browser /v1 API when no desktop node is paired. Default "false".
+   */
+  LUMINARA_BROWSER_RUNS_ENABLED?: string;
+  /** Secret. Bearer token for the hosted browser API. `wrangler secret put LUMINARA_BROWSER_API_KEY`. */
+  LUMINARA_BROWSER_API_KEY?: string;
+  /**
+   * Optional https origin for POST /v1/contents.
+   * Unset uses https://browser.luminarasuite.com, except when ENVIRONMENT is staging.
+   * Staging must set this to a non-production https origin. The production host is refused.
+   */
+  LUMINARA_BROWSER_API_URL?: string;
   /**
    * Search Console OAuth. Off until Google verifies the read-only scope.
    * Absent and "false" both stay off. Do not set this true in production before verification.

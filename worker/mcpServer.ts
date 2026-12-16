@@ -5,6 +5,8 @@
 import type { Env } from './env';
 import type { HostedIdentity, McpCredential } from './userTypes';
 import { SESSION_MCP_CREDENTIAL, credentialAllowsResearch } from './userTypes';
+import { spendLsiLinkCall } from './suiteLsiLink';
+import { hostedBrowserConfigured } from '../services/browserAction/hostedBrowser';
 import { billingId, json } from './workerUtils';
 import {
   checkHostedQuota,
@@ -546,8 +548,16 @@ const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.n
 
 /** A tool this connection could call and get a real answer from. Directory reviewers run every listed tool. */
 export function isToolListedFor(name: string, ctx: Pick<McpToolContext, 'env' | 'credential'>): boolean {
+  if (ctx.credential.kind === 'lsi_link') return (ctx.credential.scopes || []).includes(name);
   if (ctx.credential.kind === 'oauth' && OAUTH_REFUSED_TOOLS.has(name)) return false;
-  if (BROWSER_TOOL_NAMES.has(name) && !(ctx.env.PATCHRIGHT_URL || '').trim() && !isBrowserMeshConfigured(ctx.env)) return false;
+  if (
+    BROWSER_TOOL_NAMES.has(name) &&
+    !(ctx.env.PATCHRIGHT_URL || '').trim() &&
+    !isBrowserMeshConfigured(ctx.env) &&
+    !hostedBrowserConfigured(ctx.env)
+  ) {
+    return false;
+  }
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) return false;
   return true;
 }
@@ -662,6 +672,11 @@ async function callTool(
   // habitat checks, D1 approval-request creation, or daily MCP quota deduction.
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) {
     return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
+  }
+  if (ctx.credential.kind === 'lsi_link') {
+    if (!ctx.env.DB) return textResult('Database is not configured.', { code: 'NO_DATABASE' }, true);
+    const spent = await spendLsiLinkCall(ctx.env.DB, ctx.credential.id || '', name, now);
+    if (!spent.ok) return textResult(spent.error, { code: spent.code }, true);
   }
   const sub = await getActiveSubscription(ctx.env, ctx.user);
   const subscriptionActive = !!sub;
