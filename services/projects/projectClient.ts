@@ -5,6 +5,7 @@ import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
 import type { BusinessDNA } from '../../types';
 import type { OutcomeFollowUpView } from '../history/outcomeFollowUp';
 import type { SnapshotSignals } from '../history/snapshotCompare';
+import type { ProofReport } from '../reports/proofReport';
 import type {
   AgentReportSummary,
   ProjectContextBundle,
@@ -237,4 +238,33 @@ export async function markProjectActionDone(projectId: string, actionId: string)
   const data = (await r.json()) as { outcome?: ProjectOutcomePayload; error?: string };
   if (!r.ok || !data.outcome) throw new Error(data.error || `mark done failed (${r.status})`);
   return data.outcome;
+}
+
+export type ProofReportPayload =
+  | { enabled: false }
+  | { enabled: true; report: ProofReport; brandName: string; markdownText: string };
+
+export async function fetchProofReport(projectId: string, days = 30): Promise<ProofReportPayload> {
+  const r = await workerFetchWithAuthRetry(
+    `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/proof-report?days=${days}`,
+  );
+  const data = (await r.json()) as {
+    enabled?: boolean;
+    report?: ProofReport;
+    brandName?: string;
+    markdownText?: string;
+    error?: string;
+  };
+  if (!r.ok) throw new Error(data.error || `report failed (${r.status})`);
+  if (!data.enabled || !data.report) return { enabled: false };
+  return { enabled: true, report: data.report, brandName: data.brandName || '', markdownText: data.markdownText || '' };
+}
+
+export async function refreshProofSearchConsole(projectId: string): Promise<void> {
+  const r = await workerFetchWithAuthRetry(
+    `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/proof-report/gsc`,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+  );
+  const data = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw Object.assign(new Error(data.error || `Search Console read failed (${r.status})`), { status: r.status });
 }

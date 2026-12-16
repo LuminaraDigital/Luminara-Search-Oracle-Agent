@@ -99,3 +99,6 @@ LAUNCHPAD_MAINNET_ENABLED=false
 # LAUNCHPAD_SKIP_CHAIN_VERIFY=true
 # Optional R2 bucket binding for strictly opt-in, 2-pass redacted Apache-2.0 training trajectories:
 # TRAINING_TRACES_R2 (configured via [[r2_buckets]] in wrangler.jsonc when ready)
+# MK-P client proof report and Search Console read. Both default to off (see wrangler.jsonc).
+MK_PROOF_REPORT_ENABLED=false
+GSC_READ_ENABLED=false

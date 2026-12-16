@@ -43,9 +43,11 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0060_crm_middle_layer_links.sql',
   'migrations/0072_memory_trust_tiers.sql',
   'migrations/0079_decision_checks.sql',
+  'migrations/0062_mk_proof_snapshots.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
+  'mk_gsc_snapshots',
   'mcp_action_requests',
   'budget_policies',
   'cost_events',

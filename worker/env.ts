@@ -386,6 +386,10 @@ export interface Env extends DataPlaneEnv {
    * Absent and "false" both stay off. Do not set this true in production before verification.
    */
   GSC_OAUTH_ENABLED?: string;
+  /** Client proof report routes (MK-P). Absent and "false" return a disabled response and read nothing. */
+  MK_PROOF_REPORT_ENABLED?: string;
+  /** Server-side Search Console read (searchanalytics.query, webmasters.readonly only). Absent and "false" fetch nothing. */
+  GSC_READ_ENABLED?: string;
   /**
    * "true" sends Suite SEO and AEO research through the staging tool gateway.
    * Absent and "false" keep the existing provider path. Off in every checked-in env.

@@ -196,6 +196,9 @@
     // Suite SEO and AEO through luminara-gateway-staging. Off. URL stays empty, never a production host.
     "TOOL_GATEWAY_ENABLED": "false",
     "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
     "REQUEST_SIGNING_REQUIRED": "false",
     "AUDIT_QUEUE_ENABLED": "true",
     // Budget hard stops: off | soft | hard. Production defaults to hard; staging stays soft for dogfood.
@@ -392,6 +395,9 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
         "REQUEST_SIGNING_REQUIRED": "false",
         "AUDIT_QUEUE_ENABLED": "true",
         // Test keys and the staging webhook are set. Production stays "false".
@@ -554,6 +560,9 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
         "REQUEST_SIGNING_REQUIRED": "false",
         "AUDIT_QUEUE_ENABLED": "true",
         // Live card checkout. Opens only with the sk_live_ key and live webhook secret set as Worker secrets.
