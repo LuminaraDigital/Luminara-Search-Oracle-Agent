@@ -367,6 +367,27 @@ export interface Env extends DataPlaneEnv {
    */
   GSC_OAUTH_ENABLED?: string;
   /**
+   * "true" sends Suite SEO and AEO research through the staging tool gateway.
+   * Absent and "false" keep the existing provider path. Off in every checked-in env.
+   */
+  TOOL_GATEWAY_ENABLED?: string;
+  /**
+   * Gateway origin. Empty disables calls. The only accepted host is
+   * https://luminara-gateway-staging.<account>.workers.dev. A production host is refused.
+   */
+  TOOL_GATEWAY_URL?: string;
+  /**
+   * Secret. HMAC key for Suite requests to the gateway (header X-Luminara-Signature).
+   * Set with `wrangler secret put LUMINARA_GATEWAY_HMAC_SUITE` only. Not a wrangler var.
+   */
+  LUMINARA_GATEWAY_HMAC_SUITE?: string;
+  /**
+   * Secret. HMAC key that verifies gateway quotes and receipts.
+   * Set with `wrangler secret put LUMINARA_GATEWAY_SIGNING_SECRET` only. Not a wrangler var.
+   * It must match the gateway's LUMINARA_GATEWAY_SIGNING_SECRET. Never log it.
+   */
+  LUMINARA_GATEWAY_SIGNING_SECRET?: string;
+  /**
    * Homepage hero experiment. "true" assigns lx_hero on the first HTML response for /.
    * Anything else serves the employee headline and does not write the cookie.
    * Staging is "true". Production stays "false" until the owner turns it on.

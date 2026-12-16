@@ -39,6 +39,7 @@ import { productTelemetry } from './services/analytics/productTelemetry';
 import { draftPersistenceService, DRAFT_KEYS } from './services/state/draftPersistenceService';
 import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } from './services/apiClient';
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
+import { useGatewayApproval } from './components/gateway/GatewayApprovalCard';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
 import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
@@ -461,6 +462,7 @@ const App: React.FC = () => {
   }, [appAuth.loading, appAuth.authenticated]);
 
   const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
+  const gatewayApprovalDialog = useGatewayApproval(appAuth, () => openLoginWallMode('signin'));
   const orbit = useOrbitShell(appAuth, inTelegram);
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
@@ -612,6 +614,7 @@ const App: React.FC = () => {
     <>
       {loginWallModal}
       {mcpApprovalDialog}
+      {gatewayApprovalDialog}
       <Suspense fallback={null}>
         <PaywallSlot onOpenSettings={() => setIsKeyModalOpen(true)} />
         {isKeyModalOpen && (
@@ -1319,6 +1322,7 @@ const App: React.FC = () => {
       {introOverlay}
       {loginWallModal}
       {mcpApprovalDialog}
+      {gatewayApprovalDialog}
       <ViewLoader label="workspace" />
       </>
     );
@@ -1329,6 +1333,7 @@ const App: React.FC = () => {
       {introOverlay}
       {loginWallModal}
       {mcpApprovalDialog}
+      {gatewayApprovalDialog}
       <Suspense fallback={<ViewLoader label="Loading Orbit" />}>
         <OrbitShell
           dna={dna}
@@ -1360,6 +1365,7 @@ const App: React.FC = () => {
     {introOverlay}
     {loginWallModal}
     {mcpApprovalDialog}
+      {gatewayApprovalDialog}
     {orbit.eligible && (
       <button
         type="button"
