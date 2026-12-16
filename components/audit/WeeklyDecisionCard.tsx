@@ -27,6 +27,8 @@ import { formatAuDate } from '../../utils/formatAuDate';
 import { PerceptionMatrix } from '../visibility/PerceptionMatrix';
 import { classifyRemediationTier } from '../../services/deployment/remediationTierRouter';
 import { SelfDrivingHabitatBar } from './SelfDrivingHabitatBar';
+import { DraftThisPanel } from './DraftThisPanel';
+import { PublishApproveCard } from './PublishApproveCard';
 
 interface WeeklyDecisionCardProps {
   domain: string;
@@ -371,6 +373,8 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
         </div>
       )}
 
+      {primary?.synced && <DraftThisPanel findingId={primary.id} />}
+
       <SelfDrivingHabitatBar
         domain={cleanDomain}
         brandName={rememberedBrand || cleanDomain}
@@ -378,6 +382,8 @@ export const WeeklyDecisionCard: React.FC<WeeklyDecisionCardProps> = ({
         reportMarkdown={reportMarkdown}
         verifyBy={verifyBy}
       />
+
+      <PublishApproveCard domain={cleanDomain} />
 
       <MindshareRadarCard
         domain={domain}

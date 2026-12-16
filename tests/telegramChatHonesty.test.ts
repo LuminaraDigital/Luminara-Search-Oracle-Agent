@@ -1867,8 +1867,25 @@ describe('withoutUnmeasuredClaims: the web Oracle chat', () => {
     ["I can’t share details about the underlying model, but I can show you exactly what I’ve checked and why."],
     ['If you’d like to see what I’ve checked for your business and why, just ask for an audit.'],
     ['Happy to walk you through what I reviewed.'],
+    ['I can show you what I checked for acme.com and why.'],
+    ['I can show you exactly what I checked and why, or run an Instant Audit.'],
   ])('keeps an offer to show the checks: %s', (reply) => {
     expect(withoutUnmeasuredClaims(reply, ['Which AI model are you?'])).toEqual({ text: reply, replaced: 0 });
+  });
+
+  it('keeps the constitution identity offer intact in filterChatReply (Telegram bot) and still catches prefix defect claims', () => {
+    const identity =
+      "I'm a Luminara Suite teammate. I can't share details of the systems behind me, but I can show you exactly what I checked and why.";
+    expect(filter(identity, 'Which AI model are you?').text).toBe(identity);
+    const domainOffer = 'I can show you what I checked for acme.com and why.';
+    expect(filter(domainOffer, 'Check acme.com').text).toBe(domainOffer);
+    expect(filter(domainOffer, 'Which AI model are you?').text).toBe(
+      'I can show you what I checked for acme dot com and why.',
+    );
+
+    const defectPrefix = 'Your homepage is missing schema and loads slowly, let me show you what I checked and why.';
+    expect(withoutUnmeasuredClaims(defectPrefix, ['Any tips?']).replaced).toBe(1);
+    expect(filter(defectPrefix, 'Any tips?').text).toBe(NOT_MEASURED_SENTENCE);
   });
 
   it.each([
@@ -2011,5 +2028,13 @@ describe('Telegram bot sends the Luminara Suite crew prompt (spec 0034)', () => 
     expect(modelCalls).toBe(0);
     expect(sends.length).toBeGreaterThan(0);
     for (const sent of sends) expect(findForeignBrands(String(sent.text))).toEqual([]);
+  });
+
+  it('streams the constitution identity reply whole in Telegram chat without replacing sentence two', async () => {
+    const chat = makeChat();
+    const identity =
+      "I'm a Luminara Suite teammate. I can't share details of the systems behind me, but I can show you exactly what I checked and why.";
+    const { sends } = await chat.chatTurn('Which AI model are you?', identity);
+    expect(sends[0].text).toBe(identity);
   });
 });

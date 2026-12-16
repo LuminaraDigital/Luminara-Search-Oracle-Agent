@@ -182,6 +182,14 @@ export interface Env extends DataPlaneEnv {
    * out. Rows already written stay. Off until decision 9 (Track SW, SW0a-10).
    */
   LUMENS_ENABLED?: string;
+  /**
+   * Allora fix retest, Phase 1: "true" creates check rows and runs the baseline when a weekly
+   * decision is committed. Anything else, or KV `decision_checks:off`, keeps it off
+   * (worker/decisionCheckFlags.ts).
+   */
+  DECISION_CHECKS_ENABLED?: string;
+  /** Allora fix retest, Phase 2: "true" lets the daily job and manual retest fetch. Same off-switch. */
+  DECISION_RETEST_ENABLED?: string;
   TON_API_KEY?: string;
   /**
    * Hard network gate for chain payments and proof anchors: `testnet` | `mainnet`.
@@ -223,6 +231,18 @@ export interface Env extends DataPlaneEnv {
    */
   TRUST_RECEIPTS_ENABLED?: string;
   DOMAIN_VERIFY_ENABLED?: string;
+  /** Brand kit and asset check routes (Track MK-1). Off unless "true". */
+  MK_ASSET_CHECK_ENABLED?: string;
+  /** "true" turns on the MK-1b guided brand essence interview. Needs MK_ASSET_CHECK_ENABLED too. */
+  MK_BRAND_INTERVIEW_ENABLED?: string;
+  /** Model-written marketing drafts as prepared assets (Track MK-2). Off unless "true". */
+  MK_DRAFTS_ENABLED?: string;
+  /** Free drafts per UTC day (default 1, never unlimited). */
+  DRAFT_DAILY_LIMIT?: string;
+  /** Paid plans: drafts per UTC month (default 30, never unlimited). */
+  DRAFT_MONTHLY_BUNDLES?: string;
+  /** Paid plans: model tokens per UTC month across drafts (default 400000, never unlimited). */
+  DRAFT_MONTHLY_TOKENS?: string;
   /** Secret. Ed25519 private JWK (JSON) that signs Trust Receipts and Signed Audit Receipts. Generate with `npm run keys:receipt`. */
   RECEIPT_SIGNING_KEY?: string;
   /** JSON array of retired Ed25519 public JWKs still published so old receipts verify. */
@@ -327,6 +347,16 @@ export interface Env extends DataPlaneEnv {
    * Default off: require invokeTool + confirmTool for paid tool side effects.
    */
   ORACLE_AUTO_TOOLS?: string;
+  /** Oracle chat tool loop for every signed-in plan (docs/rea/agentic-oracle/Blueprint.md). Off by default. */
+  ORACLE_AGENT_ENABLED?: string;
+  /** Change-only Oracle notes on citation watch runs. Needs CITATION_WATCH_LIVE. Off by default. */
+  WATCH_AGENT_ENABLED?: string;
+  /** Optional JSON override of per-plan Oracle tool-loop limits (worker/oracleAgent/limits.ts). */
+  ORACLE_AGENT_LIMITS?: string;
+  /** Optional cap on Oracle agent turns per UTC day across all accounts. */
+  ORACLE_AGENT_GLOBAL_TURNS?: string;
+  /** Optional cap on Oracle agent turns per UTC day per client IP. */
+  ORACLE_AGENT_IP_TURNS?: string;
   /** When "true", account memory recall uses the full-text index with RRF and recall budgets (worker/memoryRecall.ts). */
   MEMORY_RECALL_V2?: string;
   /** When "true", chat facts are extracted by a model into typed kinds (worker/memoryExtract.ts); the regex stays as fallback. */
@@ -368,6 +398,10 @@ export interface Env extends DataPlaneEnv {
    * Absent and "false" both stay off. Do not set this true in production before verification.
    */
   GSC_OAUTH_ENABLED?: string;
+  /** Client proof report routes (MK-P). Absent and "false" return a disabled response and read nothing. */
+  MK_PROOF_REPORT_ENABLED?: string;
+  /** Server-side Search Console read (searchanalytics.query, webmasters.readonly only). Absent and "false" fetch nothing. */
+  GSC_READ_ENABLED?: string;
   /**
    * "true" sends Suite SEO and AEO research through the staging tool gateway.
    * Absent and "false" keep the existing provider path. Off in every checked-in env.
@@ -390,6 +424,20 @@ export interface Env extends DataPlaneEnv {
    * It must match the gateway's LUMINARA_GATEWAY_SIGNING_SECRET. Never log it.
    */
   LUMINARA_GATEWAY_SIGNING_SECRET?: string;
+  /**
+   * Track MK-3 approved publish. Absent and "false" both stay off. Off refuses new publishes and
+   * moves handed-off scheduled posts back to draft on the next publish-route hit.
+   */
+  MK_PUBLISH_ENABLED?: string;
+  /**
+   * Track MK-4 agency approvals and portfolio. Absent and "false" both stay off. Off refuses the
+   * /agency routes; a saved client sign-off rule still stops staff approving alone on the publish route.
+   */
+  MK_AGENCY_ENABLED?: string;
+  /** Secret that AES-GCM encrypts connector credentials in D1 (`connector_connections`). Worker secret. */
+  CONNECTOR_ENCRYPTION_KEY?: string;
+  /** Optional previous secret accepted for decryption during key rotation. */
+  CONNECTOR_ENCRYPTION_KEY_PREVIOUS?: string;
   /**
    * Homepage hero experiment. "true" assigns lx_hero on the first HTML response for /.
    * Anything else serves the employee headline and does not write the cookie.
@@ -439,6 +487,18 @@ export interface Env extends DataPlaneEnv {
    * migration 0073 first. Off, absent or any other value: governance is exactly as before.
    */
   ORBIT_RULES?: string;
+  /**
+   * "true" lets an approved post be sent through Buffer, or handed back to open on X.
+   * Absent and anything other than an on value refuse the route. Replies and direct messages stay refused.
+   */
+  CREW_SOCIAL_PUBLISH_ENABLED?: string;
+  /**
+   * "true" writes an opt-in idea brief at local 08:00 and a Monday review in that hour.
+   * Absent and anything other than an on value skip the sweep.
+   */
+  CREW_SOCIAL_BRIEF_ENABLED?: string;
+  /** Encrypts the per-account Buffer token. `wrangler secret put SOCIAL_TOKEN_KEY`. Not a wrangler var. */
+  SOCIAL_TOKEN_KEY?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */
   GOOGLE_OAUTH_CLIENT_ID?: string;
   /** Google OAuth client secret (Worker secret). */
@@ -493,6 +553,11 @@ export interface Env extends DataPlaneEnv {
    * Must be "true" alongside CRM_BASE_URL; unset/false keeps all /api/crm/* routes and CRM MCP tools inert.
    */
   CRM_BRIDGE_ENABLED?: string;
+  /**
+   * MK-2b: turns AI answer samples into competitor_gap findings (POST /projects/:id/competitor-gaps/refresh).
+   * Default "false": the route answers 404 and the dashboard panel stays hidden.
+   */
+  MK_COMPETITOR_GAPS_ENABLED?: string;
   /** Canonical Luminara CRM origin (e.g. https://crm.luminarasuite.com). */
   CRM_BASE_URL?: string;
   /** Base64 32-byte Ed25519 private seed (or PKCS8 DER) used to sign 60s single-use CRM launch assertions. */

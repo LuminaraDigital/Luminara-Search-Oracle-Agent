@@ -10,7 +10,7 @@
   // Daily Drift Sentinel at 08:00 UTC. RSI weekly work rides this trigger on Mondays.
   // A second cron expression would exceed the account's Workers cron-trigger cap.
   "triggers": {
-    "crons": ["0 8 * * *"]
+    "crons": ["0 8 * * *", "0 * * * *"]
   },
 
   // Ceiling for one Worker invocation, including the 08:00 UTC cron. Without this field the
@@ -154,6 +154,11 @@
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
     "DOMAIN_VERIFY_ENABLED": "false",
+    // Brand kit and asset check routes (Track MK-1). Off means 404.
+    "MK_ASSET_CHECK_ENABLED": "false",
+    "MK_BRAND_INTERVIEW_ENABLED": "false",
+    // Model-written marketing drafts (Track MK-2). Off means 404.
+    "MK_DRAFTS_ENABLED": "false",
     // Signed Audit Receipt minting. Owner and operator revoke stay available. Public verify stays on.
     // HMAC key is a secret (wrangler secret put AUDIT_RECEIPT_ACCOUNT_HMAC_KEY), not a var.
     "AUDIT_RECEIPTS_ENABLED": "false",
@@ -170,6 +175,9 @@
     "COMMUNITY_FEED_ENABLED": "false",
     // Off: the daily check-in answers 404 and the referral summary leaves points out. Rows stay.
     "LUMENS_ENABLED": "false",
+    // Allora fix retest (docs/plans/allora-concepts-implementation-plan.md 2.1). KV key decision_checks:off can pause either at runtime.
+    "DECISION_CHECKS_ENABLED": "false",
+    "DECISION_RETEST_ENABLED": "false",
     // Self-hosted helpers (README "Writing check and results tracking"). URLs are public config;
     // leave empty to disable. Credentials go in via `wrangler secret put`, never here.
     "LANGUAGETOOL_URL": "",
@@ -178,11 +186,17 @@
     "ORACLE_SERVER_ENABLED": "true",
     // Paid Oracle tools require invokeTool+confirmTool unless explicitly enabled.
     "ORACLE_AUTO_TOOLS": "false",
-    "MEMORY_RECALL_V2": "false",
+    "ORACLE_AGENT_ENABLED": "false",
+    "WATCH_AGENT_ENABLED": "false",
+    "MEMORY_RECALL_V2": "true",
     "MEMORY_LLM_EXTRACT": "false",
     "MEMORY_TRUST_WRITES": "false",
     "MEMORY_TRUST_LABELS": "false",
     "LAUNCHPAD_ENABLED": "false",
+    // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
+    "MK_PUBLISH_ENABLED": "false",
+    // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+    "MK_AGENCY_ENABLED": "false",
     "LAUNCHPAD_MAINNET_ENABLED": "false",
     "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
     "OTP_SMS_ENABLED": "false",
@@ -191,6 +205,9 @@
     // Suite SEO and AEO through luminara-gateway-staging. Off. URL stays empty, never a production host.
     "TOOL_GATEWAY_ENABLED": "false",
     "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
     "REQUEST_SIGNING_REQUIRED": "false",
     "AUDIT_QUEUE_ENABLED": "true",
     // Budget hard stops: off | soft | hard. Production defaults to hard; staging stays soft for dogfood.
@@ -214,11 +231,16 @@
     "ORBIT_ANDROID": "false",
     // Per-project approval rules. Changes what connected agents may do; needs migration 0073 first. Off until the owner turns it on.
     "ORBIT_RULES": "false",
+    // Approved social publish. Off until the owner turns it on.
+    "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+    // Opt-in local social brief. Off until the owner turns it on.
+    "CREW_SOCIAL_BRIEF_ENABLED": "false",
     // Luminara CRM Agentic Middle Layer (Mode A free startup CRM + Mode B Do-No-Harm copilot).
     "CRM_BASE_URL": "https://crm.luminara.digital",
     "CRM_BRIDGE_ENABLED": "true",
     // Luminara Browser VM Mesh (Cloudflare Service Binding + Durable Object Reverse-WebSocket Fabric).
-    "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+    "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+    "MK_COMPETITOR_GAPS_ENABLED": "false"
     // Optional secrets (wrangler secret put): SENTRY_DSN, AZURE_AI_SEARCH_KEY, GCP_VERTEX_ACCESS_TOKEN
     // Optional Vectorize: add vectorize binding MEMORY_VECTORS after `wrangler vectorize create luminara-memory`
   },
@@ -347,6 +369,11 @@
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
+        // Brand kit and asset check routes (Track MK-1). Off means 404.
+        "MK_ASSET_CHECK_ENABLED": "false",
+        "MK_BRAND_INTERVIEW_ENABLED": "false",
+        // Model-written marketing drafts (Track MK-2). Off means 404.
+        "MK_DRAFTS_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         // REPLACE with your funded TON testnet merchant (kQ/0Q) before staging soak.
         // Synthetic CRC-valid placeholder for CI/validate-env; not a funded wallet.
@@ -363,6 +390,9 @@
         "COMMUNITY_FEED_ENABLED": "false",
         // Off: the daily check-in answers 404 and the referral summary leaves points out. Rows stay.
         "LUMENS_ENABLED": "false",
+        // Allora fix retest (docs/plans/allora-concepts-implementation-plan.md 2.1). KV key decision_checks:off can pause either at runtime.
+        "DECISION_CHECKS_ENABLED": "false",
+        "DECISION_RETEST_ENABLED": "false",
         "OLLAMA_BASE_URL": "",
         "LUMINARA_EDGE_URL": "https://luminara-code-gateway.sparkling-fog-be2d.workers.dev",
         "LANGUAGETOOL_URL": "",
@@ -370,11 +400,17 @@
         "DESKTOP_GITHUB_REPO": "LuminaraDigital/Luminara-Search-Oracle-Agent",
         "ORACLE_SERVER_ENABLED": "true",
         "ORACLE_AUTO_TOOLS": "false",
+        "ORACLE_AGENT_ENABLED": "true",
+        "WATCH_AGENT_ENABLED": "false",
         "MEMORY_RECALL_V2": "true",
         "MEMORY_LLM_EXTRACT": "true",
         "MEMORY_TRUST_WRITES": "true",
         "MEMORY_TRUST_LABELS": "true",
         "LAUNCHPAD_ENABLED": "false",
+        // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
+        "MK_PUBLISH_ENABLED": "false",
+        // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+        "MK_AGENCY_ENABLED": "false",
         "LAUNCHPAD_MAINNET_ENABLED": "false",
         "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
         "OTP_SMS_ENABLED": "false",
@@ -382,6 +418,9 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
         "REQUEST_SIGNING_REQUIRED": "false",
         "AUDIT_QUEUE_ENABLED": "true",
         // Test keys and the staging webhook are set. Production stays "false".
@@ -404,12 +443,15 @@
         "ORBIT_ANDROID": "true",
         // Per-project approval rules: off here too. It changes agent behaviour and needs migration 0073 first.
         "ORBIT_RULES": "false",
+        "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+        "CREW_SOCIAL_BRIEF_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
         // Mesh relay only. The hosted /v1 client does not read this. Staging must set LUMINARA_BROWSER_API_URL
         // to a non-production origin before LUMINARA_BROWSER_RUNS_ENABLED is turned on.
-        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     },
     "production": {
@@ -506,6 +548,11 @@
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
+        // Brand kit and asset check routes (Track MK-1). Off means 404.
+        "MK_ASSET_CHECK_ENABLED": "false",
+        "MK_BRAND_INTERVIEW_ENABLED": "false",
+        // Model-written marketing drafts (Track MK-2). Off means 404.
+        "MK_DRAFTS_ENABLED": "false",
         "AUDIT_RECEIPTS_ENABLED": "false",
         "TON_RECEIVING_ADDRESS": "UQC2rrXgl2W5GhkSJ7lpoUAUXsBsDLNI4CXXUDqEdtCZ176T",
         // The address the owner has confirmed, in their own wallet app, to be theirs. It must equal the address above.
@@ -520,6 +567,9 @@
         "COMMUNITY_FEED_ENABLED": "false",
         // Off: the daily check-in answers 404 and the referral summary leaves points out. Rows stay.
         "LUMENS_ENABLED": "false",
+        // Allora fix retest (docs/plans/allora-concepts-implementation-plan.md 2.1). KV key decision_checks:off can pause either at runtime.
+        "DECISION_CHECKS_ENABLED": "false",
+        "DECISION_RETEST_ENABLED": "false",
         "OLLAMA_BASE_URL": "",
         "LUMINARA_EDGE_URL": "https://luminara-code-gateway.sparkling-fog-be2d.workers.dev",
         "LANGUAGETOOL_URL": "",
@@ -527,11 +577,17 @@
         "DESKTOP_GITHUB_REPO": "LuminaraDigital/Luminara-Search-Oracle-Agent",
         "ORACLE_SERVER_ENABLED": "true",
         "ORACLE_AUTO_TOOLS": "false",
-        "MEMORY_RECALL_V2": "false",
+        "ORACLE_AGENT_ENABLED": "false",
+        "WATCH_AGENT_ENABLED": "false",
+        "MEMORY_RECALL_V2": "true",
         "MEMORY_LLM_EXTRACT": "false",
         "MEMORY_TRUST_WRITES": "false",
         "MEMORY_TRUST_LABELS": "false",
         "LAUNCHPAD_ENABLED": "false",
+        // MK-3 approved publish (WordPress first). Off refuses new publishes and moves scheduled items back to draft.
+        "MK_PUBLISH_ENABLED": "false",
+        // MK-4 agency: client approver, per-client approval steps and the portfolio view. Off refuses the agency routes; a saved client sign-off rule still blocks single-step approval.
+        "MK_AGENCY_ENABLED": "false",
         "LAUNCHPAD_MAINNET_ENABLED": "false",
         "LAUNCHPAD_SKIP_CHAIN_VERIFY": "false",
         "OTP_SMS_ENABLED": "false",
@@ -539,6 +595,9 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
+    // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
+    "MK_PROOF_REPORT_ENABLED": "false",
+    "GSC_READ_ENABLED": "false",
         "REQUEST_SIGNING_REQUIRED": "false",
         "AUDIT_QUEUE_ENABLED": "true",
         // Live card checkout. Opens only with the sk_live_ key and live webhook secret set as Worker secrets.
@@ -561,10 +620,13 @@
         "ORBIT_ANDROID": "false",
         // Per-project approval rules: off until the owner turns it on, after migration 0073.
         "ORBIT_RULES": "false",
+        "CREW_SOCIAL_PUBLISH_ENABLED": "false",
+        "CREW_SOCIAL_BRIEF_ENABLED": "false",
         // Luminara CRM Agentic Middle Layer.
         "CRM_BASE_URL": "https://crm.luminara.digital",
         "CRM_BRIDGE_ENABLED": "true",
-        "BROWSER_MESH_URL": "https://browser.luminarasuite.com"
+        "BROWSER_MESH_URL": "https://browser.luminarasuite.com",
+        "MK_COMPETITOR_GAPS_ENABLED": "false"
       }
     }
   }

@@ -7,7 +7,7 @@ import { entitlementsFor, normalizePlanId, type PlanId } from '../services/plans
 
 export { QUOTA_CAPACITY_ERROR };
 
-export type QuotaBucket = 'audit' | 'ask' | 'ask-search';
+export type QuotaBucket = 'audit' | 'ask' | 'ask-search' | 'draft';
 
 export interface QuotaStatus {
   ok: boolean;
@@ -25,6 +25,8 @@ export interface QuotaStatus {
   bonusConsumed?: boolean;
   /** DailyQuota object name for this UTC day. Set only when a free unit was taken. */
   meterKey?: string;
+  /** Draft bucket only: an active plan skips the daily meter. The caller applies the monthly allowance (never unlimited). */
+  paid?: boolean;
 }
 
 const AUDIT_CAP_COPY = (limit: number) =>
@@ -33,12 +35,21 @@ const AUDIT_CAP_COPY = (limit: number) =>
 const ASK_CAP_COPY = (limit: number) =>
   `You've used today's ${limit} questions. Your audit and fix list are still here. More questions at midnight UTC.`;
 
+const DRAFT_CAP_COPY = (limit: number) =>
+  `You've used today's ${limit} free marketing draft${limit === 1 ? '' : 's'}. Your findings and earlier drafts are still here. More drafts at midnight UTC, or on a plan.`;
+
 function deniedCopy(bucket: QuotaBucket, limit: number): string {
-  return bucket === 'audit' ? AUDIT_CAP_COPY(limit) : ASK_CAP_COPY(limit);
+  if (bucket === 'audit') return AUDIT_CAP_COPY(limit);
+  return bucket === 'draft' ? DRAFT_CAP_COPY(limit) : ASK_CAP_COPY(limit);
 }
 
 function bucketLimit(env: Env, bucket: QuotaBucket): number {
   if (bucket === 'audit') return Number(env.FREE_DAILY_LIMIT || 3);
+  if (bucket === 'draft') {
+    // Model drafts cost real tokens, so this bucket is never unlimited: a zero or bad value means the default.
+    const drafts = Number(env.DRAFT_DAILY_LIMIT ?? 1);
+    return Number.isFinite(drafts) && drafts >= 1 ? Math.floor(drafts) : 1;
+  }
   const parsed = Number(env.ASK_DAILY_LIMIT ?? 10);
   return Number.isFinite(parsed) ? parsed : 10;
 }
@@ -283,6 +294,9 @@ export async function checkHostedQuota(
 
   const accountId = user.accountId || (await resolveAccountId(env, user.id));
   if (await isUserSubscribed(env, { ...user, accountId })) {
+    if (bucket === 'draft') {
+      return { ok: true, limit: 0, used: 0, remaining: -1, resetSec, isUnlimited: false, bucket, paid: true };
+    }
     // Active plans are unlimited. Leave referral credits on the ledger for after the plan ends.
     return { ok: true, limit: -1, used: 0, remaining: -1, resetSec, isUnlimited: true, bucket };
   }

@@ -6,12 +6,16 @@ import {
   signInWithEmail,
   type SignInPhase,
   signInWithGoogle,
+  signInWithSocial,
+  takeSocialRedirectError,
+  type SocialProvider,
   resetPasswordWithEmail,
   signOutFirebase,
   friendlyFirebaseError,
   MIN_PASSWORD_LENGTH,
 } from '../../services/auth/firebaseAuthService';
 import { isInTelegram } from '../../services/telegram/tma';
+import { SOCIAL_REDIRECT_EVENT, type SocialRedirectOutcome } from '../../services/auth/socialRedirect';
 import { linkTelegramFirebaseAccounts } from '../../services/apiClient';
 import { pullWorkspaceOnLogin } from '../../services/sync/workspaceSyncService';
 import { productTelemetry } from '../../services/analytics/productTelemetry';
@@ -53,6 +57,28 @@ const GoogleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' })
   </svg>
 );
 
+/** Microsoft's four-square logo in its brand colours. */
+const MicrosoftIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 21 21" aria-hidden="true">
+    <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+    <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+    <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+    <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+  </svg>
+);
+
+const SOCIAL_BUTTONS: { kind: SocialProvider; label: string; Icon: React.FC<{ className?: string }> }[] = [
+  { kind: 'google', label: 'Continue with Google', Icon: GoogleIcon },
+  { kind: 'microsoft', label: 'Continue with Microsoft', Icon: MicrosoftIcon },
+];
+
+/** Social button copy while its popup is open. */
+export function socialButtonLabel(kind: SocialProvider, working: SocialProvider | null): string {
+  const button = SOCIAL_BUTTONS.find((row) => row.kind === kind);
+  if (working === kind) return kind === 'microsoft' ? 'Opening Microsoft...' : 'Opening Google...';
+  return button?.label ?? 'Continue';
+}
+
 const EyeIcon: React.FC<{ open: boolean; className?: string }> = ({ open, className = 'w-4 h-4' }) =>
   open ? (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -69,7 +95,7 @@ const EyeIcon: React.FC<{ open: boolean; className?: string }> = ({ open, classN
   );
 
 /**
- * Email/password + Google signup/signin via Firebase Auth (web).
+ * Email/password, Google and Microsoft signup/signin via Firebase Auth (web).
  * Inside Telegram Mini App, Telegram is primary; optional Firebase link merges
  * Stars/TON entitlements and workspace with the website account.
  */
@@ -107,11 +133,24 @@ export const AuthPanel: React.FC<{
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<SignInPhase | null>(null);
+  const [socialWorking, setSocialWorking] = useState<SocialProvider | null>(null);
   const [userLabel, setUserLabel] = useState<string | null>(null);
   const [linkConfirmOpen, setLinkConfirmOpen] = useState(false);
   const configured = isFirebaseConfigured();
   const inTelegram = isInTelegram();
   const closeLinkConfirm = useCallback(() => setLinkConfirmOpen(false), []);
+
+  useEffect(() => {
+    // A full-page Google or Microsoft sign-in that came back with an error.
+    const shown = takeSocialRedirectError();
+    if (shown) setError(friendlyFirebaseError(shown));
+    const onRedirect = (event: Event) => {
+      const outcome = (event as CustomEvent<SocialRedirectOutcome>).detail;
+      if (outcome && !outcome.ok && takeSocialRedirectError()) setError(friendlyFirebaseError(outcome.error));
+    };
+    window.addEventListener(SOCIAL_REDIRECT_EVENT, onRedirect);
+    return () => window.removeEventListener(SOCIAL_REDIRECT_EVENT, onRedirect);
+  }, []);
 
   useEffect(() => {
     if (!configured) return;
@@ -132,6 +171,7 @@ export const AuthPanel: React.FC<{
     } finally {
       setBusy(false);
       setPhase(null);
+      setSocialWorking(null);
     }
   };
 
@@ -437,24 +477,31 @@ export const AuthPanel: React.FC<{
         <div className="h-px flex-1 bg-gold/15" />
       </div>
 
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          run(async () => {
-            if (mode === 'signup') rememberIndustryChoice(industryId);
-            await signInWithGoogle({ keepSignedIn });
-            if (mode === 'signup') {
-              await saveAccountIndustry(industryId);
-              productTelemetry.track('signup_completed', { method: 'google', ...signupHeroData() });
+      <div className="grid gap-2">
+        {SOCIAL_BUTTONS.map(({ kind, Icon }) => (
+          <button
+            key={kind}
+            type="button"
+            disabled={busy}
+            aria-busy={socialWorking === kind}
+            onClick={() =>
+              run(async () => {
+                setSocialWorking(kind);
+                if (mode === 'signup') rememberIndustryChoice(industryId);
+                await signInWithSocial(kind, { keepSignedIn, signup: mode === 'signup' });
+                if (mode === 'signup') {
+                  await saveAccountIndustry(industryId);
+                  productTelemetry.track('signup_completed', { method: kind, ...signupHeroData() });
+                }
+              })
             }
-          })
-        }
-        className="lx-btn lx-btn-ghost w-full disabled:opacity-50"
-      >
-        <GoogleIcon className="w-4 h-4" />
-        <span>Continue with Google</span>
-      </button>
+            className="lx-btn lx-btn-ghost w-full disabled:opacity-50"
+          >
+            <Icon className="w-4 h-4 shrink-0" />
+            <span>{socialButtonLabel(kind, socialWorking)}</span>
+          </button>
+        ))}
+      </div>
 
       <p className="text-center text-sm text-[var(--color-ink-2)] pt-1">
         {mode === 'signin' ? (

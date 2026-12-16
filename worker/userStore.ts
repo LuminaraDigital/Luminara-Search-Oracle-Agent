@@ -460,6 +460,45 @@ async function readStoredUser(env: UserStoreEnv, id: string): Promise<StoredUser
  * AccountLinkRefusedError and does not write. Otherwise keep the paid account, or the
  * older account when neither side is paid.
  */
+/**
+ * Moves weekly decisions, their server checks and the findings board from a losing account to
+ * the surviving one, in one batch (Allora plan 2.3). A decision for a week the survivor already
+ * has stays behind and is deleted with its checks. A finding the survivor already has (same domain
+ * and stable key) keeps whichever copy was updated last. Two open checks of the same page left
+ * for one account: the older is graded `superseded`.
+ */
+export async function moveDecisionRows(db: NonNullable<UserStoreEnv['DB']>, from: string, to: string): Promise<void> {
+  if (!from || !to || from === to) return;
+  const now = Date.now();
+  await db.batch([
+    db.prepare(`UPDATE OR IGNORE weekly_decisions SET account_id = ? WHERE account_id = ?`).bind(to, from),
+    db.prepare(
+      `UPDATE decision_checks SET account_id = ?
+        WHERE account_id = ? AND decision_id IN (SELECT id FROM weekly_decisions WHERE account_id = ?)`,
+    ).bind(to, from, to),
+    db.prepare(
+      `DELETE FROM audit_findings
+        WHERE account_id = ?
+          AND EXISTS (SELECT 1 FROM audit_findings l
+                       WHERE l.account_id = ? AND l.domain = audit_findings.domain
+                         AND l.stable_key = audit_findings.stable_key AND l.updated_at > audit_findings.updated_at)`,
+    ).bind(to, from),
+    db.prepare(`UPDATE OR IGNORE audit_findings SET account_id = ? WHERE account_id = ?`).bind(to, from),
+    db.prepare(`DELETE FROM audit_findings WHERE account_id = ?`).bind(from),
+    db.prepare(`DELETE FROM decision_checks WHERE account_id = ?`).bind(from),
+    db.prepare(`DELETE FROM weekly_decisions WHERE account_id = ?`).bind(from),
+    db.prepare(
+      `UPDATE decision_checks SET state = 'graded', outcome = 'superseded', lease_until = NULL, updated_at = ?
+        WHERE account_id = ? AND state = 'open'
+          AND EXISTS (SELECT 1 FROM decision_checks n
+                       WHERE n.account_id = decision_checks.account_id AND n.state = 'open'
+                         AND n.check_id = decision_checks.check_id AND n.target_url = decision_checks.target_url
+                         AND (n.created_at > decision_checks.created_at
+                              OR (n.created_at = decision_checks.created_at AND n.id > decision_checks.id)))`,
+    ).bind(now, to),
+  ]);
+}
+
 export async function linkTelegramAndFirebase(
   env: UserStoreEnv,
   telegramId: string,
@@ -567,6 +606,11 @@ export async function linkTelegramAndFirebase(
         await audits.move(from, accountId);
       } catch (err) {
         console.error('[UserStore] Audit history rows were not moved to the linked account', err);
+      }
+      try {
+        await moveDecisionRows(env.DB, from, accountId);
+      } catch (err) {
+        console.error('[UserStore] Weekly decisions, checks and findings were not moved to the linked account', err);
       }
     }
   }

@@ -5,6 +5,7 @@ import { apiBase, workerFetchWithAuthRetry } from '../apiClient';
 import type { BusinessDNA } from '../../types';
 import type { OutcomeFollowUpView } from '../history/outcomeFollowUp';
 import type { SnapshotSignals } from '../history/snapshotCompare';
+import type { ProofReport } from '../reports/proofReport';
 import type {
   AgentReportSummary,
   ProjectContextBundle,
@@ -237,4 +238,59 @@ export async function markProjectActionDone(projectId: string, actionId: string)
   const data = (await r.json()) as { outcome?: ProjectOutcomePayload; error?: string };
   if (!r.ok || !data.outcome) throw new Error(data.error || `mark done failed (${r.status})`);
   return data.outcome;
+}
+
+export type ProofReportPayload =
+  | { enabled: false }
+  | { enabled: true; report: ProofReport; brandName: string; markdownText: string };
+
+export async function fetchProofReport(projectId: string, days = 30): Promise<ProofReportPayload> {
+  const r = await workerFetchWithAuthRetry(
+    `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/proof-report?days=${days}`,
+  );
+  const data = (await r.json()) as {
+    enabled?: boolean;
+    report?: ProofReport;
+    brandName?: string;
+    markdownText?: string;
+    error?: string;
+  };
+  if (!r.ok) throw new Error(data.error || `report failed (${r.status})`);
+  if (!data.enabled || !data.report) return { enabled: false };
+  return { enabled: true, report: data.report, brandName: data.brandName || '', markdownText: data.markdownText || '' };
+}
+
+export async function refreshProofSearchConsole(projectId: string): Promise<void> {
+  const r = await workerFetchWithAuthRetry(
+    `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/proof-report/gsc`,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+  );
+  const data = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw Object.assign(new Error(data.error || `Search Console read failed (${r.status})`), { status: r.status });
+}
+
+export type CompetitorGapPayload = {
+  id: string;
+  title: string;
+  description: string;
+  severity: string;
+  status: string;
+  evidence: { summary?: string; sampleDate?: string; evidenceCount?: number } | null;
+};
+
+export async function fetchCompetitorGaps(projectId: string): Promise<{ enabled: boolean; gaps: CompetitorGapPayload[] }> {
+  const r = await workerFetchWithAuthRetry(`${apiBase()}/api/projects/${encodeURIComponent(projectId)}/competitor-gaps`);
+  const data = (await r.json()) as { enabled?: boolean; gaps?: CompetitorGapPayload[]; error?: string };
+  if (!r.ok) throw new Error(data.error || `competitor gaps failed (${r.status})`);
+  return { enabled: data.enabled === true, gaps: data.gaps || [] };
+}
+
+export async function refreshCompetitorGaps(projectId: string): Promise<{ gaps: CompetitorGapPayload[]; samples: number }> {
+  const r = await workerFetchWithAuthRetry(
+    `${apiBase()}/api/projects/${encodeURIComponent(projectId)}/competitor-gaps/refresh`,
+    { method: 'POST' },
+  );
+  const data = (await r.json()) as { findings?: CompetitorGapPayload[]; samples?: number; error?: string };
+  if (!r.ok) throw new Error(data.error || `competitor gaps refresh failed (${r.status})`);
+  return { gaps: data.findings || [], samples: data.samples ?? 0 };
 }

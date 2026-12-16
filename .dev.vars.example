@@ -48,6 +48,7 @@ TON_CONFIRMED_ADDRESS=
 TELEGRAM_MINI_APP_URL=
 # "true" switches the community idea feed routes on. Off by default: 404 to a signed-in caller, 401 to a guest (the sign-in guard runs first).
 COMMUNITY_FEED_ENABLED=false
+MK_COMPETITOR_GAPS_ENABLED=false
 # "true" switches points on (daily check-in, points in the referral summary). Off by default.
 LUMENS_ENABLED=false
 # "true" lets hosted chat use the Luminara Social prompt. Off: chat stays the Oracle.
@@ -66,6 +67,15 @@ ORBIT_ANDROID=false
 ORBIT_TELEGRAM=false
 # "true" turns on per-project approval rules for connected agents. Run migration 0073 first.
 ORBIT_RULES=false
+# Allora fix retest. "true" turns on server re-checks at commit / the daily retest. Off by default; KV key decision_checks:off pauses either (docs/runbooks/decision-checks.md).
+DECISION_CHECKS_ENABLED=false
+DECISION_RETEST_ENABLED=false
+# "true" lets an approved post go to Buffer. Off: the publish routes answer 404.
+CREW_SOCIAL_PUBLISH_ENABLED=false
+# "true" writes the opt-in local brief. Off: the sweep does nothing.
+CREW_SOCIAL_BRIEF_ENABLED=false
+# Encrypts the Buffer token. wrangler secret put SOCIAL_TOKEN_KEY
+# SOCIAL_TOKEN_KEY=
 TON_API_KEY=
 # Chain network gate (must match merchant address + API hosts)
 CHAIN_NETWORK=mainnet
@@ -74,11 +84,25 @@ CHAIN_TON_API_FALLBACK_BASE=https://tonapi.io
 CHAIN_XDC_RPC_URL=https://erpc.xinfin.network
 PROOF_ANCHOR_ENABLED=false
 PROOF_XDC_ENABLED=false
+# Track MK-3 approved publish (WordPress). Off by default. Needs CONNECTOR_ENCRYPTION_KEY (32+ chars) to store a site password.
+# MK_PUBLISH_ENABLED=false
+# CONNECTOR_ENCRYPTION_KEY=
+# Track MK-4 agency: client approver, two-step sign-off and portfolio. Off by default.
+# MK_AGENCY_ENABLED=false
 # SMB Launchpad (spec 0015). Unset = on in local dev only; staging/prod need true. Explicit false always disables.
 # LAUNCHPAD_ENABLED=true
 # Trust Network (docs/plans/trust-network-additive-plan.md). Unset = on in local dev only.
 # TRUST_RECEIPTS_ENABLED=true
 # DOMAIN_VERIFY_ENABLED=true
+# Brand kit and asset check (Track MK-1). Unset or false = routes answer 404.
+# MK_ASSET_CHECK_ENABLED=false
+# MK_BRAND_INTERVIEW_ENABLED=false
+# Model-written marketing drafts (Track MK-2). Unset or false = routes answer 404.
+# MK_DRAFTS_ENABLED=false
+# Free drafts per UTC day (default 1) and paid drafts / model tokens per UTC month (defaults 30 / 400000). Never unlimited.
+# DRAFT_DAILY_LIMIT=1
+# DRAFT_MONTHLY_BUNDLES=30
+# DRAFT_MONTHLY_TOKENS=400000
 # Secret: Ed25519 private JWK from `npm run keys:receipt` (wrangler secret put RECEIPT_SIGNING_KEY).
 # RECEIPT_SIGNING_KEY=
 # Secret: HMAC-SHA256 key for Signed Audit Receipt account hashes.
@@ -96,3 +120,6 @@ LAUNCHPAD_MAINNET_ENABLED=false
 # LAUNCHPAD_SKIP_CHAIN_VERIFY=true
 # Optional R2 bucket binding for strictly opt-in, 2-pass redacted Apache-2.0 training trajectories:
 # TRAINING_TRACES_R2 (configured via [[r2_buckets]] in wrangler.jsonc when ready)
+# MK-P client proof report and Search Console read. Both default to off (see wrangler.jsonc).
+MK_PROOF_REPORT_ENABLED=false
+GSC_READ_ENABLED=false
