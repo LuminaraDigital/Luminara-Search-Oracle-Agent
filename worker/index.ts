@@ -168,6 +168,7 @@ import { handleWeeklyDecisionsRoute, sendWeeklyDecisionDigest } from './weeklyDe
 import { handleWeeklyReportRoute, sendWeeklyVisibilityEmails } from './weeklyVisibilityEmail';
 import { handleFixDraftRoute } from './fixDraftRoute';
 import { handleGscRoute } from './gscOAuth';
+import { handleToolGatewayRoute } from './toolGatewayRoute';
 import { handleDreamingRoute } from './dreamingService';
 import { handleRsiRoute } from './rsiRoutes';
 import { handleEnquiryDeskRoute } from './enquiryDeskService';
@@ -416,6 +417,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (fixDraft) return withCors(fixDraft);
   const gscConnect = await handleGscRoute(request, env, path);
   if (gscConnect) return withCors(gscConnect);
+  const gatewayApproval = await handleToolGatewayRoute(request, env, path);
+  if (gatewayApproval) return withCors(gatewayApproval);
 
   const oidc = handleGcpOidcRoute(request, env, path);
   if (oidc) return withCors(oidc);

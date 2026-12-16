@@ -24,6 +24,7 @@ import {
   executeBrowserActionTool,
   type BrowserActionRuntime,
 } from '../browserAction';
+import { isSuiteSeoAeoTool, runSuiteSeoAeo, suiteGatewayLane, type GatewayLane } from '../gateway/suiteSeoAeo';
 
 export { PAID_TOOL_CATALOGUE, LIVE_SEARCH_TOOL_META, BROWSER_ACTION_CATALOGUE };
 
@@ -118,7 +119,19 @@ export function buildPaidToolRuntime(opts: {
     onMeasured: (event) => mirrorProjectSnapshot(env, accountId, event),
     dfsPost: (path, payload) =>
       dataForSeoPost(env, path, payload, { credential: dataForSeoCredential }),
+    ...gatewayLaneField(env, accountId, author),
   };
+}
+
+function gatewayLaneField(env: Env, accountId: string, author: string): { gatewayLane?: GatewayLane } {
+  const gatewayLane = suiteGatewayLane(env, accountId, author);
+  return gatewayLane ? { gatewayLane } : {};
+}
+
+/** Suite credits stay off when the gateway lane already metered the call, and on a tool error. */
+export function suiteCreditsApply(result: { isError?: boolean; structuredContent?: Record<string, unknown> }): boolean {
+  if (result.isError) return false;
+  return result.structuredContent?.gatewayHandled !== true;
 }
 
 export async function executePaidTool(
@@ -128,6 +141,9 @@ export async function executePaidTool(
 ): Promise<ToolResult> {
   if (BROWSER_ACTION_CATALOGUE.some((t) => t.name === name)) {
     return executeBrowserActionTool(name, args, rt as BrowserActionRuntime);
+  }
+  if (rt.gatewayLane && isSuiteSeoAeoTool(name)) {
+    return runSuiteSeoAeo(name, args, rt);
   }
   switch (name) {
     case 'research_keywords':

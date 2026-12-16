@@ -21,6 +21,7 @@ import {
   BROWSER_ACTION_CATALOGUE,
   buildPaidToolRuntime,
   executePaidTool,
+  suiteCreditsApply,
 } from '../services/tools/registry';
 import { startRun, completeRun } from './runProvenance';
 import { governanceFor } from './mcpGovernance';
@@ -774,7 +775,8 @@ async function callTool(
   }
   ctx.accountId = billingAccountId;
 
-  if (tool.creditClass === 'paid') await finalizePaid(ctx, name, reservation.reservationId, result, cost);
+  const bill = suiteCreditsApply(result) ? cost : { ...cost, billedCents: 0 };
+  if (tool.creditClass === 'paid') await finalizePaid(ctx, name, reservation.reservationId, result, bill);
   return result;
 }
 

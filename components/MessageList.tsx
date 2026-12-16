@@ -3,6 +3,7 @@ import { Message } from '../types';
 import { ICONS } from '../constants';
 import { isWebUrl } from '../utils/webUrl';
 import { ReportDisplay } from './audit/ReportDisplay';
+import { GatewaySpendReview } from './gateway/GatewayApprovalCard';
 import { HybridMessageBody } from './genui/HybridMessageBody';
 import { fallbackAnswerLine } from '../services/llm/fallbackAnswer';
 import { gateReportText, looksLikeAuditReport } from '../services/audit/reportColumnGate';
@@ -174,6 +175,7 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
                               <div className="text-gray-300 pt-3 whitespace-pre leading-relaxed border-t border-white/5">
                                 {exec.output}
                               </div>
+                              <GatewaySpendReview output={exec.output} />
                             </div>
                           </div>
                         );
