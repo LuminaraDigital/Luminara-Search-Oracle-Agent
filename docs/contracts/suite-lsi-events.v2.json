@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:luminara:suite-lsi-events:v2",
+  "title": "Suite and LSI events v2",
+  "description": "Adds listing suggestions, handoffs, decisions and receipts to suite-lsi-events.v1. The v1 file stays as it is. id is the idempotency key and must equal idempotencyKey. Receivers apply the first accepted id once. The signature is the same as v1: header X-Luminara-Signature, value t=<unix seconds>,v1=<hex>, signed string <t>.<raw body>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["spec", "id", "idempotencyKey", "type", "occurredAt", "org", "data"],
+  "properties": {
+    "spec": { "const": "suite-lsi-events.v2" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,79}$" },
+    "idempotencyKey": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,79}$" },
+    "type": {
+      "enum": [
+        "suite.site_checked",
+        "suite.lead_opportunity",
+        "suite.listing_suggestion",
+        "suite.handoff",
+        "lsi.handoff",
+        "suite.decision",
+        "lsi.decision",
+        "suite.receipt",
+        "lsi.receipt",
+        "lsi.listing_created"
+      ]
+    },
+    "occurredAt": { "type": "string" },
+    "org": { "$ref": "#/$defs/org" },
+    "consent": { "$ref": "#/$defs/consent" },
+    "approval": { "$ref": "#/$defs/approval" },
+    "data": { "type": "object" }
+  },
+  "$defs": {
+    "org": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lsiOrgId", "suiteWorkspaceId"],
+      "properties": {
+        "lsiOrgId": { "type": "string", "pattern": "^org_[a-z0-9-]{3,40}$" },
+        "suiteWorkspaceId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{2,80}$" }
+      }
+    },
+    "consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["granted", "at"],
+      "properties": {
+        "granted": { "const": true },
+        "at": { "type": "string" }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,79}$" },
+        "status": { "enum": ["approved", "rejected"] }
+      }
+    },
+    "listingSuggestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["listingId", "address", "summary"],
+      "properties": {
+        "listingId": { "type": "string" },
+        "address": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 }
+      }
+    }
+  },
+  "x-signature": {
+    "header": "X-Luminara-Signature",
+    "format": "t=<unix seconds>,v1=<lowercase hex hmac-sha256>",
+    "signedString": "<t>.<raw request body>",
+    "toleranceSeconds": 300
+  },
+  "x-directions": {
+    "suite.listing_suggestion": "suite-to-lsi",
+    "suite.handoff": "suite-to-lsi",
+    "lsi.handoff": "lsi-to-suite",
+    "suite.decision": "suite-to-lsi",
+    "lsi.decision": "lsi-to-suite",
+    "suite.receipt": "suite-to-lsi",
+    "lsi.receipt": "lsi-to-suite"
+  }
+}

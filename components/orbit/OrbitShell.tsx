@@ -15,7 +15,7 @@ import { OrbitStageHome } from './OrbitStageHome';
 import { WorkBody, WorkPanel, type WorkStage } from './WorkPanel';
 import { LiveStrip, WorkSheet } from './WorkSheet';
 import { AccountMenu } from './AccountMenu';
-import { engineHidden, narrowNow, useNarrow } from './orbitLayout';
+import { engineHidden, narrowNow, reportClosesAt, useNarrow } from './orbitLayout';
 import { useFocusReturn, useResultFocus } from './orbitResultFocus';
 import { useWeekTiles, type WeekSync } from './WeekTiles';
 import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
@@ -127,6 +127,10 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
   // The Orbit report screen takes Home's place while it is open (stage only).
   const report = stage && place === 'home' && reportShown && audit?.outcome?.kind === 'report' ? audit.outcome : null;
+  // Coming back to Home shows Home with the receipt, not the report that was open when it was left.
+  useEffect(() => {
+    if (reportClosesAt(stage, place)) setReportShown(false);
+  }, [stage, place]);
   // Closing the report puts focus back on the receipt button that opened it.
   useFocusReturn(report !== null, READ_REPORT_ID);
 

@@ -20,7 +20,7 @@ export type HostedIdentity = {
  * OAuth tokens until their TTL drains). Scope strings: `mcp:free`, `mcp:research`.
  */
 export type McpCredential = {
-  kind: 'api_key' | 'oauth' | 'session' | 'habitat';
+  kind: 'api_key' | 'oauth' | 'session' | 'habitat' | 'lsi_link';
   /** api_keys.id for api_key, the token record id for habitat; null otherwise. Never a secret. */
   id: string | null;
   scopes: string[] | null;

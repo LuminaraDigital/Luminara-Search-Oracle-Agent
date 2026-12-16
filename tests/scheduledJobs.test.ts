@@ -33,6 +33,7 @@ describe('jobsForCron', () => {
       'project_monitor',
       'mcp_oauth_refresh_prune',
       'outcome_followup',
+      'visibility_watch',
     ]);
   });
 
@@ -53,6 +54,7 @@ describe('jobsForCron', () => {
       'project_monitor',
       'mcp_oauth_refresh_prune',
       'outcome_followup',
+      'visibility_watch',
     ]);
   });
 
@@ -89,6 +91,7 @@ describe('jobsForCron', () => {
       'project_monitor',
       'mcp_oauth_refresh_prune',
       'outcome_followup',
+      'visibility_watch',
     ]);
   });
 
