@@ -77,6 +77,7 @@ import { AGENTIC_MEMORY_MCP_TOOLS } from './mcpAgenticMemoryTools';
 import { AGENT_MCP_TOOLS, agentPromptGet, agentPromptsList } from './mcpAgents';
 import { SITE_CHECK_MCP_TOOLS } from './mcpSiteCheck';
 import { CRM_BRIDGE_MCP_TOOLS, CRM_BRIDGE_TOOL_NAMES } from './mcpCrmTools';
+import { CONNECTOR_MCP_TOOLS } from './mcpConnectorTools';
 import { isCrmBridgeEnabled } from './crmBridgeClient';
 import {
   MCP_INSTRUCTIONS,
@@ -497,6 +498,7 @@ const TOOLS: McpToolDef[] = [
   ...SELF_DRIVING_MCP_TOOLS,
   ...AGENTIC_MEMORY_MCP_TOOLS,
   ...AGENT_MCP_TOOLS,
+  ...CONNECTOR_MCP_TOOLS,
   ...CRM_BRIDGE_MCP_TOOLS,
   ...PAID_TOOL_CATALOGUE.map((meta) => ({
     name: meta.name,

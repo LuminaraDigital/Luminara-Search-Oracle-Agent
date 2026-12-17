@@ -161,6 +161,7 @@ export const PROTECTED_API_ROUTES: ProtectedRouteSpec[] = [
   { pattern: /^\/outcomes(\/|$)/ },
   { pattern: /^\/recovery(\/|$)/ },
   { pattern: /^\/cms-mcp(\/|$)/ },
+  { pattern: /^\/mcp-connectors(\/|$)/ },
   // LanguageTool sidecar requires a verified user session.
   // /sidecars/umami/* is intentionally omitted here because it uses shared server Umami credentials
   // and enforces isAdminAuthorized (x-admin-secret without a user cookie) inside worker/sidecarRelay.ts.
