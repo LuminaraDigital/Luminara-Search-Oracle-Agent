@@ -49,9 +49,9 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-8 sm:space-y-12">
+    <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-8 sm:space-y-12">
       {messages.length === 0 && (
-        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-12 py-12">
+        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-8 sm:space-y-12 py-6 sm:py-12">
           <div className="w-24 h-24 mb-4">
             <ICONS.LuminaraLogo isThinking={isThinking} className="w-full h-full" />
           </div>
@@ -310,9 +310,9 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
       })}
 
       {activeTool && (
-        <div className="flex justify-start ml-24 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="flex flex-col gap-4 max-w-[80%]">
-            <div className="flex items-center gap-6 px-8 py-5 rounded-[24px] glass-morphism border border-gold/30 shadow-2xl self-start overflow-hidden relative">
+        <div className="flex justify-start sm:ml-24 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="flex flex-col gap-4 max-w-full sm:max-w-[80%] min-w-0">
+            <div className="flex items-center gap-4 sm:gap-6 px-5 sm:px-8 py-4 sm:py-5 rounded-[24px] glass-morphism border border-gold/30 shadow-2xl self-start overflow-hidden relative">
               <div className="absolute inset-0 bg-gradient-to-r from-transparent via-gold/5 to-transparent animate-[shimmer_3s_infinite] pointer-events-none" />
               
               <div className="relative w-4 h-4">

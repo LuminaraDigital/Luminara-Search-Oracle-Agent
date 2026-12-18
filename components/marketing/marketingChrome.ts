@@ -9,6 +9,8 @@ export interface MarketingChrome {
   secondaryCta: { label: string; onClick: () => void; href?: string };
   onHome: () => void;
   userLabel?: string | null;
+  /** Set only when signed in: the header menu then shows Sign out. */
+  onSignOut?: () => void;
 }
 
 export const MarketingChromeContext = createContext<MarketingChrome | null>(null);

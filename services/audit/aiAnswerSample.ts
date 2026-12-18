@@ -92,10 +92,13 @@ export function sampleDate(answeredAt: string): string {
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
-/** Tavily does not return a model id. The label names Tavily and no other product. */
+/**
+ * Tavily does not return a model id. The label says what was asked (live web search) and names
+ * Tavily as the source, and no other product.
+ */
 export function sampleLabel(count: number, answeredAt: string): string {
-  const word = count === 1 ? 'one sample' : count === 2 ? 'two samples' : 'three samples';
-  return `Measured: ${word} on ${sampleDate(answeredAt)} from ${AI_SAMPLE_PROVIDER}`;
+  const word = count === 1 ? 'one live web-search answer' : `${count === 2 ? 'two' : 'three'} live web-search answers`;
+  return `Measured: ${word} on ${sampleDate(answeredAt)} (source: ${AI_SAMPLE_PROVIDER})`;
 }
 
 export function sampleNextStep(tier: 'guest' | 'free' | 'paid'): string {

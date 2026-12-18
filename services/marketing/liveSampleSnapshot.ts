@@ -46,19 +46,7 @@ export const LIVE_SAMPLE_SNAPSHOT = {
       note: 'Example: not measured in this illustration.',
     },
     {
-      id: 'google_aio',
-      label: 'AI answers',
-      status: 'not_measured' as const,
-      note: 'Example: not measured in this illustration.',
-    },
-    {
-      id: 'chatgpt',
-      label: 'AI answers',
-      status: 'not_measured' as const,
-      note: 'Example: not measured in this illustration.',
-    },
-    {
-      id: 'perplexity',
+      id: 'ai_products',
       label: 'AI answers',
       status: 'not_measured' as const,
       note: 'Example: not measured in this illustration.',

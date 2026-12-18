@@ -6,7 +6,7 @@
 import { isInTelegram } from '../services/telegram/tma';
 import { TelegramAccountPanel } from './telegram/TelegramAccountPanel';
 import React, { useEffect, useState } from 'react';
-import { accountCallsAllowed, getServerHealthSync, openPaywallModal } from '../services/apiClient';
+import { accountCallsAllowed, fetchQuotaStatus, getCurrentQuotaSync, getServerHealthSync, openPaywallModal, subscribeQuota, type QuotaInfo } from '../services/apiClient';
 import { beginCardCheckout, CARD_CHECKOUT_ERROR_EVENT, readCardCheckoutError } from './paywall/pendingCardCheckout';
 import { EvidenceGlyph, MarketingPageHeader, MarketingPageShell } from './marketing/MarketingPageShell';
 import { TrustStrip } from './marketing/TrustStrip';
@@ -20,6 +20,7 @@ import {
   PLAN_CARD_BADGE,
   TELEGRAM_STARS_HANDOFF,
   WAITLIST_LINE,
+  currentPlanBadgeId,
   freePlanLines,
   listPriceSummary,
   planBullets,
@@ -219,6 +220,13 @@ const PricingPage: React.FC<PricingPageProps> = ({
 }) => {
   const [busyPlan, setBusyPlan] = useState<PaidPlanId | null>(null);
   const [cardNote, setCardNote] = useState<string | null>(null);
+  const [quota, setQuota] = useState<QuotaInfo | null>(getCurrentQuotaSync);
+  const currentPlan = currentPlanBadgeId(isAuthenticated, quota);
+
+  useEffect(() => {
+    if (isAuthenticated) void fetchQuotaStatus();
+    return subscribeQuota(setQuota);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -319,8 +327,9 @@ const PricingPage: React.FC<PricingPageProps> = ({
         </h2>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <article className="lx-glass relative flex min-w-0 flex-col rounded-3xl p-6 sm:p-8">
+            {currentPlan === 'free' && <p className="lx-eyebrow mb-3 !text-[11px] !leading-none">Current plan</p>}
             <h3 className="font-serif text-3xl leading-tight text-[var(--color-ink)]">{PLAN_ENTITLEMENTS.free.title}</h3>
-            <p className="mt-7 font-serif text-5xl leading-none text-[var(--color-ink)] tabular-nums">A$0</p>
+            <p className="mt-7 font-serif text-5xl leading-none text-[var(--color-ink)] tabular-nums">A$0<span className="ml-2 align-middle text-base text-[var(--color-ink-2)]">AUD</span></p>
             <p className="mt-3 text-[13px] text-[var(--color-ink-2)]">No card</p>
             <p className="mt-6 leading-relaxed text-[var(--color-ink-2)]">
               One domain, on-demand audits, and a daily hosted allowance after you create an account.
@@ -330,13 +339,22 @@ const PricingPage: React.FC<PricingPageProps> = ({
                 <PlanFeature key={line.text} line={line} />
               ))}
             </ul>
-            <button type="button" onClick={onTerminal} className="lx-btn lx-btn-ghost mt-9 w-full">
-              Start free
+            <button
+              type="button"
+              onClick={onTerminal}
+              disabled={currentPlan === 'free'}
+              className="lx-btn lx-btn-ghost mt-9 w-full disabled:opacity-60"
+            >
+              {currentPlan === 'free' ? 'Current plan' : isAuthenticated ? 'Open Instant Audit' : 'Start free'}
             </button>
           </article>
           {pricingTiers.map((tier) => {
             const lines = planBullets(tier.id);
             const title = planTitle(tier.id);
+            const isCurrent = currentPlan === tier.id;
+            const otherRails = tonOpen ? `${tier.stars} · or ${tier.ton} on the web` : `${tier.stars} in Telegram`;
+            const checkoutLabel = cardOpen ? cardPayLabel(tier.id) : starsPayLabel(tier.stars, inTelegram);
+            const payLabel = isCurrent ? 'Current plan' : busyPlan === tier.id ? 'Opening checkout…' : checkoutLabel;
             return (
               <article
                 key={tier.id}
@@ -353,7 +371,9 @@ const PricingPage: React.FC<PricingPageProps> = ({
                 <div>
                   {/* Same height on every card so the price lines up. */}
                   <div className="mb-3 h-4">
-                    {tier.highlight ? (
+                    {isCurrent ? (
+                      <p className="lx-eyebrow whitespace-nowrap !text-[11px] !leading-none">Current plan</p>
+                    ) : tier.highlight ? (
                       <p className="lx-eyebrow whitespace-nowrap !text-[11px] !leading-none">{PLAN_CARD_BADGE}</p>
                     ) : null}
                   </div>
@@ -366,12 +386,10 @@ const PricingPage: React.FC<PricingPageProps> = ({
                   }`}
                 >
                   {tier.priceLabel}
+                  <span className="ml-2 align-middle font-sans text-base text-[var(--color-ink-2)]">AUD</span>
                 </p>
                 <p className="mt-3 text-[13px] text-[var(--color-ink-2)] tabular-nums">
                   {cardTermLabel(tier.id)}
-                </p>
-                <p className="mt-1 text-[13px] text-[var(--color-ink-2)] tabular-nums">
-                  {tonOpen ? `${tier.stars} · or ${tier.ton} on the web` : `${tier.stars} in Telegram`}
                 </p>
                 <p className="mt-6 leading-relaxed text-[var(--color-ink-2)]">{tier.blurb}</p>
                 <ul className="m-0 mt-7 flex-1 list-none space-y-3 border-t p-0 pt-6 lx-hairline">
@@ -381,7 +399,7 @@ const PricingPage: React.FC<PricingPageProps> = ({
                 </ul>
                 <button
                   type="button"
-                  disabled={busyPlan === tier.id}
+                  disabled={busyPlan === tier.id || isCurrent}
                   onClick={() => {
                     if (cardOpen) {
                       void startPricedCard(tier.id);
@@ -391,8 +409,24 @@ const PricingPage: React.FC<PricingPageProps> = ({
                   }}
                   className={`lx-btn mt-9 w-full disabled:opacity-60 ${tier.highlight ? 'lx-btn-gold' : 'lx-btn-ghost'}`}
                 >
-                  {busyPlan === tier.id ? 'Opening checkout…' : cardOpen ? cardPayLabel(tier.id) : starsPayLabel(tier.stars, inTelegram)}
+                  {payLabel}
                 </button>
+                {cardOpen && !isCurrent && (
+                  <details className="mt-3 text-[13px] text-[var(--color-ink-2)]">
+                    <summary className="cursor-pointer select-none">Other payment options</summary>
+                    <p className="mt-2 tabular-nums">{otherRails}</p>
+                    <button
+                      type="button"
+                      onClick={() => openPaywallModal(planChoiceLine(title, tier, tonOpen))}
+                      className="lx-link mt-1"
+                    >
+                      See Stars{tonOpen ? ' and TON' : ''} options
+                    </button>
+                  </details>
+                )}
+                {!cardOpen && (
+                  <p className="mt-3 text-[13px] text-[var(--color-ink-2)] tabular-nums">{otherRails}</p>
+                )}
               </article>
             );
           })}

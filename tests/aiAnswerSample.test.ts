@@ -14,7 +14,7 @@ import {
   sampleNextStep,
 } from '../services/audit/aiAnswerSample';
 import { readBusinessSignals } from '../worker/pageHead';
-import { collectAiAnswerSample } from '../worker/aiAnswerSample';
+import { collectAiAnswerSample, sampleRow } from '../worker/aiAnswerSample';
 import { handleProbeCrawlRoute } from '../worker/probeCrawlRoute';
 import type { Env } from '../worker/env';
 
@@ -144,9 +144,9 @@ describe('AI answer sample labeling', () => {
       prompt: 'Luminara Digital reviews',
     })).toEqual({ named: false, namesake: true, siteIsSource: true });
     const label = sampleLabel(1, '2026-11-15T01:00:00.000Z');
-    expect(label).toBe(`Measured: one sample on 15 Nov 2026 from ${AI_SAMPLE_PROVIDER}`);
+    expect(label).toBe(`Measured: one live web-search answer on 15 Nov 2026 (source: ${AI_SAMPLE_PROVIDER})`);
     expect(label).not.toMatch(/ChatGPT|Gemini|Perplexity|Google/);
-    expect(sampleLabel(3, '2026-11-15T01:00:00.000Z')).toBe('Measured: three samples on 15 Nov 2026 from Tavily');
+    expect(sampleLabel(3, '2026-11-15T01:00:00.000Z')).toBe('Measured: three live web-search answers on 15 Nov 2026 (source: Tavily)');
     expect(sampleNextStep('guest')).toContain('Create a free account');
     expect(sampleNextStep('free')).toBe('Upgrade for weekly re-audit reminders.');
   });
@@ -259,7 +259,7 @@ describe('AI answer sample labeling', () => {
     const html = renderToStaticMarkup(createElement(AiAnswerSamplePanel, {
       sample: {
         status: 'measured',
-        label: 'Measured: one sample on 15 Nov 2026 from Tavily',
+        label: 'Measured: one live web-search answer on 15 Nov 2026 (source: Tavily)',
         provider: 'Tavily',
         answeredAt: '2026-11-15T01:00:00.000Z',
         named: false,
@@ -277,8 +277,8 @@ describe('AI answer sample labeling', () => {
         nextStep: 'Create a free account for more daily samples. Upgrade for weekly re-audit reminders.',
       },
     }));
-    expect(html).toContain('Does AI name this agency?');
-    expect(html).toContain('Measured: one sample on 15 Nov 2026 from Tavily');
+    expect(html).toContain('Does live web search name this agency?');
+    expect(html).toContain('Measured: one live web-search answer on 15 Nov 2026 (source: Tavily)');
     expect(html).toContain('best real estate agent in Richmond');
     expect(html).toContain('harcourts.com.au');
     expect(html).toContain('Create a free account');
@@ -290,28 +290,71 @@ describe('AI answer sample labeling', () => {
     const html = renderToStaticMarkup(createElement(AiAnswerSamplePanel, {
       sample: {
         status: 'measured',
-        label: 'Measured: one sample on 15 Nov 2026 from Tavily',
+        label: 'Measured: one live web-search answer on 15 Nov 2026 (source: Tavily)',
         provider: 'Tavily',
         answeredAt: '2026-11-15T01:00:00.000Z',
         named: false,
         siteIsSource: true,
         namesake: true,
-        citedDomains: ['qvc.com'],
+        citedDomains: [],
         prompts: [{
           prompt: 'Luminara Digital reviews',
-          answer: 'Shoppers discuss Luminara candles.',
+          answer: '',
           named: false,
           siteIsSource: true,
           namesake: true,
-          citedDomains: ['qvc.com'],
+          citedDomains: [],
         }],
         nextStep: 'Create a free account.',
       },
     }));
-    expect(html).toContain('This sample is about a different business that shares the name.');
+    expect(html).toContain('This sample found a different business that shares the name, not this one.');
     expect(html).toContain('Your site was a source.');
+    expect(html).toContain('Its text and sources are left out because they are not about this site.');
+    expect(html).not.toContain('Other domains cited');
     expect(html).not.toContain('Named in this answer.');
     expect(html).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe('AI answer sample sources', () => {
+  const site = { host: 'luminara.digital', agencyName: 'Luminara Digital' };
+
+  it('drops the answer and sources of a different business that shares the name', () => {
+    const row = sampleRow(site, 'Luminara Digital reviews', {
+      answer: 'Luminara has mixed reviews from shoppers who bought its flameless candles.',
+      results: [
+        { url: 'https://luminara.pissedconsumer.com/review.html', title: 'Luminara Reviews', content: 'Candle complaints.' },
+        { url: 'https://www.qvc.com/luminara', title: 'Luminara candles', content: 'Flameless candles.' },
+      ],
+    });
+    expect(row.namesake).toBe(true);
+    expect(row.named).toBe(false);
+    expect(row.answer).toBe('');
+    expect(row.citedDomains).toEqual([]);
+  });
+
+  it('keeps rival sources for a buyer question and leaves out a namesake source', () => {
+    const row = sampleRow(site, 'best real estate agent in Richmond, VIC', {
+      answer: 'Harcourts and Jellis Craig are often recommended in Richmond.',
+      results: [
+        { url: 'https://harcourts.com.au/richmond', title: 'Harcourts Richmond', content: 'Agents in Richmond.' },
+        { url: 'https://luminara.pissedconsumer.com/review.html', title: 'Luminara Reviews', content: 'Candle complaints.' },
+      ],
+    });
+    expect(row.namesake).toBe(false);
+    expect(row.answer).toContain('Harcourts');
+    expect(row.citedDomains).toEqual(['harcourts.com.au']);
+  });
+
+  it('still counts the audited site as a source', () => {
+    const row = sampleRow(site, 'Luminara Digital reviews', {
+      answer: 'Luminara Digital is a Melbourne agency.',
+      results: [{ url: 'https://luminara.digital/about', title: 'About Luminara Digital', content: 'Melbourne agency.' }],
+    });
+    expect(row.named).toBe(true);
+    expect(row.siteIsSource).toBe(true);
+    expect(row.answer).toContain('Melbourne');
   });
 });
 
@@ -364,7 +407,7 @@ describe('AI answer sample caps', () => {
     const first = await collectAiAnswerSample(requestFor('203.0.113.10'), env, richmond);
     expect(first.status).toBe('measured');
     if (first.status === 'measured') {
-      expect(first.label).toMatch(/^Measured: one sample on \d{1,2} [A-Z][a-z]{2} \d{4} from Tavily$/);
+      expect(first.label).toMatch(/^Measured: one live web-search answer on \d{1,2} [A-Z][a-z]{2} \d{4} \(source: Tavily\)$/);
       expect(first.named).toBe(true);
       expect(first.citedDomains).toEqual(['harcourts.com.au']);
       expect(JSON.stringify(first)).not.toMatch(/ChatGPT|Gemini|Perplexity/);
@@ -396,7 +439,7 @@ describe('AI answer sample caps', () => {
       { host: 'agency.com.au', agencyName: '', suburb: 'Richmond' },
     );
     expect(calls).toHaveLength(1);
-    if (sample.status === 'measured') expect(sample.label).toContain('one sample');
+    if (sample.status === 'measured') expect(sample.label).toContain('one live web-search answer');
 
     installTavily('');
     const emptyEnv = envFor();
@@ -475,7 +518,7 @@ describe('AI answer sample caps', () => {
     };
     expect(body.detected).toEqual({ agencyName: 'Ray White Richmond', suburb: 'Richmond', region: '', country: '' });
     expect(body.aiSample.status).toBe('measured');
-    expect(body.aiSample.label).toContain('three samples');
+    expect(body.aiSample.label).toContain('three live web-search answers');
     expect(body.aiSample.label).not.toMatch(/ChatGPT|Gemini|Perplexity/);
     expect(body.aiSample.prompts.map((row) => row.prompt)).toContain('best real estate agent in Richmond, Australia');
   });

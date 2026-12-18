@@ -48,14 +48,16 @@ function messageText(body: Record<string, unknown>): string {
 
 function quotaHeaders(quotaGate: QuotaStatus | null): Record<string, string> {
   if (!quotaGate) return {};
+  const bucket: Record<string, string> = quotaGate.bucket ? { 'X-Quota-Bucket': quotaGate.bucket } : {};
   if (quotaGate.isUnlimited) {
-    return { 'X-Quota-Limit': 'unlimited', 'X-Quota-Remaining': 'unlimited' };
+    return { 'X-Quota-Limit': 'unlimited', 'X-Quota-Remaining': 'unlimited', ...bucket };
   }
   if (quotaGate.limit <= 0) return {};
   const headers: Record<string, string> = {
     'X-Quota-Limit': String(quotaGate.limit),
     'X-Quota-Remaining': String(quotaGate.remaining),
     'X-Quota-Reset': String(quotaGate.resetSec),
+    ...bucket,
   };
   if (typeof quotaGate.bonusRemaining === 'number') {
     headers['X-Quota-Bonus'] = String(quotaGate.bonusRemaining);

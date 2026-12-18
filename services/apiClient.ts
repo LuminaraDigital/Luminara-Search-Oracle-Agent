@@ -12,7 +12,7 @@ import { toUserFacingText } from '../utils/userFacingText';
 import { hostedAuthBlocked, hostedAuthCircuitResponse, isAuditSiteMismatch, noteHostedAuthFailure } from './resilience/hostedAuthCircuit';
 import { noteScoutReceipt } from './referrals/scoutReceiptCapture';
 import { entitlementsFor, normalizePlanId } from './plans/planEntitlements';
-import { getCurrentQuotaSync, quotaEpoch, subscribeQuota, writeQuotaSnapshot, type QuotaInfo } from './plans/quotaSnapshot';
+import { getCurrentQuotaSync, quotaEpoch, subscribeQuota, writeAskQuota, writeQuotaSnapshot, type QuotaInfo } from './plans/quotaSnapshot';
 import { auditRunHeaders } from './audit/auditRunSlot';
 import type { OrbitHealth } from './orbit/orbitHealth';
 
@@ -504,6 +504,7 @@ export function geminiProxyHttpOptions(): { baseUrl: string; headers: Record<str
 // ---- Live Quota Store & Paywall Interceptor --------------------------------------------------
 
 export { getCurrentQuotaSync, subscribeQuota, type QuotaInfo };
+export { getAskQuotaSync, subscribeAskQuota, type AskQuotaInfo } from './plans/quotaSnapshot';
 
 /** Paid hosted engines (NIM / Ollama Cloud / OpenRouter) require an active plan when not BYOK. */
 export const PAID_HOSTED_PROVIDER_IDS = ['nim', 'ollama', 'openrouter', 'dataforseo'] as const;
@@ -780,6 +781,12 @@ export function updateQuotaFromHeaders(headers: Headers, since = quotaEpoch()): 
     const isUnlimited = rem === 'unlimited' || lim === 'unlimited';
     const limitNum = isUnlimited ? -1 : (Number(lim) || 0);
     const remNum = isUnlimited ? -1 : (Number(rem) || 0);
+    // An Ask answer reports the Ask allowance. It must not overwrite the audit counter.
+    const bucket = headers.get('x-quota-bucket');
+    if (bucket === 'ask' || bucket === 'ask-search') {
+      writeAskQuota({ limit: limitNum, remaining: remNum, isUnlimited }, since);
+      return;
+    }
     const resetSec = Number(rst) || 0;
     const used = isUnlimited ? 0 : Math.max(0, limitNum - remNum);
     const bonusHeader = headers.get('x-quota-bonus');
@@ -837,6 +844,13 @@ export async function fetchQuotaStatus(): Promise<QuotaInfo | null> {
         expiresAt: data.expiresAt,
         bonusRemaining: typeof data.bonusRemaining === 'number' ? data.bonusRemaining : undefined,
       }, since);
+      if (typeof data.askLimit === 'number' && typeof data.askRemaining === 'number') {
+        writeAskQuota({
+          limit: data.askLimit,
+          remaining: data.askRemaining,
+          isUnlimited: data.askLimit < 0,
+        }, since);
+      }
       return getCurrentQuotaSync();
     }
   } catch {}

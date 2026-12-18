@@ -127,6 +127,51 @@ export function snippetChecks(head: HomepageHead): SnippetCheck[] {
   return checks;
 }
 
+export interface FirstFix {
+  title: string;
+  action: string;
+  /** Free tool that writes the fix, when there is one. */
+  fixPath?: FreeTool['path'];
+}
+
+/**
+ * The one change to make first, from what the free check read and nothing else. Order: a page
+ * that asks not to be indexed, a missing or cut tag, a missing robots.txt, a weak tag, then a
+ * missing llms.txt. Null when the check found nothing to fix, so no fix is invented.
+ */
+export function firstFix(
+  page: HomepageHead | null | undefined,
+  files?: { robotsPresent: boolean; llmsPresent: boolean },
+): FirstFix | null {
+  const checks = page ? snippetChecks(page) : [];
+  const fromCheck = (check: SnippetCheck | undefined): FirstFix | null => (
+    check
+      ? { title: `Fix your homepage ${check.label.toLowerCase()}`, action: check.text, fixPath: check.fixPath }
+      : null
+  );
+  const noindex = checks.find((check) => check.id === 'noindex');
+  if (noindex) return { title: 'Let search engines index your homepage', action: noindex.text };
+  const broken = fromCheck(checks.find((check) => check.state === 'fix'));
+  if (broken) return broken;
+  if (files && !files.robotsPresent) {
+    return {
+      title: 'Add a robots.txt file',
+      action: 'No robots.txt was found, so search and AI crawlers get no instructions from you.',
+      fixPath: '/free-tools/robots-txt-generator',
+    };
+  }
+  const weak = fromCheck(checks.find((check) => check.state === 'warn'));
+  if (weak) return weak;
+  if (files && !files.llmsPresent) {
+    return {
+      title: 'Add an llms.txt file',
+      action: 'No llms.txt was found. It is a short plain-text map of your site for AI tools.',
+      fixPath: '/free-tools/llms-txt-generator',
+    };
+  }
+  return null;
+}
+
 /** Path of the shareable free check for a host. Opening it runs the check again. */
 export function checkPathForHost(host: string): string {
   return `/check/${encodeURIComponent(host)}`;

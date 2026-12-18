@@ -133,6 +133,7 @@ export const MarketingPageShell: React.FC<MarketingPageShellProps> = ({
         links={chrome.links}
         primaryCta={chrome.primaryCta}
         secondaryCta={chrome.secondaryCta}
+        onSignOut={chrome.onSignOut}
       />
       <main
         id="main"

@@ -11,7 +11,8 @@ import { HomepageSnippetResult } from './HomepageSnippetResult';
 import { productTelemetry } from '../../services/analytics/productTelemetry';
 import type { AuditHandoff } from '../../services/activation/auditHandoff';
 import { GUEST_FULL_AUDIT_CTA } from '../../services/audit/hostedScoutRail';
-import { checkPathForHost } from '../../services/marketing/homepageSnippet';
+import { checkPathForHost, firstFix } from '../../services/marketing/homepageSnippet';
+import { LIVE_ANSWER_CHECKS } from '../../services/marketing/engineCoverage';
 import { copyToClipboard } from '../../utils/clipboard';
 import { prefersReducedMotion } from './deviceCapability';
 
@@ -107,6 +108,9 @@ export const DomainCheck: React.FC<DomainCheckProps> = ({
     .filter((r) => r.id !== 'crawl_readiness')
     .filter((row, i, rows) => rows.findIndex((other) => other.label === row.label) === i);
   const host = demo.fixture?.domain ?? demo.url;
+  const live = demo.resultKind === 'live_crawl';
+  // The free result carries its one fix, so the promise is kept before any account gate.
+  const fix = live && demo.fixture ? firstFix(demo.fixture.page, demo.fixture.crawlFiles) : null;
   const message = error || demo.error;
 
   return (
@@ -177,7 +181,7 @@ export const DomainCheck: React.FC<DomainCheckProps> = ({
           )}
 
           {/* The homepage read follows the live sample; the engine chips stay Not measured. */}
-          {demo.fixture && demo.resultKind === 'live_crawl' && demo.fixture.page !== undefined && (
+          {demo.fixture && live && demo.fixture.page !== undefined && (
             <div className="mt-4">
               <HomepageSnippetResult
                 page={demo.fixture.page}
@@ -201,6 +205,11 @@ export const DomainCheck: React.FC<DomainCheckProps> = ({
               </li>
             ))}
           </ul>
+          {!running && engines.some((row) => row.status === 'not_measured') && (
+            <p className="mt-3 text-xs text-[var(--color-ink-2)]">
+              AI answers were not checked in this free check. {LIVE_ANSWER_CHECKS}
+            </p>
+          )}
 
           {running && demo.stageLabel && (
             <p className="mt-4 text-sm text-[var(--color-ink-2)]">{demo.stageLabel}</p>
@@ -208,12 +217,34 @@ export const DomainCheck: React.FC<DomainCheckProps> = ({
 
           {demo.fixture && (
             <div className="mt-5 border-t border-[var(--color-rule)] pt-4">
+              {live && (
+                <div className="mb-4">
+                  <p className="lx-eyebrow">Your first fix</p>
+                  {fix ? (
+                    <>
+                      <p className="mt-2 text-sm font-medium text-[var(--color-ink)]">{fix.title}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-2)]">
+                        {fix.action}{' '}
+                        {fix.fixPath && (
+                          <a href={fix.fixPath} className="lx-link whitespace-nowrap">
+                            Write the fix (free)
+                          </a>
+                        )}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-2)]">
+                      Nothing to fix in what this check read. The full audit reads more pages and live web search.
+                    </p>
+                  )}
+                </div>
+              )}
               <p className="text-sm leading-relaxed text-[var(--color-ink-2)]">
-                {demo.resultKind === 'live_crawl'
+                {live
                   ? crawl?.note
                   : 'We could not reach the site for a live crawl just now. Try again, or run the full audit.'}
               </p>
-              {demo.resultKind === 'live_crawl' && (
+              {live && (
                 <p className="mt-2 text-xs text-[var(--color-ink-2)]">
                   Free generators:{' '}
                   <a href="/free-tools/robots-txt-generator" className="lx-link">robots.txt</a>
@@ -229,7 +260,7 @@ export const DomainCheck: React.FC<DomainCheckProps> = ({
                 >
                   {isAuthenticated ? 'Run the full audit' : GUEST_FULL_AUDIT_CTA}
                 </button>
-                {demo.resultKind === 'live_crawl' && (
+                {live && (
                   <button
                     type="button"
                     onClick={() => copyCheckLink(demo.fixture?.domain || '')}

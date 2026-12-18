@@ -76,6 +76,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
     setBoardFindings(homeSeed?.findings || []);
   }, [homeSeed]);
   const homeDomain = homeSeed?.domain || '';
+  // Signed in: an old local audit domain must not stand in for the workspace in the header.
+  const headerDomain = signedIn ? '' : homeDomain;
   const primaryFinding = useMemo(() => pickPrimaryFinding(boardFindings), [boardFindings]);
 
   const onboardingSteps = [
@@ -227,7 +229,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
   ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 animate-in fade-in duration-700">
+    <div className="max-w-5xl mx-auto w-full min-w-0 overflow-x-hidden px-4 py-8 animate-in fade-in duration-700">
       <div className="mb-8 mkt-chassis p-6 sm:p-7">
         <span aria-hidden className="pointer-events-none absolute -top-px -left-px h-2.5 w-2.5 border-t-2 border-l-2 border-[var(--color-accent)]" />
         <span aria-hidden className="pointer-events-none absolute -top-px -right-px h-2.5 w-2.5 border-t-2 border-r-2 border-[var(--color-accent)]" />
@@ -240,8 +242,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
           </div>
           <span className="text-[var(--color-ink-2)]">
             {advancedUi
-              ? (homeDomain ? `ACTIVE TARGET // ${homeDomain}` : 'SITE AND WEB SEARCH · WEEKLY DECISION LOOP')
-              : (homeDomain || 'Site and web search')}
+              ? (headerDomain ? `ACTIVE TARGET // ${headerDomain}` : 'SITE AND WEB SEARCH · WEEKLY DECISION LOOP')
+              : (headerDomain || 'Site and web search')}
           </span>
         </div>
         <h1 className="font-display font-normal text-[length:var(--text-display-s)] text-[var(--color-ink)] tracking-tight leading-[1.08]">

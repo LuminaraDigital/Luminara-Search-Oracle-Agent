@@ -38,6 +38,8 @@ export interface DemoFixture {
   checkedAt?: string;
   /** Capped Tavily sample from the free check. Absent on an older Worker. */
   aiSample?: AiAnswerSample;
+  /** Which crawl files the live check found. Absent for a sample. */
+  crawlFiles?: { robotsPresent: boolean; llmsPresent: boolean };
 }
 
 export const DEMO_PRESETS = ['luminarasuite.com', 'example.com', 'yourbrand.com'] as const;
