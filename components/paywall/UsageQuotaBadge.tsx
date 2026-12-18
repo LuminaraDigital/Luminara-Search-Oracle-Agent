@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { subscribeQuota, subscribeAskQuota, fetchQuotaStatus, openPaywallModal, type QuotaInfo, type AskQuotaInfo } from '../../services/apiClient';
 import { dailyCapPaywallLine } from './planCopy';
+import { askLeftLine } from '../../services/account/accountSummary';
 import { useAppAuth } from '../../services/auth/useAppAuth';
 import { labsToggleVisible } from '../../services/ui/labsAccess';
 
@@ -65,7 +66,7 @@ export const UsageQuotaBadge: React.FC<Props> = ({ className = '', showIcon = tr
   }
 
   const bonus = quota.bonusRemaining ?? 0;
-  const askLine = ask && !ask.isUnlimited && ask.limit > 0 ? ` You have ${ask.remaining} of ${ask.limit} Ask questions left today.` : '';
+  const askLine = ask && !ask.isUnlimited && ask.limit > 0 ? ` ${askLeftLine(ask.remaining, ask.limit, false)} today.` : '';
   const isLow = quota.remaining + bonus <= 5;
   const isOut = quota.remaining <= 0 && bonus <= 0;
 

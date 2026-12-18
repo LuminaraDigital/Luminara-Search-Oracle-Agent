@@ -185,6 +185,12 @@ function readTelegramAuditUrl(): string | undefined {
   return auditUrl;
 }
 
+
+/** One of the four groups in the signed-in app menu. */
+const SuiteMenuHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">{children}</p>
+);
+
 const App: React.FC = () => {
   const [inTelegram, setInTelegram] = useState(() => isInTelegram());
   const inDesktop = isDesktopSurface(inTelegram);
@@ -777,17 +783,14 @@ const App: React.FC = () => {
 
     // No site known and none in the question: ask which site here, before any metered call, so a
     // "which site?" reply never costs an Ask question. Once per chat; a resend goes to the model.
-    if (
+    const mayAskForSite =
       !opts.skipSearch &&
       !opts.continueAfterAction &&
-      shouldAskForSite({
-        content,
-        priorMessages: messages.length,
-        alreadyAsked: askedForSiteRef.current,
-        siteKnown: Boolean(dna?.name || readLastBoardDomain()) ||
-          (appAuth.authenticated && Boolean(await oracleAgent.resolveProjectId())),
-      })
-    ) {
+      shouldAskForSite({ content, priorMessages: messages.length, alreadyAsked: askedForSiteRef.current });
+    const siteKnown = async () =>
+      Boolean(dna?.name || readLastBoardDomain()) ||
+      (appAuth.authenticated && Boolean(await oracleAgent.resolveProjectId()));
+    if (mayAskForSite && !(await siteKnown())) {
       askedForSiteRef.current = true;
       setMessages((prev) => [
         ...prev,
@@ -1632,7 +1635,7 @@ const App: React.FC = () => {
                     {inDesktop && <span className="sr-only"> (opens in browser)</span>}
                   </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
-                  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">Audit</p>
+                  <SuiteMenuHeading>Audit</SuiteMenuHeading>
                   <PhoneToolLinks
                     onOpen={(next) => { setView(next); setShowSuiteMenu(false); }}
                     onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
@@ -1661,7 +1664,7 @@ const App: React.FC = () => {
                     <ICONS.Organizer className="w-3.5 h-3.5 text-gold-light" />
                     <span>Enquiry Desk</span>
                   </button>
-                  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">Monitor</p>
+                  <SuiteMenuHeading>Monitor</SuiteMenuHeading>
                   <button
                     type="button"
                     onClick={() => { setView(AppView.DASHBOARD); setShowSuiteMenu(false); }}
@@ -1686,7 +1689,7 @@ const App: React.FC = () => {
                     <ICONS.DNA className="w-3.5 h-3.5 text-gold-light" />
                     <span>Business profile</span>
                   </button>
-                  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">Ask</p>
+                  <SuiteMenuHeading>Ask</SuiteMenuHeading>
                   <button
                     type="button"
                     onClick={() => { setView(AppView.NOTEBOOK); setShowSuiteMenu(false); }}
@@ -1748,7 +1751,7 @@ const App: React.FC = () => {
                     <span>Research the market</span>
                   </button>
                   </>)}
-                  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">Connect</p>
+                  <SuiteMenuHeading>Connect</SuiteMenuHeading>
                   <button
                     type="button"
                     onClick={() => { setView(AppView.BROWSER_VM); setShowSuiteMenu(false); }}
@@ -1760,7 +1763,7 @@ const App: React.FC = () => {
                       <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-gold/20 text-gold-light font-bold shrink-0">MESH</span>
                     </div>
                   </button>
-                  {advancedUi && (<>
+                  {advancedUi && (
                   <button
                     type="button"
                     onClick={() => { setView(AppView.HARNESS); setShowSuiteMenu(false); }}
@@ -1772,7 +1775,7 @@ const App: React.FC = () => {
                       <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-warning-500/20 text-warning-300 font-bold">LAB</span>
                     </div>
                   </button>
-                  </>)}
+                  )}
                   {!inTelegram && appAuth.authenticated && <ReplayTourButton onDone={() => setShowSuiteMenu(false)} goToAudit={() => setView(AppView.INSTANT_AUDIT)} />}
                   <button
                     type="button"

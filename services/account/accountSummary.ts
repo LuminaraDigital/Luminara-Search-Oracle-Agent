@@ -20,20 +20,20 @@ export function planTitle(plan: string | null | undefined): string {
   return PLAN_TITLES[key] || key;
 }
 
+function leftLine(remaining: number, limit: number, what: string): string {
+  return `${Math.max(0, Math.floor(remaining))} of ${Math.max(0, Math.floor(limit))} ${what} left`;
+}
+
 /** `2 of 3 audit checks left` for a free allowance. Paid plans have no daily cap. */
 export function checksLeftLine(remaining: number, limit: number, unlimited: boolean): string {
   if (unlimited || limit < 0) return 'No daily cap on this plan.';
-  const left = Math.max(0, Math.floor(remaining));
-  const cap = Math.max(0, Math.floor(limit));
-  return `${left} of ${cap} audit checks left`;
+  return leftLine(remaining, limit, 'audit checks');
 }
 
 /** `10 of 10 Ask questions left`: the Ask allowance, counted apart from audit checks. */
 export function askLeftLine(remaining: number, limit: number, unlimited: boolean): string {
   if (unlimited || limit < 0) return 'No daily cap on Ask questions on this plan.';
-  const left = Math.max(0, Math.floor(remaining));
-  const cap = Math.max(0, Math.floor(limit));
-  return `${left} of ${cap} Ask questions left`;
+  return leftLine(remaining, limit, 'Ask questions');
 }
 
 export function planDetailLine(plan: string | null | undefined, expiresAt?: number | null): string {

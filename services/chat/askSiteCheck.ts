@@ -14,13 +14,11 @@ export function mentionsSite(text: string): boolean {
   return DOMAIN.test(text);
 }
 
-/** True only for the first message of a chat, with no site in it and none known to the app. */
-export function shouldAskForSite(input: {
-  content: string;
-  priorMessages: number;
-  siteKnown: boolean;
-  alreadyAsked: boolean;
-}): boolean {
-  if (input.alreadyAsked || input.siteKnown || input.priorMessages > 0) return false;
+/**
+ * True only for the first message of a chat with no site in it. The caller then checks whether
+ * the app already knows a site, which can need a network read, so that read runs only here.
+ */
+export function shouldAskForSite(input: { content: string; priorMessages: number; alreadyAsked: boolean }): boolean {
+  if (input.alreadyAsked || input.priorMessages > 0) return false;
   return !mentionsSite(input.content);
 }

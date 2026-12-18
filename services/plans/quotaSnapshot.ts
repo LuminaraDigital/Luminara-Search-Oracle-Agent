@@ -71,16 +71,18 @@ export function getAskQuotaSync(): AskQuotaInfo | null {
   return askCurrent;
 }
 
-export function writeAskQuota(next: AskQuotaInfo, since: number): void {
-  if (since !== epoch) return;
+function publishAsk(next: AskQuotaInfo | null): void {
   askCurrent = next;
-  askListeners.forEach((fn) => { try { fn(askCurrent); } catch {} });
+  askListeners.forEach((fn) => { try { fn(next); } catch {} });
+}
+
+export function writeAskQuota(next: AskQuotaInfo, since: number): void {
+  if (since === epoch) publishAsk(next);
 }
 
 /** Sign-out or a different account: the previous account's plan must not leak into the next. */
 export function clearQuotaSnapshot(): void {
   epoch += 1;
-  askCurrent = null;
-  askListeners.forEach((fn) => { try { fn(null); } catch {} });
+  publishAsk(null);
   publish(null);
 }

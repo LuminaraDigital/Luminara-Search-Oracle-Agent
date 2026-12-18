@@ -779,18 +779,14 @@ export function updateQuotaFromHeaders(headers: Headers, since = quotaEpoch()): 
   const rst = headers.get('x-quota-reset');
   if (rem !== null || lim !== null) {
     const isUnlimited = rem === 'unlimited' || lim === 'unlimited';
+    const limitNum = isUnlimited ? -1 : (Number(lim) || 0);
+    const remNum = isUnlimited ? -1 : (Number(rem) || 0);
     // An Ask answer reports the Ask allowance. It must not overwrite the audit counter.
     const bucket = headers.get('x-quota-bucket');
     if (bucket === 'ask' || bucket === 'ask-search') {
-      writeAskQuota({
-        limit: isUnlimited ? -1 : (Number(lim) || 0),
-        remaining: isUnlimited ? -1 : (Number(rem) || 0),
-        isUnlimited,
-      }, since);
+      writeAskQuota({ limit: limitNum, remaining: remNum, isUnlimited }, since);
       return;
     }
-    const limitNum = isUnlimited ? -1 : (Number(lim) || 0);
-    const remNum = isUnlimited ? -1 : (Number(rem) || 0);
     const resetSec = Number(rst) || 0;
     const used = isUnlimited ? 0 : Math.max(0, limitNum - remNum);
     const bonusHeader = headers.get('x-quota-bonus');
