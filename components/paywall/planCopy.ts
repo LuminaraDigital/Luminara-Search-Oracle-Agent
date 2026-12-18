@@ -2,7 +2,7 @@
  * Plan names, badge, blurbs, and bullets shared by /pricing and the checkout modal.
  * Titles and limits come from PLAN_ENTITLEMENTS. Prices stay in planPrices.
  */
-import { PLAN_ENTITLEMENTS } from '../../services/plans/planEntitlements';
+import { PLAN_ENTITLEMENTS, normalizePlanId, type PlanId } from '../../services/plans/planEntitlements';
 import { PAID_PLAN_PRICES, type PaidPlanId } from './planPrices';
 
 export const PLAN_CARD_BADGE = 'Recommended';
@@ -24,7 +24,21 @@ export function planSeatLine(id: PaidPlanId): string {
   return seats === 1 ? '1 seat' : `${seats} seats`;
 }
 
-export const NO_TAX_LINE = 'Prices are in Australian dollars. No tax is added.';
+export const NO_TAX_LINE = 'Prices are in Australian dollars (AUD). No tax is added.';
+
+/**
+ * The plan to badge as "Current plan" on /pricing. Null until we know: signed out, or the
+ * quota read has not landed. An unnamed unlimited plan is not guessed.
+ */
+export function currentPlanBadgeId(
+  authenticated: boolean,
+  quota: { plan?: string; isUnlimited: boolean } | null,
+): PlanId | null {
+  if (!authenticated || !quota || quota.plan === 'active') return null;
+  const named = normalizePlanId(quota.plan);
+  if (named !== 'free') return named;
+  return quota.isUnlimited ? null : 'free';
+}
 
 export const NOTHING_TO_CANCEL = 'There is nothing to cancel, because a plan does not renew.';
 

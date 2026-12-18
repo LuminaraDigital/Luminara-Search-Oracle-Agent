@@ -56,6 +56,8 @@ interface MarketingNavProps {
   links: MarketingNavLink[];
   primaryCta: { label: string; onClick: () => void; href?: string };
   secondaryCta?: { label: string; onClick: () => void; href?: string };
+  /** Present only when signed in. */
+  onSignOut?: () => void;
   trailing?: React.ReactNode;
 }
 
@@ -68,6 +70,7 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
   links,
   primaryCta,
   secondaryCta,
+  onSignOut,
   trailing,
 }) => {
   const [open, setOpen] = useState(false);
@@ -159,6 +162,16 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
             </NavItem>
           )}
 
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="hidden sm:inline-flex whitespace-nowrap text-sm text-ink/75 hover:text-[var(--color-ink)] transition-colors min-h-11 items-center px-2 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none rounded"
+            >
+              Sign out
+            </button>
+          )}
+
           <NavItem
             href={primaryCta.href}
             onClick={primaryCta.onClick}
@@ -217,6 +230,15 @@ export const MarketingNav: React.FC<MarketingNavProps> = ({
               >
                 {secondaryCta.label}
               </NavItem>
+            )}
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => run(onSignOut)}
+                className="w-full text-left whitespace-nowrap px-4 py-3.5 min-h-12 text-sm text-[var(--color-ink-2)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:outline-none"
+              >
+                Sign out
+              </button>
             )}
             <div className="px-2 pt-2 pb-3">
               <NavItem href={primaryCta.href} onClick={() => run(primaryCta.onClick)} className="lx-btn lx-btn-gold w-full">

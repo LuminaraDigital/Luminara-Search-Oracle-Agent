@@ -34,7 +34,7 @@ import {
   type EvidenceState,
 } from './marketing/earth/globeStory';
 import type { AuditHandoff } from '../services/activation/auditHandoff';
-import { GUEST_HERO_NOTE, GUEST_REPORT_NOTE } from '../services/audit/hostedScoutRail';
+import { heroNote, reportNote } from '../services/audit/hostedScoutRail';
 import { productTelemetry } from '../services/analytics/productTelemetry';
 import { LIVE_ANSWER_CHECKS } from '../services/marketing/engineCoverage';
 import { claimHeroExposure, HERO_EXPOSURE_STORAGE_KEY } from '../services/marketing/heroExperiment';
@@ -214,6 +214,7 @@ const LandingPage: React.FC<LandingPageProps> = ({
         links={chrome.links}
         secondaryCta={chrome.secondaryCta}
         primaryCta={chrome.primaryCta}
+        onSignOut={chrome.onSignOut}
       />
 
       <main id="main" tabIndex={-1} className="outline-none">
@@ -254,7 +255,7 @@ const LandingPage: React.FC<LandingPageProps> = ({
           </div>
           {/* As wide as the field above, so it wraps clear of the planet's bright edge. */}
           <p className="lx-enter-rise lx-d6 mx-auto mt-5 max-w-2xl text-sm text-[var(--color-ink-2)] [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]">
-            {GUEST_HERO_NOTE}{' '}
+            {heroNote(Boolean(isAuthenticated))}{' '}
             <button type="button" onClick={onNavigateSampleReport} className="lx-link">
               See a sample report
             </button>
@@ -372,12 +373,12 @@ const LandingPage: React.FC<LandingPageProps> = ({
           <div className="lg:col-span-5" data-reveal>
             <p className="lx-eyebrow">What you get</p>
             <h2 id="report-heading" className="lx-display lx-h2 mt-6">
-              <span className="block">One verdict.</span>
-              <span className="block">One fix.</span>
+              <span className="block">One verdict.</span>{' '}
+              <span className="block">One fix.</span>{' '}
               <span className="block italic lx-gold-text">Ready to ship.</span>
             </h2>
             <p className="lx-lede mt-7">
-              {GUEST_REPORT_NOTE}
+              {reportNote(Boolean(isAuthenticated))}
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-6">
               <button type="button" onClick={focusHeroInput} className="lx-btn lx-btn-gold">
@@ -597,7 +598,9 @@ const LandingPage: React.FC<LandingPageProps> = ({
               See what AI says <span className="italic lx-gold-text">about you.</span>
             </h2>
             <p className="lx-lede mx-auto mt-6 max-w-xl">
-              Run the free check now. Create a free account to run the full audit and get your first fix, with every engine row labeled by how it was measured.
+              {isAuthenticated
+                ? 'Run the free check now for your first fix. Then run the full audit, with every engine row labeled by how it was measured.'
+                : 'Run the free check now for your first fix. Create a free account to run the full audit, with every engine row labeled by how it was measured.'}
             </p>
           </div>
           <TrustStrip className="mx-auto mt-12 max-w-4xl" />

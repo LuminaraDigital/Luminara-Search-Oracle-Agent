@@ -8,12 +8,23 @@ import { draftPersistenceService, DRAFT_KEYS } from '../state/draftPersistenceSe
 
 export type HostedScoutRail = 'tma_hosted' | 'signed_in_hosted' | 'byok_or_signin';
 
-/** Homepage probe reads the homepage head and the crawl files only. A full audit is a different product. */
-export const GUEST_HERO_NOTE =
-  'Free check of your homepage title and description, robots.txt and llms.txt. No card. A full audit needs a free account.';
+const FREE_CHECK_SCOPE =
+  'Free check of your homepage title and description, robots.txt and llms.txt, with one fix included.';
+const NO_SCORE = 'No 40-page PDF and no made-up score.';
 
-export const GUEST_REPORT_NOTE =
-  'No 40-page PDF and no made-up score. A full verdict needs a free account.';
+/** Homepage probe reads the homepage head and the crawl files only. A full audit is a different product. */
+export const GUEST_HERO_NOTE = `${FREE_CHECK_SCOPE} No card. A full audit needs a free account.`;
+
+export const GUEST_REPORT_NOTE = `${NO_SCORE} A full verdict needs a free account.`;
+
+/** A signed-in visitor already has the account, so the page never asks them to create one. */
+export function heroNote(signedIn: boolean): string {
+  return signedIn ? `${FREE_CHECK_SCOPE} You are signed in, so the full audit is one click away.` : GUEST_HERO_NOTE;
+}
+
+export function reportNote(signedIn: boolean): string {
+  return signedIn ? `${NO_SCORE} You are signed in, so the full verdict is one click away.` : GUEST_REPORT_NOTE;
+}
 
 export const GUEST_FULL_AUDIT_CTA = 'Sign in to run a full audit';
 

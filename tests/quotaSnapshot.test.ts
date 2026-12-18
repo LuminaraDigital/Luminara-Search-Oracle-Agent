@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getCurrentQuotaSync, hostedAllowanceSpent, setAccountSignedIn, updateQuotaFromHeaders } from '../services/apiClient';
+import { getAskQuotaSync, getCurrentQuotaSync, hostedAllowanceSpent, setAccountSignedIn, updateQuotaFromHeaders } from '../services/apiClient';
 import { resetAccountBoot } from '../services/auth/accountBoot';
 import { writeCachedFirebaseIdToken } from '../services/auth/firebaseIdToken';
 import { canMintMcpKeys } from '../services/audit/instantAuditHelpers';
@@ -42,6 +42,15 @@ describe('quota snapshot after an audit call', () => {
     expect(getCurrentQuotaSync()).toMatchObject({ plan: 'free', expiresAt: undefined, isUnlimited: false, remaining: 3 });
     // Free still shares, under the Worker's daily cap.
     expect(canCreateShareLinks()).toBe(true);
+  });
+});
+
+describe('Ask allowance is kept apart from the audit allowance', () => {
+  it('does not let an Ask answer overwrite the audit counter', () => {
+    updateQuotaFromHeaders(new Headers({ 'x-quota-limit': '3', 'x-quota-remaining': '3', 'x-quota-reset': '600' }));
+    updateQuotaFromHeaders(new Headers({ 'x-quota-limit': '10', 'x-quota-remaining': '9', 'x-quota-reset': '600', 'x-quota-bucket': 'ask' }));
+    expect(getCurrentQuotaSync()).toMatchObject({ limit: 3, remaining: 3 });
+    expect(getAskQuotaSync()).toEqual({ limit: 10, remaining: 9, isUnlimited: false });
   });
 });
 

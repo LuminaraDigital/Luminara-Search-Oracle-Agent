@@ -48,8 +48,39 @@ export function writeQuotaSnapshot(next: Omit<QuotaInfo, 'resetAt'>, since: numb
   publish({ ...next, resetAt: Date.now() + next.resetSec * 1000 });
 }
 
+/**
+ * The Ask allowance, kept apart from the audit allowance above. Both come back on the same
+ * X-Quota-* headers, so without a separate store the badge showed whichever call answered last.
+ */
+export interface AskQuotaInfo {
+  limit: number;
+  remaining: number;
+  isUnlimited: boolean;
+}
+
+let askCurrent: AskQuotaInfo | null = null;
+const askListeners = new Set<(q: AskQuotaInfo | null) => void>();
+
+export function subscribeAskQuota(fn: (q: AskQuotaInfo | null) => void): () => void {
+  askListeners.add(fn);
+  fn(askCurrent);
+  return () => askListeners.delete(fn);
+}
+
+export function getAskQuotaSync(): AskQuotaInfo | null {
+  return askCurrent;
+}
+
+export function writeAskQuota(next: AskQuotaInfo, since: number): void {
+  if (since !== epoch) return;
+  askCurrent = next;
+  askListeners.forEach((fn) => { try { fn(askCurrent); } catch {} });
+}
+
 /** Sign-out or a different account: the previous account's plan must not leak into the next. */
 export function clearQuotaSnapshot(): void {
   epoch += 1;
+  askCurrent = null;
+  askListeners.forEach((fn) => { try { fn(null); } catch {} });
   publish(null);
 }

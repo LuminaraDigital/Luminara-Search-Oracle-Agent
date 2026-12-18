@@ -3,6 +3,7 @@
  * and a capped Tavily answer sample when the server key and the daily allowance allow it).
  */
 import type { AiAnswerSample } from '../audit/aiAnswerSample';
+import { getApiAuthHeaders } from '../apiClient';
 import type { HomepageHead, HomepageReadFailure } from './homepageSnippet';
 
 export type ProbeCrawlClientResult =
@@ -30,8 +31,9 @@ export async function fetchProbeCrawl(pageUrl: string): Promise<ProbeCrawlClient
   try {
     const res = await fetch(
       `${base}/api/visibility/probe-crawl?url=${encodeURIComponent(pageUrl)}`,
-      // Same-origin cookies let a signed-in free account use its daily sample allowance.
-      { method: 'GET', credentials: 'same-origin' },
+      // The session cookie or the cached ID token lets a signed-in account use its daily sample
+      // allowance and get signed-in next steps. A guest sends neither.
+      { method: 'GET', credentials: 'same-origin', headers: getApiAuthHeaders() },
     );
     const data = (await res.json()) as ProbeCrawlClientResult & { error?: string; code?: string };
     if (!res.ok || !data || data.ok !== true) {

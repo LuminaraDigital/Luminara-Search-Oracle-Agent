@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker/env';
 import type { HostedIdentity } from '../worker/userTypes';
 import { createSqliteD1 } from './helpers/sqliteD1';
-import { checksLeftLine, planDetailLine, planTitle, signedInAccountLine } from '../services/account/accountSummary';
+import { askLeftLine, checksLeftLine, planDetailLine, planTitle, signedInAccountLine } from '../services/account/accountSummary';
 import { handleSignIn } from '../worker/authCredentialGateway';
 import { upsertAppUser } from '../worker/userStore';
 import { sha256Hex } from '../worker/workerUtils';
@@ -91,7 +91,9 @@ const LOGIN_DELETE_ERROR = "We couldn't finish deleting your login. We've logged
 
 describe('account summary copy', () => {
   it('states the free allowance and the 30 day term', () => {
-    expect(checksLeftLine(2, 3, false)).toBe('2 of 3 checks left');
+    expect(checksLeftLine(2, 3, false)).toBe('2 of 3 audit checks left');
+    expect(askLeftLine(10, 10, false)).toBe('10 of 10 Ask questions left');
+    expect(askLeftLine(0, -1, true)).toBe('No daily cap on Ask questions on this plan.');
     expect(checksLeftLine(0, 3, true)).toBe('No daily cap on this plan.');
     expect(planTitle('growth')).toBe('Growth');
     expect(planDetailLine('free')).toBe('Free plan. No renewal.');

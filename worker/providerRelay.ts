@@ -393,6 +393,7 @@ function makeFallbackResponse(
         fallbackHeaders['X-Quota-Bonus'] = String(quotaGate.bonusRemaining);
       }
     }
+    if (quotaGate.bucket) fallbackHeaders['X-Quota-Bucket'] = quotaGate.bucket;
   }
   if (outcome.streaming) {
     const streamHeaders = new Headers({
@@ -1280,6 +1281,7 @@ export async function proxyProvider(
         out.set('X-Quota-Bonus', String(quotaGate.bonusRemaining));
       }
     }
+    if (quotaGate.bucket) out.set('X-Quota-Bucket', quotaGate.bucket);
   }
   if (res.ok && scoutAccountId && !jevCall) {
     try {
