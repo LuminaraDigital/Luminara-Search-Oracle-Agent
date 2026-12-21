@@ -95,24 +95,25 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_remember',
     description:
-      'Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.',
+      'Uses no credits. Stores or replaces a project-scoped memory fact, or records a relationship between two named entities. Owner rules are not written here: the account owner saves them in Luminara.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        text: { type: 'string' },
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
+        text: { type: 'string', description: 'Memory text to store. Required unless subjectEntity, predicate, and objectEntity are all set.' },
+        projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional project domain.' },
         kind: {
           type: 'string',
           enum: ['preference', 'brand_fact', 'decision', 'finding_outcome', 'episode', 'fact'],
+          description: 'Memory kind. Defaults to fact.',
         },
-        importance: { type: 'number' },
-        confidence: { type: 'number' },
-        supersedesFactId: { type: 'string' },
-        subjectEntity: { type: 'string' },
-        predicate: { type: 'string' },
-        objectEntity: { type: 'string' },
+        importance: { type: 'number', description: 'Optional importance score used when recalling memories.' },
+        confidence: { type: 'number', description: 'Optional confidence score for this memory.' },
+        supersedesFactId: { type: 'string', description: 'Optional id of an earlier fact this memory replaces.' },
+        subjectEntity: { type: 'string', description: 'Optional subject of a relationship, such as a brand or competitor name.' },
+        predicate: { type: 'string', description: 'Optional relationship type, such as competes_with.' },
+        objectEntity: { type: 'string', description: 'Optional object of a relationship.' },
         saidByOwner: {
           type: 'boolean',
           description: 'True when the account owner told you this. It is shown as not confirmed until the owner confirms it in Luminara.',
@@ -202,15 +203,15 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_recall',
     description:
-      'Uses no credits. Performs symbolic dRAG + hybrid vector/recency/importance recall across project context, findings, temporal edges, and facts.',
+      'Uses no credits. Searches stored project context, findings, relationships, and memory facts for one query.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
-        topK: { type: 'number' },
+        query: { type: 'string', description: 'Search text to match against stored memory.' },
+        projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional project domain.' },
+        topK: { type: 'number', description: 'Maximum facts to return. Defaults to 8.' },
       },
       additionalProperties: false,
     },
@@ -241,13 +242,13 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_forget',
     description:
-      'Uses no credits. Soft-deletes a memory fact, removes its vector embedding, and appends a verifiable DELETE entry in memory_history.',
+      'Uses no credits. Deletes one saved memory fact and records the deletion in memory history. The account owner must approve this action first.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        factId: { type: 'string' },
-        reason: { type: 'string' },
+        factId: { type: 'string', description: 'Memory fact id from memory_recall.' },
+        reason: { type: 'string', description: 'Optional reason recorded with the deletion.' },
       },
       required: ['factId'],
       additionalProperties: false,
@@ -290,18 +291,18 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_timeline',
     description:
-      'Uses no credits. Queries the bi-temporal knowledge graph (valid_from .. valid_to) with optional point-in-time asOfTimestamp.',
+      'Uses no credits. Lists stored relationships for a project or domain, optionally filtered to those active at a given time.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
-        subjectEntity: { type: 'string' },
-        predicate: { type: 'string' },
-        activeOnly: { type: 'boolean' },
-        asOfTimestamp: { type: 'number' },
-        limit: { type: 'number' },
+        projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional project domain.' },
+        subjectEntity: { type: 'string', description: 'Optional subject name to filter relationships.' },
+        predicate: { type: 'string', description: 'Optional relationship type to filter on.' },
+        activeOnly: { type: 'boolean', description: 'Set true to return only relationships that are still active.' },
+        asOfTimestamp: { type: 'number', description: 'Optional Unix timestamp in milliseconds. Returns relationships that were valid at that time.' },
+        limit: { type: 'number', description: 'Maximum relationships to return. Defaults to 25.' },
       },
       additionalProperties: false,
     },
@@ -336,14 +337,14 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_vault_snapshot',
     description:
-      'Uses no credits. Builds a canonical Merkle-rooted memory snapshot, optionally encrypts with AES-256-GCM, and prepares a TON anchor payload.',
+      'Uses no credits. Builds a hashed memory snapshot for one project or domain. Pass a passphrase to encrypt the snapshot.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
-        passphrase: { type: 'string' },
+        projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional project domain.' },
+        passphrase: { type: 'string', description: 'Optional passphrase used to encrypt the snapshot.' },
       },
       additionalProperties: false,
     },
@@ -371,13 +372,13 @@ export const AGENTIC_MEMORY_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_vault_verify_leaf',
     description:
-      'Uses no credits. Generates and verifies a selective-disclosure Merkle inclusion proof for a single memory leaf hash.',
+      'Uses no credits. Checks whether one memory record hash is included in a saved snapshot.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        snapshotId: { type: 'string' },
-        leafHash: { type: 'string' },
+        snapshotId: { type: 'string', description: 'Snapshot id from memory_vault_snapshot.' },
+        leafHash: { type: 'string', description: 'Hash of the memory record to check.' },
       },
       required: ['snapshotId', 'leafHash'],
       additionalProperties: false,

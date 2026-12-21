@@ -126,7 +126,7 @@ import { handleGcpOidcRoute } from './gcpOidc';
 import { handleWifSmokeRoute } from './wifSmoke';
 import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
-import { declaredKeysOf, handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
+import { catalogToolsForEnv, declaredKeysOf, handleMcpRequest } from './mcpServer';
 import { actionTypeForRequest } from './mcpActionMap';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
@@ -2620,7 +2620,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         apiKeyRpmLimit: ent.apiKeyRpmLimit,
         monthlyHostedCapCents: ent.monthlyHostedCapCents,
         keys: await listApiKeys(env, who.user),
-        tools: listMcpToolCatalogue({ includeCrmBridge: isCrmBridgeEnabled(env) }),
+        tools: catalogToolsForEnv(env, { includeCrmBridge: isCrmBridgeEnabled(env) }),
       }));
     }
     if (path === '/api-keys' && request.method === 'POST') {

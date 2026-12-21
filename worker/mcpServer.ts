@@ -341,12 +341,12 @@ const TOOLS: McpToolDef[] = [
   ...GUIDE_MCP_TOOLS,
   {
     name: 'dream_status',
-    description: 'Uses no credits. Checks Luminara Dreaming status, pending un-dreamed events, and pending memory review proposals.',
+    description: 'Uses no credits. Returns memory consolidation status, pending events, and pending memory review proposals for one domain.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string' },
+        domain: { type: 'string', description: 'Project domain whose memory status should be read.' },
       },
       required: ['domain'],
       additionalProperties: false,
@@ -380,13 +380,13 @@ const TOOLS: McpToolDef[] = [
   },
   {
     name: 'dream_consolidate',
-    description: 'Uses no credits. Triggers an on-demand Luminara Dreaming consolidation run for a domain.',
+    description: 'Uses no credits. Runs an on-demand memory consolidation for one domain and returns any new review proposals.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string' },
-        force: { type: 'boolean' },
+        domain: { type: 'string', description: 'Project domain to consolidate.' },
+        force: { type: 'boolean', description: 'Set true to run even when the usual signal threshold is not met.' },
       },
       required: ['domain'],
       additionalProperties: false,
@@ -428,13 +428,13 @@ const TOOLS: McpToolDef[] = [
   },
   {
     name: 'get_business_memory',
-    description: 'Uses no credits. Retrieves active Business DNA, visibility profiles, action memories, and preferences.',
+    description: 'Uses no credits. Returns saved business profile notes, visibility notes, action memories, and preferences for one domain.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string' },
-        type: { type: 'string' },
+        domain: { type: 'string', description: 'Project domain whose saved memories should be read.' },
+        type: { type: 'string', description: 'Optional memory type filter, such as preference or profile.' },
       },
       required: ['domain'],
       additionalProperties: false,
@@ -457,14 +457,14 @@ const TOOLS: McpToolDef[] = [
   },
   {
     name: 'review_dream_proposal',
-    description: 'Uses no credits. Approves or rejects a pending memory proposal from Luminara Dreaming.',
+    description: 'Uses no credits. Approves or rejects a pending memory proposal. The account owner must approve this action first.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        proposalId: { type: 'string' },
-        action: { type: 'string', enum: ['approve', 'reject'] },
-        editedContent: { type: 'string' },
+        proposalId: { type: 'string', description: 'Pending memory proposal id from dream_status.' },
+        action: { type: 'string', enum: ['approve', 'reject'], description: 'approve to keep the proposal, or reject to discard it.' },
+        editedContent: { type: 'string', description: 'Optional replacement text to save when approving.' },
       },
       required: ['proposalId', 'action'],
       additionalProperties: false,
@@ -549,8 +549,20 @@ export function declaredKeysOf(toolName: string): string[] {
 const OAUTH_REFUSED_TOOLS = new Set(['mint_habitat_token']);
 const BROWSER_TOOL_NAMES = new Set(BROWSER_ACTION_CATALOGUE.map((meta) => meta.name));
 
+/** ChatGPT directory review rejects a generic third-party tool executor. Default stays listed. */
+export function connectorExecutorHidden(env: Pick<Env, 'MCP_HIDE_CONNECTOR_EXECUTOR'>): boolean {
+  return (env.MCP_HIDE_CONNECTOR_EXECUTOR || '').trim().toLowerCase() === 'true';
+}
+
+export function catalogToolsForEnv(env: Env, opts: { includeCrmBridge?: boolean } = {}) {
+  const tools = listMcpToolCatalogue(opts);
+  if (!connectorExecutorHidden(env)) return tools;
+  return tools.filter((tool) => tool.name !== 'call_connector_tool');
+}
+
 /** A tool this connection could call and get a real answer from. Directory reviewers run every listed tool. */
 export function isToolListedFor(name: string, ctx: Pick<McpToolContext, 'env' | 'credential'>): boolean {
+  if (connectorExecutorHidden(ctx.env) && name === 'call_connector_tool') return false;
   if (ctx.credential.kind === 'lsi_link') return (ctx.credential.scopes || []).includes(name);
   if (ctx.credential.kind === 'oauth' && OAUTH_REFUSED_TOOLS.has(name)) return false;
   if (
@@ -674,6 +686,9 @@ async function callTool(
   // Dark-launch zero-blast-radius gate: hidden CRM bridge tools must fail closed BEFORE
   // habitat checks, D1 approval-request creation, or daily MCP quota deduction.
   if (CRM_BRIDGE_TOOL_NAMES.has(name) && !isCrmBridgeEnabled(ctx.env)) {
+    return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
+  }
+  if (connectorExecutorHidden(ctx.env) && name === 'call_connector_tool') {
     return textResult(`Unknown tool: ${name}`, { code: 'TOOL_NOT_FOUND' }, true);
   }
   if (ctx.credential.kind === 'lsi_link') {
@@ -834,7 +849,7 @@ export async function handleMcpRequest(
       ...mcpServerInfo(origin),
       protocolVersion: MCP_PROTOCOL_VERSIONS[0],
       supportedProtocolVersions: [...MCP_PROTOCOL_VERSIONS],
-      tools: listMcpToolCatalogue({ includeCrmBridge: isCrmBridgeEnabled(env) }),
+      tools: catalogToolsForEnv(env, { includeCrmBridge: isCrmBridgeEnabled(env) }),
       typedContextKeys: TYPED_CONTEXT_KEYS,
     });
   }

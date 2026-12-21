@@ -120,14 +120,36 @@ export function mcpToolTitle(name: string): string {
   return MCP_TOOL_TITLES[name] ?? name.replaceAll('_', ' ');
 }
 
+/**
+ * Additive writes that do not delete, overwrite, revoke, or call an external paid mutation.
+ * OpenAI and Cursor treat destructiveHint as irreversible harm. Anthropic previously asked
+ * for destructiveHint on every write. This set follows the OpenAI and Cursor rule.
+ */
+export const ADDITIVE_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  'create_project',
+  'save_report',
+  'ingest_enquiry',
+  'propose_booking_slots',
+  'mark_project_action_done',
+  'ack_project_alert',
+  'create_dev_ticket_from_finding',
+  'mint_habitat_token',
+  'memory_vault_snapshot',
+  'connect_connector',
+  'browse_close',
+  'dream_consolidate',
+  'crm_activate_workspace',
+  'crm_intake_capture',
+  'crm_quotes_draft',
+]);
+
 export function mcpToolAnnotations(name: string): McpToolAnnotations {
   const risk: ToolRisk = governanceFor(name).risk;
   return {
     title: mcpToolTitle(name),
     readOnlyHint: risk === 'read',
     openWorldHint: OPEN_WORLD_TOOLS.has(name) || CRM_BRIDGE_OPEN_WORLD_TOOLS.has(name),
-    // Anthropic's directory review wants destructiveHint on any tool that modifies data, not only deletes.
-    destructiveHint: risk !== 'read',
+    destructiveHint: risk !== 'read' && !ADDITIVE_WRITE_TOOLS.has(name),
   };
 }
 

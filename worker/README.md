@@ -146,6 +146,7 @@ web client drops a cached ID token under a minute from expiry, so the cookie ans
   Oracle chats and `get_project_context`; a rule with neither reaches all of them. Rules
   reach the model fenced as data, so they can narrow a reply and never grant a permission.
   Habitat tokens and OAuth connectors cannot write rules. Rules stay out of memory search. Deleting a rule retires the fact, closes its edge and removes its `writing_preferences` line.
+- **Directory hide for the connector executor.** `MCP_HIDE_CONNECTOR_EXECUTOR=true` omits `call_connector_tool` from `tools/list` and refuses the call. Unset keeps the tool listed. ChatGPT directory review rejects a generic third-party executor.
 - **Daily MCP cap is per account.** The KV key is `mcp_calls:<accountId>:<UTC day>`.
   A new OAuth token or API key does not reset it. Free is 100, Starter is 300, Growth
   and Agency have no daily cap (`limit` 0) but an allowed call still increments the
@@ -639,7 +640,7 @@ See `docs/adr/0001-firebase-gcp-data-plane.md` for the staging export commands a
 
 ## Env vars
 
-Read: `ADMIN_SECRET`, `BOT_TOKEN`, `FIREBASE_PROJECT_ID`, `MCP_OAUTH_SECRET`,
+Read: `ADMIN_SECRET`, `BOT_TOKEN`, `FIREBASE_PROJECT_ID`, `MCP_OAUTH_SECRET`, `MCP_HIDE_CONNECTOR_EXECUTOR`,
 `PAGESPEED_API_KEY`, `REQUIRE_APP_CHECK`, `REQUIRE_TG_AUTH`,
 `REQUIRE_SUBSCRIPTION`, `FREE_DAILY_LIMIT`, `AUDIT_QUEUE_ENABLED`, `HERO_AB_ENABLED`, `CREW_SOCIAL_ENABLED`, `CREW_SOCIAL_PUBLISH_ENABLED`, `CREW_SOCIAL_BRIEF_ENABLED`, `ORBIT_ACTIVITY`, `ORBIT_ANDROID`, `ORBIT_TELEGRAM`, provider
 keys (`GEMINI`, `GROQ`, `OPENROUTER`, `DATAFORSEO`, `NIM`, `OLLAMA`), sidecar

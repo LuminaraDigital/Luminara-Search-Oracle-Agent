@@ -13,7 +13,7 @@ export const BROWSE_OBSERVE_TOOL: ToolDefinitionMeta = {
     properties: {
       url: { type: 'string', description: 'Start or navigate URL when opening a session.' },
       sessionId: { type: 'string', description: 'Reuse an existing session when set.' },
-      projectId: { type: 'string' },
+      projectId: { type: 'string', description: 'Optional project id from list_projects.' },
     },
     additionalProperties: false,
   },
@@ -27,11 +27,11 @@ export const BROWSE_ACT_TOOL: ToolDefinitionMeta = {
   inputSchema: {
     type: 'object',
     properties: {
-      sessionId: { type: 'string' },
-      fingerprint: { type: 'string' },
-      actionId: { type: 'string' },
+      sessionId: { type: 'string', description: 'Browser session id from browse_observe.' },
+      fingerprint: { type: 'string', description: 'Page fingerprint from the latest browse_observe result.' },
+      actionId: { type: 'string', description: 'Indexed action id from the latest browse_observe table.' },
       text: { type: 'string', description: 'Required for fill/TYPE_TEXT actions.' },
-      projectId: { type: 'string' },
+      projectId: { type: 'string', description: 'Optional project id from list_projects.' },
     },
     required: ['sessionId', 'fingerprint', 'actionId'],
     additionalProperties: false,
@@ -46,18 +46,27 @@ export const BROWSE_GOAL_TOOL: ToolDefinitionMeta = {
   inputSchema: {
     type: 'object',
     properties: {
-      url: { type: 'string' },
-      goal: { type: 'string' },
-      sessionId: { type: 'string' },
-      projectId: { type: 'string' },
-      maxSteps: { type: 'number' },
+      url: { type: 'string', description: 'Optional start URL when opening a new session.' },
+      goal: { type: 'string', description: 'Natural-language goal for the browser loop.' },
+      sessionId: { type: 'string', description: 'Optional existing browser session id to reuse.' },
+      projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+      maxSteps: { type: 'number', description: 'Optional maximum browser steps before the loop stops.' },
       checks: {
         type: 'object',
         description: 'Mandatory independent DONE checks. At least one include list required.',
         properties: {
-          urlIncludes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
-          textIncludes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
-          titleIncludes: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+          urlIncludes: {
+            oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+            description: 'URL text that must be present before the goal counts as done.',
+          },
+          textIncludes: {
+            oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+            description: 'Visible page text that must be present before the goal counts as done.',
+          },
+          titleIncludes: {
+            oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+            description: 'Page title text that must be present before the goal counts as done.',
+          },
         },
         additionalProperties: false,
       },
@@ -74,7 +83,7 @@ export const BROWSE_CLOSE_TOOL: ToolDefinitionMeta = {
   inputSchema: {
     type: 'object',
     properties: {
-      sessionId: { type: 'string' },
+      sessionId: { type: 'string', description: 'Browser session id to close.' },
     },
     required: ['sessionId'],
     additionalProperties: false,
@@ -89,13 +98,13 @@ export const BROWSER_EXTRACT_RECIPE_TOOL: ToolDefinitionMeta = {
   inputSchema: {
     type: 'object',
     properties: {
-      target_id: { type: 'string' },
-      schema: { type: 'object' },
-      recipe: { type: 'object' },
-      save_recipe: { type: 'boolean' },
-      repair: { type: 'boolean' },
-      evidence: { type: 'array' },
-      projectId: { type: 'string' },
+      target_id: { type: 'string', description: 'Browser tab or target id to extract from.' },
+      schema: { type: 'object', description: 'JSON schema the extracted records must match.' },
+      recipe: { type: 'object', description: 'Optional saved column recipe to replay.' },
+      save_recipe: { type: 'boolean', description: 'Set true to save the recipe after a successful extract.' },
+      repair: { type: 'boolean', description: 'Set true to attempt a bounded repair when columns have drifted.' },
+      evidence: { type: 'array', description: 'Optional evidence rows already collected for this extract.' },
+      projectId: { type: 'string', description: 'Optional project id from list_projects.' },
     },
     additionalProperties: false,
   },
@@ -109,11 +118,11 @@ export const BROWSER_SITE_BATCH_TOOL: ToolDefinitionMeta = {
   inputSchema: {
     type: 'object',
     properties: {
-      urls: { type: 'array', items: { type: 'string' } },
-      schema: { type: 'object' },
-      recipe: { type: 'object' },
-      concurrency: { type: 'number' },
-      projectId: { type: 'string' },
+      urls: { type: 'array', description: 'Same-origin page URLs to extract.', items: { type: 'string', description: 'One page URL.' } },
+      schema: { type: 'object', description: 'Optional JSON schema the extracted records must match.' },
+      recipe: { type: 'object', description: 'Optional saved column recipe to replay.' },
+      concurrency: { type: 'number', description: 'Optional number of pages to extract at once.' },
+      projectId: { type: 'string', description: 'Optional project id from list_projects.' },
     },
     required: ['urls'],
     additionalProperties: false,

@@ -12,8 +12,8 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        seeds: { type: 'array', items: { type: 'string' } },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        seeds: { type: 'array', description: 'Up to 5 seed topics to expand into keyword ideas.', items: { type: 'string', description: 'One seed topic or keyword.' } },
       },
       required: ['projectId', 'seeds'],
       additionalProperties: false,
@@ -26,7 +26,10 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     creditClass: 'paid',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' }, domain: { type: 'string' } },
+      properties: {
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional domain to look up. Omit to use the project domain.' },
+      },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -39,8 +42,8 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        query: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        query: { type: 'string', description: 'Search query to snapshot.' },
       },
       required: ['projectId', 'query'],
       additionalProperties: false,
@@ -53,7 +56,10 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     creditClass: 'paid',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' }, domain: { type: 'string' } },
+      properties: {
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional domain to look up. Omit to use the project domain.' },
+      },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -66,11 +72,11 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
-        brand: { type: 'string' },
-        queries: { type: 'array', items: { type: 'string' } },
-        competitors: { type: 'array', items: { type: 'string' } },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        domain: { type: 'string', description: 'Optional domain to check. Omit to use the project domain.' },
+        brand: { type: 'string', description: 'Optional brand name to look for in AI answers.' },
+        queries: { type: 'array', description: 'Optional questions to check in AI answers.', items: { type: 'string', description: 'One question or query.' } },
+        competitors: { type: 'array', description: 'Optional competitor domains to compare.', items: { type: 'string', description: 'One competitor domain.' } },
       },
       required: ['projectId'],
       additionalProperties: false,
@@ -83,7 +89,10 @@ export const PAID_TOOL_CATALOGUE: ToolDefinitionMeta[] = [
     creditClass: 'paid',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' }, url: { type: 'string' } },
+      properties: {
+        projectId: { type: 'string', description: 'Optional project id from list_projects.' },
+        url: { type: 'string', description: 'Page URL to measure with PageSpeed Insights.' },
+      },
       required: ['url'],
       additionalProperties: false,
     },

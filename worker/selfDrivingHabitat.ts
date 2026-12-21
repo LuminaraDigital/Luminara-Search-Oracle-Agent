@@ -749,12 +749,12 @@ export const SELF_DRIVING_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string' },
-        brandName: { type: 'string' },
-        findingId: { type: 'string' },
-        findingTitle: { type: 'string' },
-        findingDescription: { type: 'string' },
-        rivalName: { type: 'string' },
+        domain: { type: 'string', description: 'Website domain the finding belongs to.' },
+        brandName: { type: 'string', description: 'Optional business name to put on the ticket.' },
+        findingId: { type: 'string', description: 'Optional stored finding id.' },
+        findingTitle: { type: 'string', description: 'Optional finding title.' },
+        findingDescription: { type: 'string', description: 'Optional finding details.' },
+        rivalName: { type: 'string', description: 'Optional competitor name mentioned in the finding.' },
       },
       required: ['domain'],
       additionalProperties: false,
@@ -780,16 +780,16 @@ export const SELF_DRIVING_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'mint_habitat_token',
     description:
-      'Uses no credits. Mints a short-lived Agent Habitat token (lm_hab_*) locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.',
+      'Uses no credits. Creates a short-lived project-scoped agent token locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        domain: { type: 'string' },
-        maxRisk: { type: 'string', enum: ['read', 'write'] },
-        ttlMinutes: { type: 'number' },
-        label: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects. The token is locked to this project.' },
+        domain: { type: 'string', description: 'Optional project domain. Used with projectId to lock the token.' },
+        maxRisk: { type: 'string', enum: ['read', 'write'], description: 'Highest tool risk the token may call. Defaults to read.' },
+        ttlMinutes: { type: 'number', description: 'How many minutes the token stays valid.' },
+        label: { type: 'string', description: 'Optional label for the token, shown in the account.' },
       },
       additionalProperties: false,
     },

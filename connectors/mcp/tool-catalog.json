@@ -70,13 +70,16 @@
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Website domain to track, such as example.com."
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional display name for the project. Omit to use the domain."
         },
         "clientId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional client label used to group projects for one customer."
         },
         "industryId": {
           "type": "string",
@@ -96,7 +99,7 @@
       "title": "Create project",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -108,7 +111,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         }
       },
       "required": [
@@ -132,10 +136,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "updates": {
           "type": "array",
+          "description": "Patch operations for project memory. Each item names a section, competitors, key pages, or the research log and the change to apply.",
           "items": {
             "type": "object"
           }
@@ -163,7 +169,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "limit": {
           "type": "integer",
@@ -197,10 +204,12 @@
       "type": "object",
       "properties": {
         "reportId": {
-          "type": "string"
+          "type": "string",
+          "description": "Report id from list_reports or save_report."
         },
         "includeHtml": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true only when a short HTML passage is needed. Long HTML is cut."
         }
       },
       "required": [
@@ -218,28 +227,34 @@
   {
     "name": "save_report",
     "title": "Save a report",
-    "description": "Uses no credits. Saves one self-contained HTML report. Chat should return verdict + link only.",
+    "description": "Uses no credits. Saves one self-contained HTML report and returns a shareable link.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "Short report title shown in the report list."
         },
         "summary": {
-          "type": "string"
+          "type": "string",
+          "description": "Plain-language summary of the report findings."
         },
         "html": {
-          "type": "string"
+          "type": "string",
+          "description": "Self-contained HTML body of the report."
         },
         "skill": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional workflow name that produced the report."
         },
         "reportId": {
-          "type": "string"
+          "type": "string",
+          "description": "Existing report id to replace. Omit to create a new report."
         }
       },
       "required": [
@@ -254,7 +269,7 @@
       "title": "Save a report",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -308,13 +323,14 @@
   {
     "name": "dream_status",
     "title": "Dreaming status",
-    "description": "Uses no credits. Checks Luminara Dreaming status, pending un-dreamed events, and pending memory review proposals.",
+    "description": "Uses no credits. Returns memory consolidation status, pending events, and pending memory review proposals for one domain.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Project domain whose memory status should be read."
         }
       },
       "required": [
@@ -332,16 +348,18 @@
   {
     "name": "dream_consolidate",
     "title": "Consolidate memory",
-    "description": "Uses no credits. Triggers an on-demand Luminara Dreaming consolidation run for a domain.",
+    "description": "Uses no credits. Runs an on-demand memory consolidation for one domain and returns any new review proposals.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Project domain to consolidate."
         },
         "force": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true to run even when the usual signal threshold is not met."
         }
       },
       "required": [
@@ -353,22 +371,24 @@
       "title": "Consolidate memory",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
     "name": "get_business_memory",
     "title": "Business memory",
-    "description": "Uses no credits. Retrieves active Business DNA, visibility profiles, action memories, and preferences.",
+    "description": "Uses no credits. Returns saved business profile notes, visibility notes, action memories, and preferences for one domain.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Project domain whose saved memories should be read."
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional memory type filter, such as preference or profile."
         }
       },
       "required": [
@@ -386,23 +406,26 @@
   {
     "name": "review_dream_proposal",
     "title": "Review a memory proposal",
-    "description": "Uses no credits. Approves or rejects a pending memory proposal from Luminara Dreaming.",
+    "description": "Uses no credits. Approves or rejects a pending memory proposal. The account owner must approve this action first.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "proposalId": {
-          "type": "string"
+          "type": "string",
+          "description": "Pending memory proposal id from dream_status."
         },
         "action": {
           "type": "string",
           "enum": [
             "approve",
             "reject"
-          ]
+          ],
+          "description": "approve to keep the proposal, or reject to discard it."
         },
         "editedContent": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional replacement text to save when approving."
         }
       },
       "required": [
@@ -434,32 +457,40 @@
             "about_page",
             "faq_block",
             "json_ld"
-          ]
+          ],
+          "description": "Which draft to write: suburb page, agent bio, about page, FAQ block, or JSON-LD."
         },
         "domain": {
           "type": "string",
-          "description": "Hostname of the agency site. A habitat token is limited to its own domain."
+          "description": "Hostname of the agency site. A project-scoped agent token is limited to its own domain."
         },
         "businessName": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional business name. Omit any fact you do not have."
         },
         "agentName": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional agent name for a bio draft."
         },
         "suburb": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional suburb for a suburb page draft."
         },
         "phone": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional public phone number."
         },
         "address": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional public street address."
         },
         "serviceArea": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional service area text."
         },
         "findingTitle": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional finding title this draft should address."
         }
       },
       "required": [
@@ -483,7 +514,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         },
         "limit": {
           "type": "integer",
@@ -514,25 +546,32 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         },
         "fullName": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the person who sent the enquiry."
         },
         "email": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional email address for the enquiry."
         },
         "phoneE164": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional phone number in E.164 form, such as +61400000000."
         },
         "propertyAddress": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional street address named in the enquiry."
         },
         "suburb": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional suburb or locality named in the enquiry."
         },
         "state": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional state or region named in the enquiry."
         },
         "intentType": {
           "type": "string",
@@ -541,7 +580,8 @@
             "buyer_enquiry",
             "landlord_management",
             "general_sme"
-          ]
+          ],
+          "description": "What the enquiry is asking for. Defaults to seller_appraisal."
         },
         "sourceChannel": {
           "type": "string",
@@ -552,10 +592,12 @@
             "meta_lead",
             "portal_email",
             "manual"
-          ]
+          ],
+          "description": "Where the enquiry came from. Defaults to web_widget."
         },
         "initialMessage": {
-          "type": "string"
+          "type": "string",
+          "description": "The enquiry text as received."
         }
       },
       "required": [
@@ -568,7 +610,7 @@
       "title": "Record an enquiry",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -580,19 +622,24 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         },
         "enquiryId": {
-          "type": "string"
+          "type": "string",
+          "description": "Enquiry id from list_enquiries or ingest_enquiry."
         },
         "contactId": {
-          "type": "string"
+          "type": "string",
+          "description": "Contact id linked to the enquiry."
         },
         "assignedAgentId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional staff id who should take the appointment. Defaults to agent_default."
         },
         "proposedSlots": {
           "type": "array",
+          "description": "Candidate appointment times. Each item includes a slot id and start time.",
           "items": {
             "type": "object"
           }
@@ -609,35 +656,40 @@
       "title": "Propose booking slots",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
     "name": "decide_booking_signoff",
     "title": "Decide a booking",
-    "description": "Destructive/Human-gated. Approves or declines a proposed appraisal appointment after operator approval in the Sign-off Desk.",
+    "description": "Uses no credits. Approves or declines a proposed appraisal appointment. The account owner must approve this action first.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         },
         "appointmentId": {
-          "type": "string"
+          "type": "string",
+          "description": "Appointment proposal id from propose_booking_slots."
         },
         "decision": {
           "type": "string",
           "enum": [
             "approve",
             "decline"
-          ]
+          ],
+          "description": "approve to confirm the appointment, or decline to reject it."
         },
         "selectedSlotId": {
-          "type": "string"
+          "type": "string",
+          "description": "Slot id to confirm when approving. Required if more than one slot was proposed."
         },
         "selectedSlotIso": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional ISO 8601 start time for the chosen slot."
         }
       },
       "required": [
@@ -662,7 +714,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         }
       },
       "additionalProperties": false
@@ -683,16 +736,20 @@
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Website domain the finding belongs to."
         },
         "pageUrl": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional page URL where the finding was seen."
         },
         "summary": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional short summary of the finding."
         },
         "findingTitle": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional finding title. Used when summary is omitted."
         },
         "findingCategory": {
           "type": "string",
@@ -705,16 +762,20 @@
             "ssr_hydration",
             "custom_crm_automation",
             "security_headers"
-          ]
+          ],
+          "description": "Finding category used to choose the fix path."
         },
         "cmsPlatform": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional CMS name, such as wordpress or squarespace."
         },
         "pageBuilderDetected": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional page builder name if one was detected."
         },
         "previousDeployBlocked": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true if an earlier automated deploy was blocked."
         }
       },
       "required": [
@@ -733,46 +794,58 @@
   {
     "name": "prepare_cms_mcp_call",
     "title": "Prepare a CMS call",
-    "description": "Destructive/Human-gated. Validates and prepares a WordPress.com, GoBuildWP, Respira, InstaWP, Wix, or Squarespace remediation envelope.",
+    "description": "Uses no credits. Validates and prepares a WordPress.com, GoBuildWP, Respira, InstaWP, Wix, or Squarespace site change. The account owner must approve this action first.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. Omit to use the default project."
         },
         "connectorId": {
-          "type": "string"
+          "type": "string",
+          "description": "CMS connector id, such as wordpress_com, wix, or squarespace."
         },
         "toolName": {
-          "type": "string"
+          "type": "string",
+          "description": "CMS tool to prepare. Defaults to update_seo_metadata."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Website domain the change applies to."
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional short title for the prepared change."
         },
         "snapshotCreated": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set false to skip using a stored before-image snapshot."
         },
         "userConfirmed": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set false to force the owner approval check to fail closed."
         },
         "pageMetaKeys": {
           "type": "array",
+          "description": "Optional page metadata keys the change will update.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "One metadata key, such as title or description."
           }
         },
         "schemaJsonLd": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional JSON-LD markup to include in the prepared change."
         },
         "parameters": {
-          "type": "object"
+          "type": "object",
+          "description": "Optional CMS tool arguments. Used when payload is omitted."
         },
         "payload": {
-          "type": "object"
+          "type": "object",
+          "description": "Optional CMS tool arguments. Used when parameters is omitted."
         }
       },
       "required": [
@@ -797,10 +870,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "limit": {
-          "type": "number"
+          "type": "number",
+          "description": "Maximum snapshots to return. Defaults to 50."
         }
       },
       "required": [
@@ -824,13 +899,16 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "earlierId": {
-          "type": "string"
+          "type": "string",
+          "description": "Snapshot id of the earlier check, from get_project_history."
         },
         "laterId": {
-          "type": "string"
+          "type": "string",
+          "description": "Snapshot id of the later check, from get_project_history."
         }
       },
       "required": [
@@ -856,7 +934,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         }
       },
       "required": [
@@ -880,7 +959,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         }
       },
       "required": [
@@ -904,10 +984,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "actionId": {
-          "type": "string"
+          "type": "string",
+          "description": "Recommended action id from get_project_outcomes."
         }
       },
       "required": [
@@ -920,7 +1002,7 @@
       "title": "Mark an action done",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -932,7 +1014,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         }
       },
       "required": [
@@ -956,10 +1039,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True to turn scheduled checks on, false to turn them off."
         },
         "cadence": {
           "type": "string",
@@ -967,10 +1052,12 @@
             "monthly",
             "weekly",
             "daily"
-          ]
+          ],
+          "description": "How often checks run. The plan can refuse a cadence that is too frequent."
         },
         "emailOptIn": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True to allow email digests. Email is sent only when this is true."
         }
       },
       "required": [
@@ -997,7 +1084,8 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         }
       },
       "required": [
@@ -1021,10 +1109,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "alertId": {
-          "type": "string"
+          "type": "string",
+          "description": "Alert id from list_project_alerts."
         }
       },
       "required": [
@@ -1037,7 +1127,7 @@
       "title": "Mark an alert read",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -1049,22 +1139,28 @@
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Website domain the finding belongs to."
         },
         "brandName": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional business name to put on the ticket."
         },
         "findingId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional stored finding id."
         },
         "findingTitle": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional finding title."
         },
         "findingDescription": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional finding details."
         },
         "rivalName": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional competitor name mentioned in the finding."
         }
       },
       "required": [
@@ -1076,35 +1172,40 @@
       "title": "Create a dev ticket",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
     "name": "mint_habitat_token",
     "title": "Mint a habitat token",
-    "description": "Uses no credits. Mints a short-lived Agent Habitat token (lm_hab_*) locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.",
+    "description": "Uses no credits. Creates a short-lived project-scoped agent token locked to one project in this account, with a risk ceiling of read or write. Needs Growth or Agency. Not available to OAuth connections.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects. The token is locked to this project."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project domain. Used with projectId to lock the token."
         },
         "maxRisk": {
           "type": "string",
           "enum": [
             "read",
             "write"
-          ]
+          ],
+          "description": "Highest tool risk the token may call. Defaults to read."
         },
         "ttlMinutes": {
-          "type": "number"
+          "type": "number",
+          "description": "How many minutes the token stays valid."
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional label for the token, shown in the account."
         }
       },
       "additionalProperties": false
@@ -1113,25 +1214,28 @@
       "title": "Mint a habitat token",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
     "name": "memory_remember",
     "title": "Remember a scoped fact",
-    "description": "Uses no credits. Stores or supersedes a project-scoped memory fact or bi-temporal entity relationship edge. Owner rules are not written here: the account owner saves them in Luminara.",
+    "description": "Uses no credits. Stores or replaces a project-scoped memory fact, or records a relationship between two named entities. Owner rules are not written here: the account owner saves them in Luminara.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "text": {
-          "type": "string"
+          "type": "string",
+          "description": "Memory text to store. Required unless subjectEntity, predicate, and objectEntity are all set."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project domain."
         },
         "kind": {
           "type": "string",
@@ -1142,25 +1246,32 @@
             "finding_outcome",
             "episode",
             "fact"
-          ]
+          ],
+          "description": "Memory kind. Defaults to fact."
         },
         "importance": {
-          "type": "number"
+          "type": "number",
+          "description": "Optional importance score used when recalling memories."
         },
         "confidence": {
-          "type": "number"
+          "type": "number",
+          "description": "Optional confidence score for this memory."
         },
         "supersedesFactId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional id of an earlier fact this memory replaces."
         },
         "subjectEntity": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional subject of a relationship, such as a brand or competitor name."
         },
         "predicate": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional relationship type, such as competes_with."
         },
         "objectEntity": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional object of a relationship."
         },
         "saidByOwner": {
           "type": "boolean",
@@ -1179,22 +1290,26 @@
   {
     "name": "memory_recall",
     "title": "Recall unified memory",
-    "description": "Uses no credits. Performs symbolic dRAG + hybrid vector/recency/importance recall across project context, findings, temporal edges, and facts.",
+    "description": "Uses no credits. Searches stored project context, findings, relationships, and memory facts for one query.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
-          "type": "string"
+          "type": "string",
+          "description": "Search text to match against stored memory."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project domain."
         },
         "topK": {
-          "type": "number"
+          "type": "number",
+          "description": "Maximum facts to return. Defaults to 8."
         }
       },
       "additionalProperties": false
@@ -1209,16 +1324,18 @@
   {
     "name": "memory_forget",
     "title": "Forget a memory fact",
-    "description": "Uses no credits. Soft-deletes a memory fact, removes its vector embedding, and appends a verifiable DELETE entry in memory_history.",
+    "description": "Uses no credits. Deletes one saved memory fact and records the deletion in memory history. The account owner must approve this action first.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "factId": {
-          "type": "string"
+          "type": "string",
+          "description": "Memory fact id from memory_recall."
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional reason recorded with the deletion."
         }
       },
       "required": [
@@ -1236,31 +1353,38 @@
   {
     "name": "memory_timeline",
     "title": "Query relationship timeline",
-    "description": "Uses no credits. Queries the bi-temporal knowledge graph (valid_from .. valid_to) with optional point-in-time asOfTimestamp.",
+    "description": "Uses no credits. Lists stored relationships for a project or domain, optionally filtered to those active at a given time.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project domain."
         },
         "subjectEntity": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional subject name to filter relationships."
         },
         "predicate": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional relationship type to filter on."
         },
         "activeOnly": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true to return only relationships that are still active."
         },
         "asOfTimestamp": {
-          "type": "number"
+          "type": "number",
+          "description": "Optional Unix timestamp in milliseconds. Returns relationships that were valid at that time."
         },
         "limit": {
-          "type": "number"
+          "type": "number",
+          "description": "Maximum relationships to return. Defaults to 25."
         }
       },
       "additionalProperties": false
@@ -1275,19 +1399,22 @@
   {
     "name": "memory_vault_snapshot",
     "title": "Create a memory vault snapshot",
-    "description": "Uses no credits. Builds a canonical Merkle-rooted memory snapshot, optionally encrypts with AES-256-GCM, and prepares a TON anchor payload.",
+    "description": "Uses no credits. Builds a hashed memory snapshot for one project or domain. Pass a passphrase to encrypt the snapshot.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project domain."
         },
         "passphrase": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional passphrase used to encrypt the snapshot."
         }
       },
       "additionalProperties": false
@@ -1296,22 +1423,24 @@
       "title": "Create a memory vault snapshot",
       "readOnlyHint": false,
       "openWorldHint": false,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
     "name": "memory_vault_verify_leaf",
     "title": "Verify a memory vault leaf",
-    "description": "Uses no credits. Generates and verifies a selective-disclosure Merkle inclusion proof for a single memory leaf hash.",
+    "description": "Uses no credits. Checks whether one memory record hash is included in a saved snapshot.",
     "creditClass": "free",
     "inputSchema": {
       "type": "object",
       "properties": {
         "snapshotId": {
-          "type": "string"
+          "type": "string",
+          "description": "Snapshot id from memory_vault_snapshot."
         },
         "leafHash": {
-          "type": "string"
+          "type": "string",
+          "description": "Hash of the memory record to check."
         }
       },
       "required": [
@@ -1427,7 +1556,8 @@
             "dev",
             "docs",
             "comms"
-          ]
+          ],
+          "description": "Optional catalog category filter."
         },
         "projectId": {
           "type": "string",
@@ -1436,7 +1566,8 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 50,
+          "description": "Maximum catalog matches to return. Defaults to 20. The server caps this at 50."
         }
       },
       "additionalProperties": false
@@ -1580,7 +1711,7 @@
       "title": "Connect a connector",
       "readOnlyHint": false,
       "openWorldHint": true,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -1651,12 +1782,15 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "seeds": {
           "type": "array",
+          "description": "Up to 5 seed topics to expand into keyword ideas.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "One seed topic or keyword."
           }
         }
       },
@@ -1682,10 +1816,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional domain to look up. Omit to use the project domain."
         }
       },
       "required": [
@@ -1709,10 +1845,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "query": {
-          "type": "string"
+          "type": "string",
+          "description": "Search query to snapshot."
         }
       },
       "required": [
@@ -1737,10 +1875,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional domain to look up. Omit to use the project domain."
         }
       },
       "required": [
@@ -1764,24 +1904,31 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Project id from list_projects."
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional domain to check. Omit to use the project domain."
         },
         "brand": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional brand name to look for in AI answers."
         },
         "queries": {
           "type": "array",
+          "description": "Optional questions to check in AI answers.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "One question or query."
           }
         },
         "competitors": {
           "type": "array",
+          "description": "Optional competitor domains to compare.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "One competitor domain."
           }
         }
       },
@@ -1806,10 +1953,12 @@
       "type": "object",
       "properties": {
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "Page URL to measure with PageSpeed Insights."
         }
       },
       "required": [
@@ -1841,7 +1990,8 @@
           "description": "Reuse an existing session when set."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         }
       },
       "additionalProperties": false
@@ -1862,20 +2012,24 @@
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "Browser session id from browse_observe."
         },
         "fingerprint": {
-          "type": "string"
+          "type": "string",
+          "description": "Page fingerprint from the latest browse_observe result."
         },
         "actionId": {
-          "type": "string"
+          "type": "string",
+          "description": "Indexed action id from the latest browse_observe table."
         },
         "text": {
           "type": "string",
           "description": "Required for fill/TYPE_TEXT actions."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         }
       },
       "required": [
@@ -1901,19 +2055,24 @@
       "type": "object",
       "properties": {
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional start URL when opening a new session."
         },
         "goal": {
-          "type": "string"
+          "type": "string",
+          "description": "Natural-language goal for the browser loop."
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional existing browser session id to reuse."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         },
         "maxSteps": {
-          "type": "number"
+          "type": "number",
+          "description": "Optional maximum browser steps before the loop stops."
         },
         "checks": {
           "type": "object",
@@ -1930,7 +2089,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "description": "URL text that must be present before the goal counts as done."
             },
             "textIncludes": {
               "oneOf": [
@@ -1943,7 +2103,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "description": "Visible page text that must be present before the goal counts as done."
             },
             "titleIncludes": {
               "oneOf": [
@@ -1956,7 +2117,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "description": "Page title text that must be present before the goal counts as done."
             }
           },
           "additionalProperties": false
@@ -1984,7 +2146,8 @@
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "Browser session id to close."
         }
       },
       "required": [
@@ -1996,7 +2159,7 @@
       "title": "Close the browser",
       "readOnlyHint": false,
       "openWorldHint": true,
-      "destructiveHint": true
+      "destructiveHint": false
     }
   },
   {
@@ -2008,25 +2171,32 @@
       "type": "object",
       "properties": {
         "target_id": {
-          "type": "string"
+          "type": "string",
+          "description": "Browser tab or target id to extract from."
         },
         "schema": {
-          "type": "object"
+          "type": "object",
+          "description": "JSON schema the extracted records must match."
         },
         "recipe": {
-          "type": "object"
+          "type": "object",
+          "description": "Optional saved column recipe to replay."
         },
         "save_recipe": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true to save the recipe after a successful extract."
         },
         "repair": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Set true to attempt a bounded repair when columns have drifted."
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "description": "Optional evidence rows already collected for this extract."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         }
       },
       "additionalProperties": false
@@ -2048,21 +2218,27 @@
       "properties": {
         "urls": {
           "type": "array",
+          "description": "Same-origin page URLs to extract.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "One page URL."
           }
         },
         "schema": {
-          "type": "object"
+          "type": "object",
+          "description": "Optional JSON schema the extracted records must match."
         },
         "recipe": {
-          "type": "object"
+          "type": "object",
+          "description": "Optional saved column recipe to replay."
         },
         "concurrency": {
-          "type": "number"
+          "type": "number",
+          "description": "Optional number of pages to extract at once."
         },
         "projectId": {
-          "type": "string"
+          "type": "string",
+          "description": "Optional project id from list_projects."
         }
       },
       "required": [

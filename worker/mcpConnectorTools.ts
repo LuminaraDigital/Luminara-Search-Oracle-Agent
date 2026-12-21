@@ -88,9 +88,9 @@ export const CONNECTOR_MCP_TOOLS: McpToolDef[] = [
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Service name or keyword (e.g. linear, wordpress, cloudflare). Omit to list all.' },
-        category: { type: 'string', enum: ['cms', 'seo', 'crm', 'productivity', 'dev', 'docs', 'comms'] },
+        category: { type: 'string', enum: ['cms', 'seo', 'crm', 'productivity', 'dev', 'docs', 'comms'], description: 'Optional catalog category filter.' },
         projectId: { type: 'string', description: 'Optional project id to scope installed status.' },
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum catalog matches to return. Defaults to 20. The server caps this at 50.' },
       },
       additionalProperties: false,
     },

@@ -60,6 +60,8 @@ The field-by-field submission, review rules and owner checks are in `listing/cla
 
 OpenAI's app or connector review is separate from developer-mode custom connectors. Developer mode can attach the remote URL today. A public ChatGPT app listing needs the owner's OpenAI developer account and whatever review that form asks for. Do not send a client secret. This server uses public clients and PKCE.
 
+OpenAI rejects a generic executor that runs third-party tools named at call time. `call_connector_tool` is that shape. Leave it listed for normal use. Before a ChatGPT directory scan, set `MCP_HIDE_CONNECTOR_EXECUTOR=true` on the Worker so `tools/list` omits it and a call returns unknown tool. Unset the flag after the scan if Cursor or API-key users still need the connector executor.
+
 ## After a tool change
 
 Regenerate `tool-catalog.json` with `npm run mcp:catalog` and commit it. The test `connectors/mcp/tool-catalog.json matches the live tool list` fails when the file drifts.

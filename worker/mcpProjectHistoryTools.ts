@@ -46,8 +46,8 @@ export const PROJECT_HISTORY_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        limit: { type: 'number' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        limit: { type: 'number', description: 'Maximum snapshots to return. Defaults to 50.' },
       },
       required: ['projectId'],
       additionalProperties: false,
@@ -86,9 +86,9 @@ export const PROJECT_HISTORY_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        earlierId: { type: 'string' },
-        laterId: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        earlierId: { type: 'string', description: 'Snapshot id of the earlier check, from get_project_history.' },
+        laterId: { type: 'string', description: 'Snapshot id of the later check, from get_project_history.' },
       },
       required: ['projectId', 'earlierId', 'laterId'],
       additionalProperties: false,
@@ -119,7 +119,7 @@ export const PROJECT_HISTORY_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' } },
+      properties: { projectId: { type: 'string', description: 'Project id from list_projects.' } },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -140,7 +140,7 @@ export const PROJECT_HISTORY_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' } },
+      properties: { projectId: { type: 'string', description: 'Project id from list_projects.' } },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -163,8 +163,8 @@ export const PROJECT_HISTORY_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        actionId: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        actionId: { type: 'string', description: 'Recommended action id from get_project_outcomes.' },
       },
       required: ['projectId', 'actionId'],
       additionalProperties: false,

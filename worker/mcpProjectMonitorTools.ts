@@ -27,7 +27,7 @@ export const PROJECT_MONITOR_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' } },
+      properties: { projectId: { type: 'string', description: 'Project id from list_projects.' } },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -53,10 +53,10 @@ export const PROJECT_MONITOR_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        enabled: { type: 'boolean' },
-        cadence: { type: 'string', enum: ['monthly', 'weekly', 'daily'] },
-        emailOptIn: { type: 'boolean' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        enabled: { type: 'boolean', description: 'True to turn scheduled checks on, false to turn them off.' },
+        cadence: { type: 'string', enum: ['monthly', 'weekly', 'daily'], description: 'How often checks run. The plan can refuse a cadence that is too frequent.' },
+        emailOptIn: { type: 'boolean', description: 'True to allow email digests. Email is sent only when this is true.' },
       },
       required: ['projectId', 'enabled', 'cadence', 'emailOptIn'],
       additionalProperties: false,
@@ -85,7 +85,7 @@ export const PROJECT_MONITOR_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' } },
+      properties: { projectId: { type: 'string', description: 'Project id from list_projects.' } },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -105,8 +105,8 @@ export const PROJECT_MONITOR_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        alertId: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        alertId: { type: 'string', description: 'Alert id from list_project_alerts.' },
       },
       required: ['projectId', 'alertId'],
       additionalProperties: false,

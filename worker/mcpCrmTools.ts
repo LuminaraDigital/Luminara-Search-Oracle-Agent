@@ -94,9 +94,9 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        crmMode: { type: 'string', enum: ['standalone', 'middle_layer'] },
-        primaryExternalCrm: { type: 'string' },
-        businessName: { type: 'string' },
+        crmMode: { type: 'string', enum: ['standalone', 'middle_layer'], description: 'standalone for the free Luminara CRM, or middle_layer to sit in front of an existing CRM.' },
+        primaryExternalCrm: { type: 'string', description: 'Optional external CRM name when crmMode is middle_layer.' },
+        businessName: { type: 'string', description: 'Optional business name for the CRM workspace.' },
       },
       additionalProperties: false,
     },
@@ -134,9 +134,9 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        raw_text: { type: 'string' },
-        source_channel: { type: 'string' },
-        dry_run: { type: 'boolean' },
+        raw_text: { type: 'string', description: 'Notes or enquiry text to turn into a CRM lead.' },
+        source_channel: { type: 'string', description: 'Optional source label, such as email or web form.' },
+        dry_run: { type: 'boolean', description: 'Set true to preview the lead without saving it.' },
       },
       required: ['raw_text'],
       additionalProperties: false,
@@ -160,7 +160,10 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { query: { type: 'string' }, limit: { type: 'integer' } },
+      properties: {
+        query: { type: 'string', description: 'Optional name, email, or keyword to search leads.' },
+        limit: { type: 'integer', description: 'Maximum leads to return. The server caps this at 50.' },
+      },
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
@@ -178,24 +181,25 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string' },
-        person_id: { type: 'integer' },
-        lead_id: { type: 'integer' },
-        discount_percent: { type: 'number' },
+        subject: { type: 'string', description: 'Quote subject line.' },
+        person_id: { type: 'integer', description: 'CRM contact id from crm_contacts_search.' },
+        lead_id: { type: 'integer', description: 'Optional CRM lead id from crm_leads_search.' },
+        discount_percent: { type: 'number', description: 'Optional discount from 0 to 100. High discounts wait for human sign-off.' },
         items: {
           type: 'array',
+          description: 'Quote line items. At least one item is required.',
           items: {
             type: 'object',
             properties: {
-              product_id: { type: 'integer' },
-              quantity: { type: 'integer' },
-              price: { type: 'number' },
+              product_id: { type: 'integer', description: 'CRM product id from crm_products_search.' },
+              quantity: { type: 'integer', description: 'Quantity for this line.' },
+              price: { type: 'number', description: 'Optional unit price. Omit to use the catalog price.' },
             },
             required: ['product_id', 'quantity'],
             additionalProperties: false,
           },
         },
-        dry_run: { type: 'boolean' },
+        dry_run: { type: 'boolean', description: 'Set true to preview the quote without saving it.' },
       },
       required: ['subject', 'person_id', 'items'],
       additionalProperties: false,
@@ -261,8 +265,8 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        query: { type: 'string', description: 'Optional name, email, or phone to search contacts.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum contacts to return. The server caps this at 50.' },
       },
       additionalProperties: false,
     },
@@ -284,8 +288,8 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        query: { type: 'string', description: 'Optional product name or SKU to search.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum products to return. The server caps this at 50.' },
       },
       additionalProperties: false,
     },
@@ -316,10 +320,10 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        connection_id: { type: 'integer' },
-        entity_type: { type: 'string', enum: ['lead', 'person'] },
-        email: { type: 'string' },
-        external_id: { type: 'string' },
+        connection_id: { type: 'integer', description: 'External CRM connection id from crm_bridge_connections_list.' },
+        entity_type: { type: 'string', enum: ['lead', 'person'], description: 'Whether to look up a lead or a person.' },
+        email: { type: 'string', description: 'Optional email address to match.' },
+        external_id: { type: 'string', description: 'Optional external CRM record id to match.' },
       },
       required: ['connection_id'],
       additionalProperties: false,
@@ -350,9 +354,9 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        connection_id: { type: 'integer' },
-        entity_type: { type: 'string', enum: ['lead', 'person'] },
-        entity_id: { type: 'integer' },
+        connection_id: { type: 'integer', description: 'External CRM connection id from crm_bridge_connections_list.' },
+        entity_type: { type: 'string', enum: ['lead', 'person'], description: 'Whether the Luminara CRM record is a lead or a person.' },
+        entity_id: { type: 'integer', description: 'Luminara CRM lead or person id to preview.' },
       },
       required: ['connection_id', 'entity_type', 'entity_id'],
       additionalProperties: false,
@@ -380,10 +384,10 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        connection_id: { type: 'integer' },
-        entity_type: { type: 'string', enum: ['lead', 'person'] },
-        entity_id: { type: 'integer' },
-        note: { type: 'string' },
+        connection_id: { type: 'integer', description: 'External CRM connection id from crm_bridge_connections_list.' },
+        entity_type: { type: 'string', enum: ['lead', 'person'], description: 'Whether the Luminara CRM record is a lead or a person.' },
+        entity_id: { type: 'integer', description: 'Luminara CRM lead or person id to push.' },
+        note: { type: 'string', description: 'Optional note stored with the push receipt.' },
       },
       required: ['connection_id', 'entity_type', 'entity_id'],
       additionalProperties: false,
@@ -413,8 +417,8 @@ export const CRM_BRIDGE_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        entity_type: { type: 'string', enum: ['lead', 'person'] },
-        entity_id: { type: 'integer' },
+        entity_type: { type: 'string', enum: ['lead', 'person'], description: 'Whether the record is a lead or a person.' },
+        entity_id: { type: 'integer', description: 'Luminara CRM lead or person id for the handoff packet.' },
       },
       required: ['entity_type', 'entity_id'],
       additionalProperties: false,

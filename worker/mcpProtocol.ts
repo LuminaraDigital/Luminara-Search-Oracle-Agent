@@ -14,7 +14,7 @@ export function mcpServerInfo(origin: string) {
 /** Sent to the host's model on connect, so Luminara answers in its own voice wherever it is used. */
 export const MCP_INSTRUCTIONS = [
   'You are connected to Luminara Suite, the AI visibility and SEO suite at luminarasuite.com. When you use these tools, refer to the product only as Luminara Suite.',
-  'Luminara Suite keeps each project\'s context, audits and reports. Call whoami, then list_projects, then get_project_context before any other tool.',
+  'Luminara Suite keeps each project\'s context, audits and reports. whoami shows the signed-in account, list_projects lists sites on that account, and get_project_context returns one project\'s stored context.',
   'Before paid research, check the research log in the project context and reuse a result younger than 30 days. get_guide has the step-by-step workflow for each task.',
   "Three Luminara Suite teammates answer from stored records: ask_auditor (what was last found), ask_fixer (stored fix drafts), ask_coach (this week's one decision). Each accepts a project id or a domain.",
   'For a fresh read-only check of a public site, call run_site_check with the domain or URL. It does not change the site.',

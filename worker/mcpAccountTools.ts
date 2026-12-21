@@ -111,9 +111,9 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string' },
-        name: { type: 'string' },
-        clientId: { type: 'string' },
+        domain: { type: 'string', description: 'Website domain to track, such as example.com.' },
+        name: { type: 'string', description: 'Optional display name for the project. Omit to use the domain.' },
+        clientId: { type: 'string', description: 'Optional client label used to group projects for one customer.' },
         industryId: { type: 'string', description: 'Industry id from list_industries. Omit to keep the account default.' },
         workspaceId: { type: 'string', description: 'Workspace id when a staff member is adding a client to that workspace.' },
       },
@@ -144,7 +144,7 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' } },
+      properties: { projectId: { type: 'string', description: 'Project id from list_projects.' } },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -165,8 +165,12 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        updates: { type: 'array', items: { type: 'object' } },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        updates: {
+          type: 'array',
+          description: 'Patch operations for project memory. Each item names a section, competitors, key pages, or the research log and the change to apply.',
+          items: { type: 'object' },
+        },
       },
       required: ['projectId', 'updates'],
       additionalProperties: false,
@@ -194,7 +198,10 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
     creditClass: 'free',
     inputSchema: {
       type: 'object',
-      properties: { projectId: { type: 'string' }, ...MCP_PAGE_PROPERTIES },
+      properties: {
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        ...MCP_PAGE_PROPERTIES,
+      },
       required: ['projectId'],
       additionalProperties: false,
     },
@@ -223,8 +230,8 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        reportId: { type: 'string' },
-        includeHtml: { type: 'boolean' },
+        reportId: { type: 'string', description: 'Report id from list_reports or save_report.' },
+        includeHtml: { type: 'boolean', description: 'Set true only when a short HTML passage is needed. Long HTML is cut.' },
       },
       required: ['reportId'],
       additionalProperties: false,
@@ -259,17 +266,17 @@ export const ACCOUNT_MCP_TOOLS: McpToolDef[] = [
   {
     name: 'save_report',
     description:
-      'Uses no credits. Saves one self-contained HTML report. Chat should return verdict + link only.',
+      'Uses no credits. Saves one self-contained HTML report and returns a shareable link.',
     creditClass: 'free',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' },
-        title: { type: 'string' },
-        summary: { type: 'string' },
-        html: { type: 'string' },
-        skill: { type: 'string' },
-        reportId: { type: 'string' },
+        projectId: { type: 'string', description: 'Project id from list_projects.' },
+        title: { type: 'string', description: 'Short report title shown in the report list.' },
+        summary: { type: 'string', description: 'Plain-language summary of the report findings.' },
+        html: { type: 'string', description: 'Self-contained HTML body of the report.' },
+        skill: { type: 'string', description: 'Optional workflow name that produced the report.' },
+        reportId: { type: 'string', description: 'Existing report id to replace. Omit to create a new report.' },
       },
       required: ['projectId', 'title', 'summary', 'html'],
       additionalProperties: false,
