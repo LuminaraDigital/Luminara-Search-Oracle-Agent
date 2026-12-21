@@ -56,7 +56,7 @@ export const NotebookStudioPanel: React.FC<NotebookStudioPanelProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wider text-gold-light flex items-center gap-1.5">
-            <ICONS.Podcast className="w-4 h-4" />
+            <img src="/crew/studio.webp" alt="" width="52" height="52" />
             <span>Audio Overview</span>
           </h4>
           <span className="text-[9px] font-mono text-gray-500 uppercase">

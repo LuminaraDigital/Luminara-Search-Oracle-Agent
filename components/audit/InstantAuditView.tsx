@@ -642,6 +642,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       <PastReports onOpen={openSavedAudit} />
       {showTour && <FirstRunTour signedInWeb={!isGuest} running={loading} />}
       <div className="text-center mb-6 sm:mb-8">
+        {!report && !loading && <img src="/crew/audit.webp" alt="" width="112" height="112" className="mx-auto mb-2" />}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gold/10 border border-gold/30 mb-4">
           <ICONS.Radar className="w-4 h-4 text-gold-light" />
           <span className="text-[10px] font-semibold tracking-wide text-gold-light">

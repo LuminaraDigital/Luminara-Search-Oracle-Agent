@@ -111,10 +111,11 @@ export const IdeaScoutView: React.FC<IdeaScoutViewProps> = ({ launchIdeaId, onRu
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8 animate-in fade-in duration-700">
-      <div className="mb-8 border-b border-white/10 pb-8">
+      <div className="mb-6 flow-root rounded-3xl border border-gold/30 bg-gradient-to-br from-white/5 to-gold/10 p-5 sm:p-7">
+        <img src="/crew/scout.webp" alt="" width="140" height="140" className="float-right w-24 sm:w-36 ml-3" />
         <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gold mb-3">Idea Scout</p>
-        <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">Start from an idea</h1>
-        <p className="text-sm text-gray-400 mt-2 max-w-2xl leading-relaxed">
+        <h1 className="text-3xl sm:text-4xl font-display text-white tracking-tight">Start from an idea</h1>
+        <p className="text-sm text-gray-200 mt-2 max-w-2xl leading-relaxed">
           Describe the idea. The card is a hypothesis, not a measured ranking. Free accounts get 2 hosted cards per UTC day.
         </p>
         {!auth.loading && !auth.authenticated && (
@@ -202,7 +203,7 @@ export const IdeaScoutView: React.FC<IdeaScoutViewProps> = ({ launchIdeaId, onRu
             <h2 className="text-sm font-bold text-white mb-1">Competitor pages</h2>
             <StatusLine status={card.competitorCitation.status} />
             {card.competitorCitation.snapshots.length === 0 && (
-              <p className="text-sm text-gray-400 mt-2">No competitor URL was fetched.</p>
+              <p className="text-sm text-gray-200 mt-2">No competitor URL was fetched.</p>
             )}
             <ul className="mt-3 space-y-3">
               {card.competitorCitation.snapshots.map((row) => (

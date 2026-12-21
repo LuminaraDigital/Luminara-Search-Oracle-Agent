@@ -346,3 +346,69 @@ textarea.lx-field { resize: vertical; }
   height: 100%;
   pointer-events: none;
 }
+
+/* The same four crew portraits are bundled with the native workbench. */
+.lx-crew-hero {
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  padding: 7rem 5vw 8rem;
+  background: linear-gradient(100deg, rgb(7 7 7 / 0.97), rgb(8 7 6 / 0.8) 52%, rgb(8 7 6 / 0.55));
+}
+.lx-crew-grid {
+  width: min(100%, 80rem);
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 5%;
+  align-items: center;
+}
+.lx-crew-copy .lx-h1 { font-size: clamp(3.1rem, 5.6vw, 5.45rem); line-height: 1.04; }
+.lx-crew-copy .lx-enter-mask { display: block; }
+.lx-crew-copy .lx-lede { max-width: 56ch; font-size: clamp(1rem, 1.28vw, 1.2rem); }
+.lx-crew-copy .mx-auto, .lx-crew-copy .lx-rule { margin-inline: 0; }
+.lx-crew-copy .lx-domain { background: rgb(20 19 18 / 0.97); border-color: rgb(244 191 88 / 0.55); }
+.lx-crew-copy .lx-btn-gold { background: rgb(244 191 88); color: black; }
+.lx-crew { text-align: center; }
+.lx-crew-portrait {
+  display: block;
+  width: min(100%, 48svh, 29rem);
+  margin: auto;
+  filter: drop-shadow(0 0 50px rgb(244 179 64 / 0.21));
+}
+.lx-crew-picker {
+  width: min(100%, 27rem);
+  margin: auto;
+  padding: 0.65rem;
+  border-radius: 1.6rem;
+  background: rgb(16 15 14 / 0.93);
+  border: 1px solid rgb(239 217 174 / 0.24);
+}
+.lx-crew-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.25rem; }
+.lx-crew-options button {
+  border: 1px solid transparent;
+  border-radius: 1rem;
+  padding: 0.4rem 0;
+  color: rgb(209 204 196);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.lx-crew-options button img { margin: 0 auto 0.2rem; }
+.lx-crew-options button:hover { background: rgb(255 255 255 / 0.06); }
+.lx-crew-options button:focus-visible { outline: 2px solid var(--gold-light); }
+.lx-crew-options button[aria-pressed=true] {
+  color: rgb(255 219 139);
+  border-color: rgb(244 191 88 / 0.55);
+  background: rgb(244 191 88 / 0.1);
+}
+.lx-crew-picker p { margin: 0.8rem 0.5rem 0.3rem; min-height: 3em; color: rgb(209 204 196); font-size: 0.95rem; }
+@media (max-width: 900px) {
+  .lx-crew-hero { padding: 5.25rem 5vw 8rem; text-align: center; }
+  .lx-crew-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 38rem; }
+  .lx-crew { display: contents; }
+  .lx-crew-portrait { grid-row: 1; width: min(45vw, 12rem); }
+  .lx-crew-copy .lx-h1 { font-size: clamp(2.25rem, 10vw, 3.75rem); margin-top: 0.8rem; }
+  .lx-crew-copy .lx-lede { margin: 1rem auto; }
+  .lx-crew-copy .lx-rule { display: none; }
+  .lx-crew-copy .mt-9 { margin-top: 1.25rem; }
+}

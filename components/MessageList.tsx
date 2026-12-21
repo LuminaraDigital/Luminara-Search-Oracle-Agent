@@ -51,10 +51,8 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
   return (
     <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-8 sm:space-y-12">
       {messages.length === 0 && (
-        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-12 py-12">
-          <div className="w-24 h-24 mb-4">
-            <ICONS.LuminaraLogo isThinking={isThinking} className="w-full h-full" />
-          </div>
+        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-8 py-8">
+          <img src="/crew/oracle.webp" alt="" width="160" height="160" className="w-32 sm:w-40" />
           <div className="space-y-6">
             <h1 className="text-4xl md:text-5xl lg:text-6xl font-display tracking-tight text-gold-light pb-2">
               Ask Luminara
