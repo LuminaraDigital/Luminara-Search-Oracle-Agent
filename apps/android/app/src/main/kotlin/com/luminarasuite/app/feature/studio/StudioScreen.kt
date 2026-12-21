@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
@@ -60,16 +59,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.auth.GuestTrial
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
-import com.luminarasuite.app.core.designsystem.EmptyStateCard
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
+import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
 import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
-import com.luminarasuite.app.core.designsystem.LiveEyebrow
 import com.luminarasuite.app.core.designsystem.LuminaraColors
-import com.luminarasuite.app.core.designsystem.LuminaraOrb
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.PromptBar
 import com.luminarasuite.app.core.designsystem.ReportAiOutput
@@ -185,19 +183,16 @@ fun StudioScreen(
                 .padding(horizontal = ScreenGutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            LiveEyebrow("Studio")
-            AccentHeadline(lead = "Listen to ", accent = "your evidence")
-            Text(
-                text = "Saved on this phone. Sources you select are sent to the AI provider to answer you.",
-                style = LuminaraTextStyles.Body,
+            CrewHeader(
+                CrewBot.Studio,
+                "Studio",
+                "Your audio ",
+                "briefing",
+                "Choose notes or audits to turn into a conversation. Selected sources go to the AI provider.",
             )
-            SectionHeader(title = "Sources", trailing = "$active of ${sources.size} active")
+            SectionHeader(title = "Source library", trailing = "$active of ${sources.size} active")
             if (sources.isEmpty()) {
-                EmptyStateCard(
-                    title = "No sources yet",
-                    body = "Add a note here, or send an audit or idea card to Studio.",
-                    icon = Icons.Outlined.LibraryBooks,
-                )
+                Text("Add a note below or send an audit to Studio.", style = LuminaraTextStyles.Body)
             } else {
                 sources.forEach { source ->
                     SourceRow(
@@ -222,6 +217,7 @@ fun StudioScreen(
                     }
                 }
             }
+            SectionHeader(title = "Listen")
             AudioCard(
                 state = state,
                 canGenerate = active > 0,
@@ -236,7 +232,7 @@ fun StudioScreen(
                 }
             }
             if (state.isAsking) {
-                LuminaraOrb(size = 72.dp, thinking = true)
+                CrewPortrait(CrewBot.Studio, 72.dp)
             }
             AiEvidenceDisclosureBar(note = "AI output can be wrong. Check the sources before acting.")
             Spacer(modifier = Modifier.height(8.dp))

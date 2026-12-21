@@ -35,9 +35,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Explore
@@ -45,9 +47,11 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +71,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luminarasuite.app.core.auth.VaultSnapshot
 import com.luminarasuite.app.core.designsystem.LuminaraColors
@@ -124,7 +133,7 @@ enum class LuminaraTab(
     HOME("Home", Icons.Outlined.Dashboard, "nav_tab_home"),
     ASK("Ask", Icons.Outlined.AutoAwesome, "nav_tab_ask"),
     SCOUT("Scout", Icons.Outlined.Explore, "nav_tab_scout"),
-    AUDIT("Audit", Icons.Outlined.Assignment, "nav_tab_audit"),
+    AUDIT("Audit", Icons.AutoMirrored.Outlined.Assignment, "nav_tab_audit"),
     STUDIO("Studio", Icons.Outlined.Headphones, "nav_tab_studio"),
 }
 
@@ -175,11 +184,25 @@ class MainActivity : ComponentActivity() {
                     openInbox = openInbox,
                     onInboxOpened = { _openInbox.value = false },
                     showWelcome = !prefs.getBoolean(KEY_WELCOMED, false),
-                    onWelcomed = { prefs.edit().putBoolean(KEY_WELCOMED, true).apply() },
+                    onWelcomed = { prefs.edit { putBoolean(KEY_WELCOMED, true) } },
                 )
             }
         }
     }
+}
+
+// Retain screens across rotation, but cancel all screen jobs when the identity changes.
+private class AccountScreens : ViewModel(), ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+    private var owner: String? = null
+
+    fun select(next: String) {
+        if (owner == next) return
+        viewModelStore.clear()
+        owner = next
+    }
+
+    override fun onCleared() = viewModelStore.clear()
 }
 
 @Composable
@@ -193,6 +216,40 @@ fun LuminaraWorkbenchApp(
     onInboxOpened: () -> Unit = {},
     showWelcome: Boolean = false,
     onWelcomed: () -> Unit = {},
+) {
+    val vault = repository.vaultFlow.collectAsState(initial = null).value ?: return
+    val screens = viewModel { AccountScreens() }
+    screens.select(vault.owner)
+    key(vault.owner) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides screens) {
+            AccountWorkbench(
+                vault,
+                repository,
+                workspace,
+                browserMesh,
+                sharedLinks,
+                orbit,
+                openInbox,
+                onInboxOpened,
+                showWelcome,
+                onWelcomed,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountWorkbench(
+    vault: VaultSnapshot,
+    repository: LuminaraRepository,
+    workspace: WorkspaceGateway,
+    browserMesh: BrowserMeshGateway,
+    sharedLinks: StateFlow<ShareLink?>,
+    orbit: OrbitRepository,
+    openInbox: StateFlow<Boolean>,
+    onInboxOpened: () -> Unit,
+    showWelcome: Boolean,
+    onWelcomed: () -> Unit,
 ) {
     var welcome by rememberSaveable { mutableStateOf(showWelcome) }
     var selectedTab by rememberSaveable { mutableStateOf(LuminaraTab.HOME) }
@@ -212,7 +269,6 @@ fun LuminaraWorkbenchApp(
     val browserVmViewModel = viewModel { BrowserVmViewModel(browserMesh) }
 
     val quota by repository.quotaFlow.collectAsState()
-    val vault by repository.vaultFlow.collectAsState(initial = VaultSnapshot())
     val browserStatus by browserMesh.statusFlow.collectAsState()
     LaunchedEffect(vault.isSignedIn) {
         repository.refreshQuota()
@@ -585,7 +641,7 @@ private fun Dock(
             .fillMaxWidth()
             .background(LuminaraColors.Paper.copy(alpha = 0.92f))
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .height(64.dp)
+            .height(70.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -597,25 +653,20 @@ private fun Dock(
                 Modifier
                     .weight(1f)
                     .height(56.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Tab) {
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (active) LuminaraColors.GoldAccent.copy(alpha = 0.12f) else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(tab)
                     }.testTag(tab.tag),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(4.dp)
-                        .background(if (active) LuminaraColors.GoldAccent else Color.Transparent, CircleShape),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(23.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = tab.label,
-                    style = LuminaraTextStyles.EyebrowMono.copy(fontSize = 10.sp, letterSpacing = 0.2.sp, color = tint),
+                    style = LuminaraTextStyles.EyebrowMono.copy(fontSize = 12.sp, letterSpacing = 0.sp, color = tint),
                 )
             }
         }

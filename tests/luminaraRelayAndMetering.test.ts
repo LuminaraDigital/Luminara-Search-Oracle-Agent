@@ -95,6 +95,53 @@ async function mintKey(
 }
 
 describe('Luminara Edge Gateway relay & token metering', () => {
+  it('isolates simultaneous streamed replies and usage across accounts', async () => {
+    const { env, DB } = makeEnv({ GROQ_API_KEY: 'gsk_test_load' });
+    const accounts = Array.from({ length: 8 }, (_, i) => 89001 + i);
+    const keys = await Promise.all(accounts.map((id, i) =>
+      mintKey(env, id, { name: 'Stream isolation', scopes: ['inference:free'] }, `10.89.0.${i + 1}`),
+    ));
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
+      const content = messages[0].content;
+      const account = Number(content.split('-')[1]);
+      const chunk = {
+        choices: [{ delta: { content } }],
+        usage: { prompt_tokens: 10, completion_tokens: account - 89000 },
+      };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+    const durations: number[] = [];
+    const started = performance.now();
+    for (let round = 0; round < 8; round++) {
+      await Promise.all(keys.map(async (key, i) => {
+        const content = `account-${accounts[i]}-request-${round}`;
+        const start = performance.now();
+        const res = await worker.fetch(new Request('https://luminarasuite.com/api/providers/groq/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'cf-connecting-ip': `10.89.1.${i + 1}` },
+          body: JSON.stringify({ model: 'openai/gpt-oss-120b', stream: true, messages: [{ role: 'user', content }] }),
+        }), env, ctx);
+        const reply = await res.text();
+        expect(res.status).toBe(200);
+        expect(reply.match(/account-\d+-request-\d+/g)).toEqual([content]);
+        durations.push(performance.now() - start);
+      }));
+    }
+    const elapsed = performance.now() - started;
+    durations.sort((a, b) => a - b);
+    if (process.env.RELAY_BENCHMARK) {
+      console.info('Local relay load', { count: durations.length, elapsed, p50: durations[31], p95: durations[60] });
+    }
+    for (const account of accounts) {
+      const row = await DB.prepare('SELECT COUNT(*) AS n, SUM(completion_tokens) AS tokens FROM cost_events WHERE account_id = ?')
+        .bind(String(account)).first();
+      expect(row).toMatchObject({ n: 8, tokens: 8 * (account - 89000) });
+    }
+  }, 30_000);
+
   it('routes Bearer lm_live_* free inference to luminara-code and meters token usage in D1', async () => {
     const { env, DB } = makeEnv();
     const key = await mintKey(env, 88001, { name: 'Free CLI', scopes: ['inference:free'] });

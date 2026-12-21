@@ -179,8 +179,6 @@ class BrowserMeshGatewayTest {
                     }
                 }
             val mesh = DefaultBrowserMeshGateway(api = api, apiBaseUrl = "https://www.luminarasuite.com/")
-            mesh.refreshStatus().getOrThrow()
-
             val repo =
                 DefaultLuminaraRepository(
                     api = api,
@@ -189,6 +187,8 @@ class BrowserMeshGatewayTest {
                     browserMesh = mesh,
                 )
             repo.signIn("operator@luminarasuite.com", "password123").getOrThrow()
+            assertNull(mesh.statusFlow.value)
+            mesh.refreshStatus().getOrThrow()
 
             val report = repo.runInstantAudit("example.com").getOrThrow()
             val crew = requireNotNull(report.crew)

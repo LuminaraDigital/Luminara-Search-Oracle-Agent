@@ -1,9 +1,11 @@
 package com.luminarasuite.app
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -32,10 +34,12 @@ import com.luminarasuite.app.core.network.InstantAuditReport
 import com.luminarasuite.app.core.network.LuminaraRepository
 import com.luminarasuite.app.core.network.OracleEvent
 import com.luminarasuite.app.core.network.WorkspaceGateway
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,7 +85,7 @@ class StubWorkspace : WorkspaceGateway {
 }
 
 class StubInstrumentationRepository : LuminaraRepository {
-    private val vault = InMemoryVaultStorage()
+    val vault = InMemoryVaultStorage()
     override val vaultFlow = vault.snapshotFlow
     override val auditHistoryFlow: Flow<List<AuditHistoryEntry>> = MutableStateFlow(emptyList())
     override val findingsFlow: Flow<List<AuditFinding>> = MutableStateFlow(emptyList())
@@ -136,7 +140,13 @@ class StubInstrumentationRepository : LuminaraRepository {
     override fun streamOracle(
         question: String,
         earlierTurns: List<OracleTurn>,
-    ): Flow<OracleEvent> = flowOf(OracleEvent.Complete(askOracleStub(question)))
+    ): Flow<OracleEvent> = flow {
+        if (question == "Wait for stop") {
+            emit(OracleEvent.Partial("Still working"))
+            awaitCancellation()
+        }
+        emit(OracleEvent.Complete(askOracleStub(question)))
+    }
 
     override suspend fun explainAudit(report: InstantAuditReport): Result<AuditRead> =
         Result.success(AuditRead("Read", "Move"))
@@ -223,6 +233,40 @@ class LuminaraWorkbenchSmokeTest {
     }
 
     @Test
+    fun switchingAccountsDiscardsRepliesAndDrafts() {
+        val repo = StubInstrumentationRepository()
+        runBlocking { repo.vault.saveSession("first", "refresh", "a@example.test", "fb:1") }
+        composeRule.setContent {
+            LuminaraWorkbenchApp(repository = repo, workspace = StubWorkspace())
+        }
+        composeRule.onNodeWithTag("nav_tab_ask").performClick()
+        composeRule.onNodeWithTag("ask_prompt_input").performTextInput("Private question")
+        composeRule.onNodeWithTag("ask_submit_button").performClick()
+        composeRule.onNodeWithText("Private question").assertExists()
+        composeRule.onNodeWithTag("ask_prompt_input").performTextInput("Private draft")
+        runBlocking { repo.vault.saveSession("second", "refresh", "b@example.test", "fb:2") }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_ask").performClick()
+        composeRule.onNodeWithTag("ask_prompt_input").assertExists()
+        composeRule.onNodeWithText("Private question").assertDoesNotExist()
+        composeRule.onNodeWithText("Private draft").assertDoesNotExist()
+    }
+
+    @Test
+    fun stopReplyRestoresTheQuestion() {
+        composeRule.setContent {
+            LuminaraWorkbenchApp(repository = StubInstrumentationRepository(), workspace = StubWorkspace())
+        }
+        composeRule.onNodeWithTag("nav_tab_ask").performClick()
+        composeRule.onNodeWithTag("ask_prompt_input").performTextInput("Wait for stop")
+        composeRule.onNodeWithTag("ask_submit_button").performClick()
+        composeRule.onNodeWithTag("ask_stop_button").performClick()
+        composeRule.onNodeWithTag("ask_stop_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Wait for stop").assertExists()
+        composeRule.onNodeWithText("Still working").assertDoesNotExist()
+    }
+
+    @Test
     fun workbenchTabs_navigateAndExecuteActionsAcrossAllFourSurfaces() {
         composeRule.setContent {
             LuminaraWorkbenchApp(repository = StubInstrumentationRepository(), workspace = StubWorkspace())
@@ -230,8 +274,11 @@ class LuminaraWorkbenchSmokeTest {
         composeRule.onNodeWithTag("nav_tab_audit").assertExists().performClick()
         composeRule.onNodeWithTag("audit_domain_input").performTextInput("luminarasuite.com")
         composeRule.onNodeWithTag("run_audit_button").performClick()
-        composeRule.onNodeWithTag("report_audit_button").assertExists().performClick()
+        composeRule.onNodeWithTag("report_audit_button").performScrollTo().performClick()
 
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("nav_tab_ask").fetchSemanticsNodes().size == 1
+        }
         composeRule.onNodeWithTag("nav_tab_ask").performClick()
         composeRule.onNodeWithTag("ask_prompt_input").performTextInput("Check llms.txt")
         composeRule.onNodeWithTag("ask_submit_button").assertExists().performClick()
@@ -240,8 +287,11 @@ class LuminaraWorkbenchSmokeTest {
         composeRule.onNodeWithTag("dashboard_sync_button").assertExists().performClick()
 
         composeRule.onNodeWithTag("nav_tab_settings").performClick()
-        composeRule.onNodeWithTag("developer_byok_switch").assertExists().performClick()
-        composeRule.onNodeWithTag("save_byok_button").assertExists().performClick()
+        composeRule.onNodeWithTag("developer_byok_switch").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("save_byok_button").fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithTag("save_byok_button").performScrollTo().performClick()
     }
 
     @Test

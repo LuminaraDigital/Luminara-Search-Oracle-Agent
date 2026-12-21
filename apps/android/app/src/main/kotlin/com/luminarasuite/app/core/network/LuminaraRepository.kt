@@ -46,13 +46,14 @@ import com.luminarasuite.app.core.model.askBlockedMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -500,15 +501,16 @@ class DefaultLuminaraRepository(
                     providerKey = groqKey,
                     body = buildOracleChatRequest(trimmed, searchResults),
                 )
-            parseOracleTurn(trimmed, response.choices.firstOrNull()?.message?.content.orEmpty(), searchResults, groqKey)
+            parseOracleTurn(trimmed, response.oracleContent(), searchResults, groqKey)
         }
 
     override fun streamOracle(
         question: String,
         earlierTurns: List<OracleTurn>,
     ): Flow<OracleEvent> =
-        flow {
+        channelFlow {
             val trimmed = question.trim()
+            require(trimmed.isNotEmpty()) { "Enter a question or domain for the Oracle." }
             val snap = vault.getSnapshot()
             val groqKey = snap.ownGroqKey()
             val tavilyKey = snap.ownTavilyKey()
@@ -516,21 +518,29 @@ class DefaultLuminaraRepository(
                 GuestTrial.hostedSignInMessage(snap.guestTrialUsed, GuestTrial.SIGN_IN_FOR_HOSTED)
             }
             if (groqKey == null) ensureAskOpen()
-            emit(OracleEvent.Status("Searching the live web"))
+            if (tavilyKey != null || snap.isSignedIn) send(OracleEvent.Status("Searching the live web"))
             val sources = fetchOracleEvidence(trimmed, tavilyKey, snap.isSignedIn)
-            emit(
+            send(
                 OracleEvent.Status(
                     if (sources.isEmpty()) "Answering without live sources" else "Reading ${sources.size} sources",
                 ),
             )
             val request = buildOracleChatRequest(trimmed, sources, earlierTurns.take(EARLIER_TURNS))
-            val body = api.streamGroq(providerKey = groqKey, body = request.copy(stream = true))
-            val buffer = StringBuilder()
-            readModelStream(body) { delta ->
-                buffer.append(delta)
-                emit(OracleEvent.Partial(streamingVerdict(buffer.toString())))
+            val call = api.streamGroq(providerKey = groqKey, body = request.copy(stream = true))
+            // Keep cancellation connected to OkHttp even after the response headers arrive.
+            val answer = async {
+                val response = call.execute()
+                if (!response.isSuccessful) throw HttpException(response)
+                readModelStream(checkNotNull(response.body()) { INCOMPLETE_ANSWER }) {
+                    send(OracleEvent.Partial(it))
+                }
             }
-            emit(OracleEvent.Complete(parseOracleTurn(trimmed, buffer.toString(), sources, groqKey)))
+            val raw = try {
+                answer.await()
+            } finally {
+                if (!answer.isCompleted) call.cancel()
+            }
+            send(OracleEvent.Complete(parseOracleTurn(trimmed, raw, sources, groqKey)))
             refreshQuotaQuietly()
         }.catch { throw unwrapWorkerError(it) }
             .flowOn(Dispatchers.IO)
@@ -714,7 +724,7 @@ class DefaultLuminaraRepository(
         return runCatching {
             api.searchTavily(
                 providerKey = tavilyKey,
-                body = TavilySearchRequest(query = query),
+                body = TavilySearchRequest(query = query, includeAnswer = false),
             ).results
         }.rethrowCancellation().getOrDefault(emptyList())
     }
@@ -774,15 +784,14 @@ class DefaultLuminaraRepository(
                 ?.substringAfter(":")
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?: clean.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
-                ?: "Evidence check completed."
+                ?: error(INCOMPLETE_ANSWER)
         val actionLine =
             clean.lineSequence()
                 .firstOrNull { it.startsWith("NEXT_ACTION:", ignoreCase = true) }
                 ?.substringAfter(":")
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?: "Run Instant Audit on your target domain and publish /llms.txt with canonical links."
+                ?: error(INCOMPLETE_ANSWER)
         val now = clockMs()
         return OracleTurn(
             id = "turn-$now-${question.hashCode().toUInt().toString(16)}",
@@ -802,8 +811,10 @@ class DefaultLuminaraRepository(
 
     override suspend fun refreshDashboard(): Result<Unit> =
         safeCall {
-            if (!vault.getSnapshot().isSignedIn) return@safeCall
+            val owner = vault.getSnapshot().owner
+            if (owner.isBlank()) return@safeCall
             val remoteHistory = api.getAuditHistory()
+            requireCurrentOwner(owner)
             if (remoteHistory.entries.isNotEmpty()) {
                 dao.upsertAuditHistory(remoteHistory.entries.map { it.toEntity() })
             }
@@ -815,11 +826,13 @@ class DefaultLuminaraRepository(
                     .distinct()
                     .take(5)
             for (domain in domains) {
+                requireCurrentOwner(owner)
                 val remoteFindings =
                     runCatching { api.getFindings(domain = domain) }
                         .rethrowCancellation()
                         .getOrNull()
                 if (remoteFindings != null && remoteFindings.findings.isNotEmpty()) {
+                    requireCurrentOwner(owner)
                     dao.upsertFindings(remoteFindings.findings.map { it.toEntity() })
                 }
             }
@@ -900,8 +913,10 @@ class DefaultLuminaraRepository(
 
     override suspend fun refreshQuota(): Result<QuotaStatus?> =
         safeCall {
-            if (!vault.getSnapshot().isSignedIn) return@safeCall null
+            val owner = vault.getSnapshot().owner
+            if (owner.isBlank()) return@safeCall null
             val boot = api.getAccountBoot()
+            requireCurrentOwner(owner)
             quotaState.value = boot.quota
             runCatching { refreshDashboard() }.rethrowCancellation()
             boot.quota
@@ -915,8 +930,14 @@ class DefaultLuminaraRepository(
         vault.setDeveloperByok(enabled)
     }
 
+    private suspend fun requireCurrentOwner(owner: String) {
+        check(vault.getSnapshot().owner == owner) { "Account changed. Try again." }
+    }
+
     private suspend fun ensureAskOpen() {
+        val owner = vault.getSnapshot().owner
         val quota = api.getAccountBoot().quota
+        requireCurrentOwner(owner)
         quotaState.value = quota
         if (!askAllowanceOpen(quota)) {
             throw IllegalStateException(askBlockedMessage(quota))
@@ -937,6 +958,8 @@ class DefaultLuminaraRepository(
         email: String,
         accountId: String,
     ) {
+        quotaState.value = null
+        browserMesh?.clearLocalState()
         dao.wipeLocalWorkspace()
         vault.saveSession(idToken, refreshToken, email, accountId)
     }
@@ -965,10 +988,7 @@ class DefaultLuminaraRepository(
             if (!res.ok) {
                 throw IllegalStateException(res.error ?: "Account deletion failed. Sign in again and retry.")
             }
-            dao.wipeLocalWorkspace()
-            quotaState.value = null
-            firebase.signOut()
-            vault.clearSession()
+            signOut()
         }
 
     private inline fun <T> safeCall(block: () -> T): Result<T> =
@@ -979,7 +999,7 @@ class DefaultLuminaraRepository(
                 onFailure = { Result.failure(unwrapWorkerError(it)) },
             )
 
-    private inline fun <T> Result<T>.rethrowCancellation(): Result<T> =
+    private fun <T> Result<T>.rethrowCancellation(): Result<T> =
         onFailure { if (it is CancellationException) throw it }
 
     private fun unwrapWorkerError(err: Throwable): Throwable {

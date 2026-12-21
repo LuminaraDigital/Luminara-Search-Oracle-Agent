@@ -21,23 +21,25 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.auth.GuestTrial
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
+import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LuminaraColors
-import com.luminarasuite.app.core.designsystem.LuminaraOrb
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.MeasurementStatusBadge
 import com.luminarasuite.app.core.designsystem.PromptBar
 import com.luminarasuite.app.core.designsystem.ScreenGutter
+import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.model.OracleTurn
 import com.luminarasuite.app.core.model.QuotaStatus
@@ -50,6 +52,7 @@ import com.luminarasuite.app.core.network.OfflineBrowserMeshGateway
 import com.luminarasuite.app.core.network.OracleEvent
 import com.luminarasuite.app.feature.browser.PairedBrowserCheckCard
 import com.luminarasuite.app.feature.browser.RenderedCheckUiState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +62,7 @@ import kotlinx.coroutines.launch
 
 private val STARTERS =
     listOf(
-        "Audit my website",
+        "What should I check before publishing a new page?",
         "Where do I show up in AI answers?",
         "What is missing on my site?",
         "How should I structure /llms.txt?",
@@ -82,6 +85,7 @@ class AskViewModel(
     private val browserMesh: BrowserMeshGateway = OfflineBrowserMeshGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AskUiState())
+    private var activeReply: Job? = null
     val uiState: StateFlow<AskUiState> = _uiState.asStateFlow()
 
     init {
@@ -97,6 +101,7 @@ class AskViewModel(
     }
 
     fun submitQuestion(overridePrompt: String? = null) {
+        if (_uiState.value.isLoading) return
         val question = (overridePrompt ?: _uiState.value.promptInput).trim()
         if (question.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "Enter an SEO, AEO, or GEO question.") }
@@ -113,18 +118,10 @@ class AskViewModel(
                 statusLine = null,
             )
         }
-        viewModelScope.launch {
+        activeReply = viewModelScope.launch {
             repository.streamOracle(question, earlier)
                 .catch { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            pendingQuestion = null,
-                            errorMessage =
-                            err.message
-                                ?: "That did not go through. Sign in for hosted answers, or try again in a minute.",
-                        )
-                    }
+                    restoreQuestion(err.message ?: "Couldn't finish the reply. Try again.")
                 }.collect { event ->
                     when (event) {
                         is OracleEvent.Status -> _uiState.update { it.copy(statusLine = event.text) }
@@ -141,6 +138,25 @@ class AskViewModel(
                             }
                     }
                 }
+        }
+    }
+
+    fun stopReply() {
+        if (!_uiState.value.isLoading) return
+        activeReply?.cancel()
+        restoreQuestion(null)
+    }
+
+    private fun restoreQuestion(error: String?) {
+        _uiState.update {
+            it.copy(
+                promptInput = it.promptInput.ifBlank { it.pendingQuestion.orEmpty() },
+                isLoading = false,
+                pendingQuestion = null,
+                partialAnswer = "",
+                statusLine = null,
+                errorMessage = error,
+            )
         }
     }
 
@@ -231,6 +247,7 @@ fun AskScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
+    val focus = LocalFocusManager.current
 
     LaunchedEffect(seedPrompt) {
         if (!seedPrompt.isNullOrBlank()) {
@@ -238,7 +255,11 @@ fun AskScreen(
             onSeedConsumed()
         }
     }
-    LaunchedEffect(state.turns.size, state.pendingQuestion) { scrollState.animateScrollTo(scrollState.maxValue) }
+    LaunchedEffect(state.turns.size, state.pendingQuestion) {
+        if (state.turns.isNotEmpty() || state.pendingQuestion != null) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -252,22 +273,13 @@ fun AskScreen(
             askUsageLine(quota)?.let { line ->
                 Text(text = line, style = LuminaraTextStyles.Body, modifier = Modifier.testTag("ask_usage_line"))
             }
-            if (!signedIn) {
-                WorkbenchCard {
-                    Text(
-                        text = "Sign in for 10 questions a day. A free account uses Suite hosted AI.",
-                        style = LuminaraTextStyles.Body,
-                    )
-                    GhostPillButton(
-                        text = "Sign in",
-                        onClick = onSignIn,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "ask_sign_in_button",
-                    )
-                }
-            }
             if (state.turns.isEmpty() && state.pendingQuestion == null) {
-                AskIntro(enabled = !state.isLoading, onStarter = viewModel::submitQuestion)
+                AskIntro(enabled = !state.isLoading, onStarter = viewModel::updatePrompt)
+            }
+            if (!signedIn) {
+                TextButton(onClick = onSignIn, modifier = Modifier.testTag("ask_sign_in_button")) {
+                    Text("Sign in for 10 questions a day", color = LuminaraColors.GoldLight)
+                }
             }
             state.turns.reversed().forEach { turn ->
                 UserBubble(turn.question)
@@ -322,11 +334,22 @@ fun AskScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
         }
+        if (state.isLoading) {
+            TextButton(
+                onClick = viewModel::stopReply,
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("ask_stop_button"),
+            ) {
+                Text("Stop reply")
+            }
+        }
         PromptBar(
             value = state.promptInput,
             onValueChange = viewModel::updatePrompt,
             placeholder = "Ask about your visibility",
-            onSend = { viewModel.submitQuestion() },
+            onSend = {
+                focus.clearFocus()
+                viewModel.submitQuestion()
+            },
             busy = state.isLoading,
             modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 8.dp),
             inputTag = "ask_prompt_input",
@@ -345,14 +368,14 @@ private fun AskIntro(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        LuminaraOrb(size = 168.dp, thinking = false)
-        AccentHeadline(lead = "Ask ", accent = "Luminara")
-        Text(
-            text = "One verdict, one next action, and live sources when search returns them.",
-            style = LuminaraTextStyles.Body.copy(textAlign = TextAlign.Center),
+        CrewHeader(
+            CrewBot.Oracle,
+            "AI advisor",
+            "Ask ",
+            "Luminara",
+            "Get a verdict, one next step and sources when available.",
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        SectionHeader(title = "Start a question")
         STARTERS.forEach { starter ->
             GhostPillButton(
                 text = starter,
@@ -384,7 +407,7 @@ private fun LiveReply(
     partial: String,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        LuminaraOrb(size = 44.dp, thinking = true)
+        CrewPortrait(CrewBot.Oracle, 48.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             status?.let { EyebrowKicker(it) }
             if (partial.isNotBlank()) {
@@ -405,7 +428,7 @@ private fun TurnPlate(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EyebrowKicker("Verdict")
+            EyebrowKicker("Oracle verdict")
             MeasurementStatusBadge(turn.measurementStatus)
         }
         Text(text = turn.verdict, style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp, lineHeight = 26.sp))

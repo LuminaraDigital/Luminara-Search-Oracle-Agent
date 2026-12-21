@@ -32,10 +32,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.luminarasuite.app.core.designsystem.AccentHeadline
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewPortrait
+import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
 import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LuminaraColors
-import com.luminarasuite.app.core.designsystem.LuminaraOrb
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ObsidianBackdrop
 
@@ -57,8 +59,8 @@ fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Spacer(modifier = Modifier.height(36.dp))
-            LuminaraOrb(size = 200.dp, thinking = false)
+            EyebrowKicker("Luminara Suite")
+            CrewPortrait(CrewBot.Oracle, 212.dp)
             Spacer(modifier = Modifier.height(8.dp))
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 AccentHeadline(
@@ -69,7 +71,7 @@ fun WelcomeScreen(
                 )
             }
             Text(
-                text = "Paste your site. Get a plain answer, the evidence behind it, and one thing to fix this week.",
+                text = "See what AI can read on your site and get one change to make this week.",
                 style = LuminaraTextStyles.Body.copy(textAlign = TextAlign.Center),
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -94,12 +96,12 @@ fun WelcomeScreen(
                 testTag = "welcome_check_button",
             )
             TextButton(onClick = onSkip, modifier = Modifier.testTag("welcome_skip_button")) {
-                Text(text = "Look around first", color = LuminaraColors.Ink2)
+                Text(text = "Explore the workspace", color = LuminaraColors.Ink2)
             }
             Text(
                 text =
-                "No account needed for this check. " +
-                    "AI answers can be wrong, and we say when something is not measured.",
+                "First check without an account. " +
+                    "Verify AI answers against the linked evidence.",
                 style = LuminaraTextStyles.Body.copy(color = LuminaraColors.Ink3, textAlign = TextAlign.Center),
             )
         }

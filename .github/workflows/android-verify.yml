@@ -52,7 +52,7 @@ jobs:
       - name: Assert Test Count
         working-directory: apps/android
         env:
-          MIN_TESTS: '14'
+          MIN_TESTS: '200'
         run: |
           set -euo pipefail
           results=app/build/test-results/testDebugUnitTest
@@ -73,6 +73,12 @@ jobs:
             echo "::error::$skipped test(s) skipped; the suite must run in full."
             exit 1
           fi
+          for case_name in streamOracle_rejectsBrokenReplies streamOracle_acceptsPlainJsonFallback askIgnoresDuplicatesAndRecoversFromStopAndFailure; do
+            if ! grep -Fq "<testcase name=\"$case_name\"" "$results"/*.xml; then
+              echo "::error::Missing Android AI regression test $case_name."
+              exit 1
+            fi
+          done
 
       - name: Build Debug APK
         working-directory: apps/android

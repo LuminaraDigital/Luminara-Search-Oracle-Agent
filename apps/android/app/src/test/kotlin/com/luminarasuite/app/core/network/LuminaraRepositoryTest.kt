@@ -95,6 +95,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Call
+import retrofit2.Callback
 import retrofit2.HttpException
 import retrofit2.Response
 
@@ -406,13 +408,29 @@ class FakeLuminaraApi : LuminaraApi {
             "data: {\"choices\":[{\"delta\":{\"content\":\"NEXT_ACTION: Add H1.\"}}]}\n\n" +
             "data: [DONE]\n\n"
 
-    override suspend fun streamGroq(
+    override fun streamGroq(
         providerKey: String?,
         acceptFallback: String,
         body: GroqChatRequest,
-    ): ResponseBody {
+    ): Call<ResponseBody> {
         groqRequests += body
-        return streamBody.toResponseBody("text/event-stream".toMediaType())
+        return object : Call<ResponseBody> {
+            override fun execute() = Response.success(streamBody.toResponseBody("text/event-stream".toMediaType()))
+
+            override fun cancel() = Unit
+
+            override fun isCanceled() = false
+
+            override fun isExecuted() = true
+
+            override fun clone() = error("Unexpected clone")
+
+            override fun enqueue(callback: Callback<ResponseBody>) = error("Unexpected enqueue")
+
+            override fun request() = error("Unexpected request")
+
+            override fun timeout() = okio.Timeout.NONE
+        }
     }
 
     override suspend fun beginAuditRun(body: AuditRunRequest): AuditRunResponse =
@@ -821,6 +839,41 @@ class LuminaraRepositoryTest {
         }
 
     @Test
+    fun streamOracle_keepsEveryTokenWithoutRedrawingAnUnchangedVerdict() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val extra = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n".repeat(500)
+            api.streamBody = api.streamBody.replace("data: [DONE]", extra + "data: [DONE]")
+            val repo = DefaultLuminaraRepository(
+                api = api,
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val events = repo.streamOracle("Check citations", emptyList()).toList()
+            assertEquals(1, events.filterIsInstance<OracleEvent.Partial>().size)
+            assertEquals("Add H1." + "a".repeat(500), (events.last() as OracleEvent.Complete).turn.nextAction)
+        }
+
+    @Test
+    fun streamOracle_rejectsBrokenReplies() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val repo = DefaultLuminaraRepository(
+                api = api,
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val partial = api.streamBody.substringBefore("data: [DONE]")
+            val capped = partial + "data: {\"choices\":[{\"finish_reason\":\"length\"}]}\ndata: [DONE]"
+            val corrupt = partial + "data: {bad}\ndata: [DONE]"
+            for (body in listOf("", partial, corrupt, capped, "data: [DONE]", "{}")) {
+                api.streamBody = body
+                val result = runCatching { repo.streamOracle("Q", emptyList()).toList() }
+                assertEquals(INCOMPLETE_ANSWER, result.exceptionOrNull()?.message)
+            }
+        }
+
+    @Test
     fun streamOracle_acceptsPlainJsonFallback() =
         runTest {
             val api = FakeLuminaraApi()
@@ -927,6 +980,22 @@ class LuminaraRepositoryTest {
             assertEquals("google-id", vault.getSnapshot().idToken)
             assertEquals(FIREBASE_SDK_REFRESH, vault.getSnapshot().refreshToken)
             assertEquals("g@example.com", vault.getSnapshot().email)
+        }
+
+    @Test
+    fun switchingAccountsDuringBootDiscardsTheOldQuota() =
+        runTest {
+            val vault = InMemoryVaultStorage(VaultSnapshot(idToken = "a", email = "a@example.test", accountId = "fb:a"))
+            val base = FakeLuminaraApi()
+            val api = object : LuminaraApi by base {
+                override suspend fun getAccountBoot(): BootResponse {
+                    vault.saveSession("b", "refresh", "b@example.test", "fb:b")
+                    return base.getAccountBoot()
+                }
+            }
+            val repo = DefaultLuminaraRepository(api, FakeLuminaraDao(), vault)
+            assertTrue(repo.refreshQuota().isFailure)
+            assertNull(repo.quotaFlow.value)
         }
 
     @Test

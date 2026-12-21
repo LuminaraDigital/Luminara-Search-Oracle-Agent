@@ -353,6 +353,8 @@ data class GroqChatResponse(
 @Serializable
 data class GroqChoice(
     val message: GroqMessage = GroqMessage(role = "assistant", content = ""),
+    @SerialName("finish_reason")
+    val finishReason: String? = null,
 )
 
 @Serializable
@@ -403,12 +405,15 @@ data class OracleTurn(
 
 @Serializable
 data class GroqStreamChunk(
+    val error: JsonElement? = null,
     val choices: List<GroqStreamChoice> = emptyList(),
 )
 
 @Serializable
 data class GroqStreamChoice(
     val delta: GroqStreamDelta = GroqStreamDelta(),
+    @SerialName("finish_reason")
+    val finishReason: String? = null,
 )
 
 @Serializable
