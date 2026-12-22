@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CREW, type CrewMember } from '../services/chat/crew';
 import { Message } from '../types';
 import { ICONS } from '../constants';
 import { isWebUrl } from '../utils/webUrl';
@@ -11,6 +12,7 @@ import { LIVE_ANSWER_CHECKS } from '../services/marketing/engineCoverage';
 import { OracleTurnExtras } from './oracle/OracleTurnExtras';
 
 interface MessageListProps {
+  member?: CrewMember;
   messages: Message[];
   isThinking?: boolean;
   activeTool?: { name: string; stage: string; output?: string } | null;
@@ -30,7 +32,7 @@ export function chatMessageText(msg: Pick<Message, 'role' | 'content'>): string 
     : msg.content;
 }
 
-const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeTool, onSimplify, onDecideAction }) => {
+const MessageList: React.FC<MessageListProps> = ({ member = CREW[0], messages, isThinking, activeTool, onSimplify, onDecideAction }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -52,41 +54,17 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
     <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-8 sm:space-y-12">
       {messages.length === 0 && (
         <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-8 py-8">
-          <img src="/crew/oracle.webp" alt="" width="160" height="160" className="w-32 sm:w-40" />
+          <img src={'/crew/' + member.id + '.webp'} alt="" width="160" height="160" className="w-32 sm:w-40" />
           <div className="space-y-6">
             <h1 className="text-4xl md:text-5xl lg:text-6xl font-display tracking-tight text-gold-light pb-2">
-              Ask Luminara
+              Ask {member.name}
             </h1>
             <p className="text-gray-400 text-lg max-w-2xl mx-auto leading-relaxed px-4">
-              Ask about your site and live web search. Paste your website address to start. {LIVE_ANSWER_CHECKS}
+              {member.task} {LIVE_ANSWER_CHECKS}
             </p>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 w-full px-4">
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">Live</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Search results</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">Every answer is grounded in real search results when a search key is configured.</div>
-            </div>
-            
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">3</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Audit lenses</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">SEO, AEO and GEO audits with visibility radar, competitor map and schema gaps.</div>
-            </div>
-            
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">DNA</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Business profile</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">Link your business profile once and every audit is personalised to your offer and competitors.</div>
-            </div>
-
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">Plain</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">English mode</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">One click rewrites any report at an 8th-grade reading level for non-technical stakeholders.</div>
-            </div>
-          </div>
+          <p className="text-sm text-gold-light">Mention up to three assistants in one question, for example @Auditor @Fixer.</p>
         </div>
       )}
 
@@ -107,7 +85,7 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
                   {msg.role === 'user' ? (
                      <span className="text-[9px] font-black text-gray-400 tracking-widest">USR</span>
                   ) : (
-                    <ICONS.LuminaraLogo className="w-8 h-8 sm:w-10 sm:h-10" isThinking={showStreamingIndicator} />
+                    <img src={'/crew/' + member.id + '.webp'} width="44" height="44" alt={member.name} />
                   )}
                 </div>
                 

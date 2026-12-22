@@ -821,6 +821,20 @@ class LuminaraRepositoryTest {
         }
 
     @Test
+    fun attachmentSkipsSearchAndStaysOutOfTheTranscript() =
+        runTest {
+            val repo = DefaultLuminaraRepository(
+                api = FakeLuminaraApi(),
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val events = repo.streamOracle("Check citations", emptyList(), "file contents").toList()
+            val turn = (events.last() as OracleEvent.Complete).turn
+            assertTrue(turn.sources.isEmpty())
+            assertEquals("Check citations", turn.question)
+        }
+
+    @Test
     fun streamOracle_emitsPartialsThenStructuredTurn() =
         runTest {
             val repo =

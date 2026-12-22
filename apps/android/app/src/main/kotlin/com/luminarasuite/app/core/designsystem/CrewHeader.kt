@@ -20,11 +20,38 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luminarasuite.app.R
 
-enum class CrewBot(val portrait: Int) {
-    Oracle(R.drawable.crew_oracle),
-    Audit(R.drawable.crew_audit),
-    Scout(R.drawable.crew_scout),
-    Studio(R.drawable.crew_studio),
+enum class CrewBot(val portrait: Int, val title: String, val job: String, val starter: String) {
+    Oracle(
+        R.drawable.crew_oracle,
+        "Oracle",
+        "Prioritize your next move",
+        "What should I check before publishing a new page?",
+    ),
+    Audit(
+        R.drawable.crew_audit,
+        "Auditor",
+        "Check crawl access and evidence",
+        "How can I test crawler access to my site?",
+    ),
+    Scout(
+        R.drawable.crew_scout,
+        "Scout",
+        "Find new markets and content ideas",
+        "Which local pages should I research first?",
+    ),
+    Fixer(R.drawable.crew_fixer, "Fixer", "Draft a fix and a way to test it", "How do I fix duplicate page titles?"),
+    Studio(
+        R.drawable.crew_studio,
+        "Studio",
+        "Write briefs, scripts and reports",
+        "Turn our findings into an executive brief.",
+    ),
+    Sentinel(
+        R.drawable.crew_sentinel,
+        "Sentinel",
+        "Plan monitoring and review changes",
+        "What should I monitor after a site migration?",
+    ),
 }
 
 @Composable

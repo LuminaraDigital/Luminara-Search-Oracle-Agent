@@ -140,6 +140,7 @@ class StubInstrumentationRepository : LuminaraRepository {
     override fun streamOracle(
         question: String,
         earlierTurns: List<OracleTurn>,
+        attachment: String?,
     ): Flow<OracleEvent> = flow {
         if (question == "Wait for stop") {
             emit(OracleEvent.Partial("Still working"))

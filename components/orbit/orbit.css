@@ -28,6 +28,7 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+.ob-app.ob-app--workspace { height: calc(100dvh - 45px); }
 .ob-app *:focus-visible { outline: 2px solid var(--color-focus, var(--ob-gold-hi)); outline-offset: 2px; border-radius: 8px; }
 .ob-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ob-skip { position: absolute; left: -999px; top: 8px; z-index: 10; background: var(--ob-gold); color: #000; padding: 8px 12px; border-radius: 12px; }

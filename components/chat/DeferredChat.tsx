@@ -6,6 +6,7 @@ const MessageList = lazyWithReload(() => import('../MessageList'));
 const InputBar = lazyWithReload(() => import('../InputBar'));
 
 export function ChatTranscript(props: {
+  member?: import('../../services/chat/crew').CrewMember;
   messages: Message[];
   isThinking?: boolean;
   activeTool?: { name: string; stage: string; output?: string } | null;
@@ -20,7 +21,8 @@ export function ChatTranscript(props: {
 }
 
 export function ChatComposer(props: {
-  onSendMessage: (text: string, opts?: { pasted?: boolean }) => void;
+  draftKey?: string;
+  onSendMessage: (text: string, opts?: { pasted?: boolean; attachment?: string }) => void;
   onVoiceToggle: () => void;
   isVoiceActive: boolean;
   isThinking: boolean;

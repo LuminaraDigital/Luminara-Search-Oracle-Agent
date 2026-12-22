@@ -22,7 +22,7 @@ export const AUDIT_PROMISE = 'Auditor reads it the way search and AI answer engi
 export const TEAMMATES: readonly Teammate[] = [
   { id: 'auditor', name: 'Auditor', job: 'Finds what stops AI and search from recommending you, and shows the proof.' },
   { id: 'fixer', name: 'Fixer', job: 'Drafts fixes for what Auditor finds. Nothing goes live without your yes.' },
-  { id: 'coach', name: 'Coach', job: "Picks this week's one move and checks later whether it worked." },
+  { id: 'coach', name: 'Oracle', job: "Picks this week's one move and checks later whether it worked." },
 ];
 
 export const TEAMMATE_NAMES = Object.fromEntries(TEAMMATES.map((t) => [t.id, t.name])) as Record<TeammateId, string>;

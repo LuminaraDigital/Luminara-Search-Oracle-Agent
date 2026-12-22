@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -43,7 +42,10 @@ import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -78,6 +81,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luminarasuite.app.core.auth.VaultSnapshot
+import com.luminarasuite.app.core.designsystem.CrewBot
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraMark
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
@@ -95,6 +99,8 @@ import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import com.luminarasuite.app.feature.ask.AskScreen
 import com.luminarasuite.app.feature.ask.AskViewModel
+import com.luminarasuite.app.feature.ask.CrewInbox
+import com.luminarasuite.app.feature.ask.ThreadStore
 import com.luminarasuite.app.feature.audit.AuditScreen
 import com.luminarasuite.app.feature.audit.AuditViewModel
 import com.luminarasuite.app.feature.browser.BrowserVmScreen
@@ -107,11 +113,8 @@ import com.luminarasuite.app.feature.enquiry.EnquiryDeskScreen
 import com.luminarasuite.app.feature.enquiry.EnquiryDeskViewModel
 import com.luminarasuite.app.feature.memory.MemoryScreen
 import com.luminarasuite.app.feature.onboarding.WelcomeScreen
-import com.luminarasuite.app.feature.orbit.OrbitAccountScreens
-import com.luminarasuite.app.feature.orbit.OrbitApp
+import com.luminarasuite.app.feature.orbit.ActivityScreen
 import com.luminarasuite.app.feature.orbit.OrbitGate
-import com.luminarasuite.app.feature.orbit.OrbitLinks
-import com.luminarasuite.app.feature.orbit.OrbitScreens
 import com.luminarasuite.app.feature.scout.ScoutScreen
 import com.luminarasuite.app.feature.scout.ScoutViewModel
 import com.luminarasuite.app.feature.settings.SettingsScreen
@@ -131,7 +134,10 @@ enum class LuminaraTab(
     val tag: String,
 ) {
     HOME("Home", Icons.Outlined.Dashboard, "nav_tab_home"),
-    ASK("Ask", Icons.Outlined.AutoAwesome, "nav_tab_ask"),
+    ASK("Chats", Icons.Outlined.AutoAwesome, "nav_tab_ask"),
+    CREW("Crew", Icons.Outlined.Groups, "nav_tab_crew"),
+    ACTIVITY("Activity", Icons.Outlined.Notifications, "nav_tab_activity"),
+    ACCOUNT("Account", Icons.Outlined.Person, "nav_tab_account"),
     SCOUT("Scout", Icons.Outlined.Explore, "nav_tab_scout"),
     AUDIT("Audit", Icons.AutoMirrored.Outlined.Assignment, "nav_tab_audit"),
     STUDIO("Studio", Icons.Outlined.Headphones, "nav_tab_studio"),
@@ -196,9 +202,10 @@ private class AccountScreens : ViewModel(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
     private var owner: String? = null
 
-    fun select(next: String) {
+    fun select(next: String, context: android.content.Context) {
         if (owner == next) return
         viewModelStore.clear()
+        owner?.takeIf { it.isNotBlank() }?.let { ThreadStore.erase(context, it) }
         owner = next
     }
 
@@ -219,7 +226,7 @@ fun LuminaraWorkbenchApp(
 ) {
     val vault = repository.vaultFlow.collectAsState(initial = null).value ?: return
     val screens = viewModel { AccountScreens() }
-    screens.select(vault.owner)
+    screens.select(vault.owner, LocalContext.current.applicationContext)
     key(vault.owner) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides screens) {
             AccountWorkbench(
@@ -258,7 +265,14 @@ private fun AccountWorkbench(
     var browserVmSeedUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     val auditViewModel = viewModel { AuditViewModel(repository, browserMesh) }
-    val askViewModel = viewModel { AskViewModel(repository, browserMesh) }
+    var bot by rememberSaveable { mutableStateOf(CrewBot.Oracle) }
+    val context = LocalContext.current.applicationContext
+    val threads = CrewBot.entries.associateWith { member ->
+        viewModel(key = "chat-" + member.name) {
+            AskViewModel(repository, browserMesh, member, ThreadStore.forAccount(context, vault.owner, member))
+        }
+    }
+    val askViewModel = threads.getValue(bot)
     val dashboardViewModel = viewModel { DashboardViewModel(repository) }
     val settingsViewModel = viewModel { SettingsViewModel(repository) }
     val scoutViewModel = viewModel { ScoutViewModel(repository, browserMesh) }
@@ -299,6 +313,7 @@ private fun AccountWorkbench(
     }
 
     fun askAbout(question: String) {
+        bot = CrewBot.Oracle
         askSeed = question
         overlay = null
         selectedTab = LuminaraTab.ASK
@@ -330,83 +345,17 @@ private fun AccountWorkbench(
         return
     }
 
-    // One gate chooses between the black splash, Orbit and today's screens (see OrbitGate).
-    OrbitGate(
-        orbit = orbit,
-        signedIn = vault.isSignedIn,
-        accountKey = vault.accountId.ifBlank { vault.email },
-        orbitContent = { onUseClassic ->
-            OrbitApp(
-                orbit = orbit,
-                accountKey = vault.accountId.ifBlank { vault.email },
-                screens =
-                OrbitScreens(
-                    audit = { onAsk, onOpenBrowserVm ->
-                        AuditScreen(
-                            viewModel = auditViewModel,
-                            quota = quota,
-                            signedIn = true,
-                            onAskAbout = onAsk,
-                            onOpenBrowserVm = onOpenBrowserVm,
-                            onShareLink = workspace::createShareLink,
-                        )
-                    },
-                    ask = { seed, onSeedTaken, onOpenBrowserVm ->
-                        AskScreen(
-                            viewModel = askViewModel,
-                            seedPrompt = seed,
-                            quota = quota,
-                            signedIn = true,
-                            onSeedConsumed = onSeedTaken,
-                            onOpenBrowserVm = onOpenBrowserVm,
-                        )
-                    },
-                    memory = { onRunAudit, onAsk ->
-                        MemoryScreen(
-                            viewModel = dashboardViewModel,
-                            signedIn = true,
-                            onSignIn = {},
-                            onRunAudit = onRunAudit,
-                            onAskAbout = onAsk,
-                        )
-                    },
-                    shared = { SharedReportScreen(viewModel = sharedViewModel) },
-                    browserVm = { seed, onSeedTaken, onAuditUrl, onAskAbout ->
-                        BrowserVmScreen(
-                            viewModel = browserVmViewModel,
-                            signedIn = true,
-                            seedUrl = seed,
-                            onSeedConsumed = onSeedTaken,
-                            onSignIn = {},
-                            onAuditUrl = onAuditUrl,
-                            onAskAbout = onAskAbout,
-                        )
-                    },
-                    startAudit = { auditViewModel.runAudit(it) },
-                    account =
-                    OrbitAccountScreens(
-                        settings = { onProfile, onEnquiries, onBrowserVm ->
-                            SettingsScreen(
-                                viewModel = settingsViewModel,
-                                browserStatus = browserStatus,
-                                onOpenProfile = onProfile,
-                                onOpenEnquiries = onEnquiries,
-                                onOpenBrowserVm = onBrowserVm,
-                            )
-                        },
-                        profile = { BusinessProfileScreen(viewModel = profileViewModel) },
-                        enquiries = { EnquiryDeskScreen(viewModel = enquiryViewModel) },
-                    ),
-                ),
-                links = OrbitLinks(
-                    sharedReportOpen = sharedLink != null,
-                    openInbox = openInbox,
-                    onInboxOpened = onInboxOpened,
-                ),
-                onUseClassic = onUseClassic,
-            )
-        },
-    ) { canTryNewLook, onTryNewLook ->
+    OrbitGate(orbit, vault.isSignedIn, vault.owner) { activityEnabled ->
+        val wantsInbox by openInbox.collectAsState()
+        var approvals by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(wantsInbox, activityEnabled) {
+            if (wantsInbox && activityEnabled) {
+                overlay = null
+                selectedTab = LuminaraTab.ACTIVITY
+                approvals = true
+                onInboxOpened()
+            }
+        }
         BackHandler(enabled = overlay != null) { overlay = null }
         BackHandler(enabled = overlay == null && selectedTab != LuminaraTab.HOME) { selectedTab = LuminaraTab.HOME }
 
@@ -425,11 +374,6 @@ private fun AccountWorkbench(
                         selectedTab = LuminaraTab.HOME
                     },
                     onAccount = { overlay = Overlay.SETTINGS },
-                    canTryNewLook = canTryNewLook,
-                    onTryNewLook = {
-                        overlay = null
-                        onTryNewLook()
-                    },
                 )
                 Box(
                     modifier =
@@ -452,7 +396,7 @@ private fun AccountWorkbench(
                                     onRunAudit = { auditHost(null) },
                                     onAskAbout = ::askAbout,
                                 )
-                            Overlay.SETTINGS.name ->
+                            Overlay.SETTINGS.name, LuminaraTab.ACCOUNT.name ->
                                 SettingsScreen(
                                     viewModel = settingsViewModel,
                                     browserStatus = browserStatus,
@@ -473,9 +417,29 @@ private fun AccountWorkbench(
                                     onAuditUrl = ::auditHost,
                                     onAskAbout = ::askAbout,
                                 )
+                            LuminaraTab.CREW.name ->
+                                CrewInbox(threads) { member ->
+                                    bot = member
+                                    askSeed = null
+                                    selectedTab = LuminaraTab.ASK
+                                }
+                            LuminaraTab.ACTIVITY.name -> if (activityEnabled) {
+                                ActivityScreen(orbit, vault.owner, approvals, {
+                                    approvals = it
+                                }, ::auditHost, ::askAbout)
+                            } else {
+                                MemoryScreen(
+                                    viewModel = dashboardViewModel,
+                                    signedIn = vault.isSignedIn,
+                                    onSignIn = { overlay = Overlay.SETTINGS },
+                                    onRunAudit = { auditHost(null) },
+                                    onAskAbout = ::askAbout,
+                                )
+                            }
                             LuminaraTab.ASK.name ->
                                 AskScreen(
                                     viewModel = askViewModel,
+                                    onCrew = { selectedTab = LuminaraTab.CREW },
                                     seedPrompt = askSeed,
                                     quota = quota,
                                     signedIn = vault.isSignedIn,
@@ -514,6 +478,7 @@ private fun AccountWorkbench(
                                     browserStatus = browserStatus,
                                     onRunAudit = ::auditHost,
                                     onAskAbout = ::askAbout,
+                                    onOpenCrew = { selectedTab = LuminaraTab.CREW },
                                     onOpenMemory = { overlay = Overlay.MEMORY },
                                     onOpenScout = { selectedTab = LuminaraTab.SCOUT },
                                     onOpenStudio = { selectedTab = LuminaraTab.STUDIO },
@@ -544,8 +509,6 @@ private fun TopBar(
     vault: VaultSnapshot,
     onMark: () -> Unit,
     onAccount: () -> Unit,
-    canTryNewLook: Boolean,
-    onTryNewLook: () -> Unit,
 ) {
     Row(
         modifier =
@@ -568,18 +531,6 @@ private fun TopBar(
         Spacer(modifier = Modifier.width(8.dp))
         Text(text = "Luminara", style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp))
         Spacer(modifier = Modifier.weight(1f))
-        if (canTryNewLook) {
-            Text(
-                text = "Try the new look",
-                style = LuminaraTextStyles.EyebrowMono.copy(color = LuminaraColors.GoldLight),
-                modifier =
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClick = onTryNewLook)
-                    .padding(horizontal = 8.dp, vertical = 14.dp)
-                    .testTag("try_new_look"),
-            )
-        }
         quotaLabel(quota)?.let { label ->
             Row(
                 modifier =
@@ -645,7 +596,13 @@ private fun Dock(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LuminaraTab.entries.forEach { tab ->
+        listOf(
+            LuminaraTab.HOME,
+            LuminaraTab.ASK,
+            LuminaraTab.CREW,
+            LuminaraTab.ACTIVITY,
+            LuminaraTab.ACCOUNT,
+        ).forEach { tab ->
             val active = tab == selected
             val tint = if (active) LuminaraColors.GoldAccent else LuminaraColors.Ink3
             Column(

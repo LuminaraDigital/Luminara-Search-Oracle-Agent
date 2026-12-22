@@ -54,7 +54,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('sessionStorage', memoryStorage());
-  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { sessionStorage }));
   // Fresh module state (backoff, in-flight pull) for every test.
   vi.resetModules();
   sync = await import('../services/sync/workspaceSyncService');
@@ -156,16 +156,19 @@ describe('workspace sync by server version', () => {
     fetchWorkspace.mockReturnValue(new Promise((resolve) => { release = resolve; }));
 
     const pull = sync.pullWorkspaceOnLogin();
+    sessionStorage.setItem('luminara_draft_chat_prompt_fixer', 'private draft');
     sync.clearLocalWorkspace();
     release(serverCopy(500, '{"name":"leaving account"}'));
 
     expect(await pull).toMatchObject({ ok: false });
+    expect(sessionStorage.getItem('luminara_draft_chat_prompt_fixer')).toBeNull();
     expect(localStorage.getItem(DNA)).toBeNull();
   });
 
   it('until this page has pulled, a push runs the pull instead of sending leftovers', async () => {
     localStorage.setItem(DNA, '{"name":"previous account"}');
     localStorage.setItem(META, JSON.stringify({ accountId: 'acct_old', baseVersion: 7 }));
+    sessionStorage.setItem('luminara_draft_chat_prompt_fixer', 'private draft');
     fetchWorkspace.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     expect(await sync.pullWorkspaceOnLogin()).toMatchObject({ ok: false });
 
@@ -176,6 +179,7 @@ describe('workspace sync by server version', () => {
 
     expect(fetchWorkspace).toHaveBeenCalledTimes(2);
     expect(putWorkspaceRemote).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('luminara_draft_chat_prompt_fixer')).toBeNull();
     expect(localStorage.getItem(DNA)).toBeNull();
   });
 

@@ -100,6 +100,7 @@ class ViewModelsTest {
                 override fun streamOracle(
                     question: String,
                     earlierTurns: List<OracleTurn>,
+                    attachment: String?,
                 ) = flow<OracleEvent> {
                     requests++
                     emit(OracleEvent.Partial("Draft"))

@@ -123,6 +123,7 @@ fun DashboardScreen(
     browserStatus: BrowserMeshStatus? = null,
     onRunAudit: (String?) -> Unit = {},
     onAskAbout: (String) -> Unit = {},
+    onOpenCrew: () -> Unit = {},
     onOpenMemory: () -> Unit = {},
     onOpenScout: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
@@ -148,6 +149,12 @@ fun DashboardScreen(
                 findings = state.findings,
                 onRecheck = { onRunAudit(latest.domain) },
             )
+            GhostPillButton(
+                text = "Audit another site",
+                onClick = { onRunAudit(null) },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "nav_tab_audit",
+            )
             FixQueue(
                 findings = state.findings.filter { it.domain == latest.domain && it.status != "done" }.take(3),
                 signedIn = isSignedIn,
@@ -159,9 +166,18 @@ fun DashboardScreen(
             )
         }
 
-        SectionHeader(title = "Your crew")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your crew", style = LuminaraTextStyles.HeadlineSerif)
+            androidx.compose.material3.TextButton(onClick = onOpenCrew) {
+                Text("View all six", color = LuminaraColors.GoldLight)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CrewShortcut(CrewBot.Oracle, "Ask", Modifier.weight(1f)) { onAskAbout("") }
+            CrewShortcut(CrewBot.Oracle, "Oracle", Modifier.weight(1f)) { onAskAbout("") }
             CrewShortcut(CrewBot.Scout, "Scout", Modifier.weight(1f), onOpenScout)
             CrewShortcut(CrewBot.Studio, "Studio", Modifier.weight(1f), onOpenStudio)
         }
@@ -235,7 +251,7 @@ private fun FirstRunHero(onRunAudit: () -> Unit) {
         "move",
         "Start with your website. See which crawlers can reach it and what to fix first.",
     )
-    FoundryButton(text = "Run Instant Audit", onClick = onRunAudit)
+    FoundryButton(text = "Run Instant Audit", onClick = onRunAudit, modifier = Modifier.testTag("nav_tab_audit"))
 }
 
 @Composable

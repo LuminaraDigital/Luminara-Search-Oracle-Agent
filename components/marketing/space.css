@@ -372,10 +372,14 @@ textarea.lx-field { resize: vertical; }
 .lx-crew { text-align: center; }
 .lx-crew-portrait {
   display: block;
-  width: min(100%, 48svh, 29rem);
+  width: min(100%, 39svh, 24rem);
   margin: auto;
   filter: drop-shadow(0 0 50px rgb(244 179 64 / 0.21));
 }
+@media (prefers-reduced-motion: no-preference) {
+  .lx-crew-portrait { animation: lx-float-crew 6s ease-in-out infinite; }
+}
+@keyframes lx-float-crew { 50% { transform: translateY(-8px) rotate(1deg); } }
 .lx-crew-picker {
   width: min(100%, 27rem);
   margin: auto;
@@ -384,7 +388,7 @@ textarea.lx-field { resize: vertical; }
   background: rgb(16 15 14 / 0.93);
   border: 1px solid rgb(239 217 174 / 0.24);
 }
-.lx-crew-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.25rem; }
+.lx-crew-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem; }
 .lx-crew-options button {
   border: 1px solid transparent;
   border-radius: 1rem;

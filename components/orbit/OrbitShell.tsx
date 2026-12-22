@@ -6,6 +6,7 @@ import { InstantAuditView, type InstantAuditOutcome } from '../audit/InstantAudi
 import { McpApprovalDialog } from '../settings/McpApprovalDialog';
 import type { AgentActivityEvent } from '../../services/agentCore/types';
 import type { BusinessDNA } from '../../types';
+import { CREW, type CrewMember } from '../../services/chat/crew';
 import { CrewMark } from './Crew';
 import { ClassicHome, StartForm, useStartForm } from './ClassicHome';
 import { CommandBar } from './CommandBar';
@@ -21,7 +22,7 @@ import { useWeekTiles, type WeekSync } from './WeekTiles';
 import { stageCrewStates, stepsDone, type WeekTile } from './orbitStage';
 import { useOrbitMotion } from './orbitMotion';
 import { telegramMotionFocus, type OrbitLaunch } from '../../services/orbit/orbitTelegram';
-import { CREW_STATE_WORDS, TEAMMATES, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
+import { CREW_STATE_WORDS, crewStates, hostOf, workLines, type AuditPhase, type TeammateId } from './orbitActivity';
 import { actionWording } from '../../services/orbit/actionWording';
 import { useActionRequests } from './useActionRequests';
 import { focusAskInput, useDesktopFocusAsk, useDesktopNeedsYou } from '../../services/orbit/desktopBridge';
@@ -42,7 +43,7 @@ export interface OrbitShellProps {
   dna: BusinessDNA | null;
   accountLabel: string | null;
   /** Open the classic workspace for this page view only (Orbit stays the default). */
-  onOpenClassic: (target: 'chat' | 'workspace') => void;
+  onOpenClassic: (target: 'chat' | 'workspace', member?: CrewMember) => void;
   /** Leave Orbit on this device (?orbit=1 brings it back). */
   onLeaveOrbit: () => void;
   onSignOut: () => void;
@@ -151,7 +152,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
         </button>
       )}
       <button type="button" className="ob-link" onClick={() => onOpenClassic('workspace')}>All tools</button>
-      <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>
+      {inTelegram && <button type="button" className="ob-link" onClick={onLeaveOrbit}>Switch to classic</button>}
       <button type="button" className="ob-link" onClick={onSignOut}>Log out</button>
     </>
   );
@@ -159,7 +160,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
 
   return (
     <div
-      className={`ob-app${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}${inTelegram ? ' ob-app--tg' : ''}`}
+      className={`ob-app${inTelegram ? '' : ' ob-app--workspace'}${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}${inTelegram ? ' ob-app--tg' : ''}`}
       {...(inTelegram ? { 'data-tg-focus': focus ?? 'none' } : {})}
     >
       <a className="ob-skip" href="#ob-main">Skip to content</a>
@@ -212,7 +213,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
           />
         )}
         {place === 'teammates' && (
-          <Teammates stage={stage} states={states} onAudit={() => setPlace('home')} onChat={() => onOpenClassic('chat')} />
+          <Teammates stage={stage} states={states} onAudit={() => setPlace('home')} onChat={member => onOpenClassic('chat', member)} />
         )}
         {place === 'inbox' && (
           <Inbox inbox={inbox} onReview={setReviewing} />
@@ -376,22 +377,27 @@ export const Home: React.FC<{
   );
 };
 
-const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates>; onAudit: () => void; onChat: () => void }> = ({ stage, states, onAudit, onChat }) => (
+const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates>; onAudit: () => void; onChat: (member: CrewMember) => void }> = ({ stage, states, onAudit, onChat }) => (
   <div className="ob-list-page">
     <h1 className="ob-serif">Teammates</h1>
     <ul className="ob-list">
-      {TEAMMATES.map((t) => (
-        <li key={t.id} className="ob-card ob-teammate">
-          <CrewMark id={t.id} name={t.name} state={states[t.id]} stage={stage} />
-          <div>
-            <h2>{t.name} <span className="ob-crew-state">· {CREW_STATE_WORDS[states[t.id]]}</span></h2>
-            <p className="ob-muted">{t.job}</p>
-          </div>
-          {t.id === 'auditor'
-            ? <button type="button" className="ob-btn" onClick={onAudit}>Audit a site</button>
-            : <button type="button" className="ob-btn" onClick={onChat}>Ask in chat</button>}
-        </li>
-      ))}
+      {CREW.map(member => {
+        const role = member.id === 'oracle' ? 'coach' : member.id === 'audit' ? 'auditor' : member.id === 'fixer' ? 'fixer' : null;
+        return (
+          <li key={member.id} className="ob-card ob-teammate">
+            {role
+              ? <CrewMark id={role} name={member.name} state={states[role]} stage={stage} />
+              : <img src={'/crew/' + member.id + '.webp'} alt="" width="48" height="48" />}
+            <div>
+              <h2>{member.name} {role && <span className="ob-crew-state">· {CREW_STATE_WORDS[states[role]]}</span>}</h2>
+              <p className="ob-muted">{member.task}</p>
+            </div>
+            {member.id === 'audit'
+              ? <button type="button" className="ob-btn" onClick={onAudit}>Audit a site</button>
+              : <button type="button" className="ob-btn" onClick={() => onChat(member)}>Ask in chat</button>}
+          </li>
+        );
+      })}
     </ul>
   </div>
 );

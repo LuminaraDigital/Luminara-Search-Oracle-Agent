@@ -391,6 +391,7 @@ data class ByokKeyBag(
         get() = groqKey.isNotBlank() || nimKey.isNotBlank() || geminiKey.isNotBlank()
 }
 
+@Serializable
 data class OracleTurn(
     val id: String,
     val question: String,
@@ -401,6 +402,7 @@ data class OracleTurn(
     val measurementStatus: String,
     val timestampMs: Long,
     val isReported: Boolean = false,
+    val speaker: String = "Oracle",
 )
 
 @Serializable

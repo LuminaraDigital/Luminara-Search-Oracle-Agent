@@ -65,12 +65,7 @@ interface LandingPageProps {
 const MCP_COMMAND =
   'claude mcp add --transport http luminara https://www.luminarasuite.com/api/mcp --header "Authorization: Bearer lm_live_YOUR_KEY"';
 
-const CREW = [
-  { id: 'oracle', name: 'Oracle', task: 'Ask a question and get one next step, with sources when available.' },
-  { id: 'audit', name: 'Audit', task: 'See which AI crawlers can reach your site and what to fix first.' },
-  { id: 'scout', name: 'Scout', task: 'Explore a new service or suburb page before investing in it.' },
-  { id: 'studio', name: 'Studio', task: 'Turn your notes and audit findings into an audio briefing on Android.' },
-] as const;
+import { CREW } from '../services/chat/crew';
 
 function CrewPreview() {
   const [selected, setSelected] = useState(0);
