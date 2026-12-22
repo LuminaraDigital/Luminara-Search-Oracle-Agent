@@ -2268,7 +2268,8 @@ const App: React.FC = () => {
 
           {atLimit && <p role="status" className="text-center text-sm text-gold-light">Chat limit reached. Select the limit above to change it.</p>}
           <ChatComposer
-            key={member.id}
+            key={JSON.stringify([appAuth.label, member.id])}
+            assistant={appAuth.authenticated && !inTelegram ? member : undefined}
             draftKey={'chat_prompt_' + member.id}
             onSendMessage={handleSendMessage}
             onVoiceToggle={toggleVoice}

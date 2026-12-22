@@ -23,7 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,7 +42,6 @@ import com.luminarasuite.app.core.designsystem.CrewBot
 import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraOrb
@@ -53,6 +52,7 @@ import com.luminarasuite.app.core.designsystem.ReportAiOutput
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.IdeaCard
 import com.luminarasuite.app.core.model.IdeaCreateRequest
 import com.luminarasuite.app.core.model.IdeaSummary
@@ -354,7 +354,7 @@ private fun IdeaForm(
             onValueChange = viewModel::updateIdea,
             placeholder = { Text("A suburb page that answers who sells homes here.", color = LuminaraColors.Ink3) },
             shape = RoundedCornerShape(16.dp),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier =
             Modifier
                 .fillMaxWidth()
@@ -367,7 +367,7 @@ private fun IdeaForm(
             onValueChange = viewModel::updateNiche,
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
         ChipStrip {
@@ -386,7 +386,7 @@ private fun IdeaForm(
             placeholder = { Text("competitor.com, another.com", color = LuminaraColors.Ink3) },
             shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
         FoundryButton(
@@ -500,7 +500,7 @@ private fun IdeaCardView(
 
 @Composable
 private fun ScoutExamples() {
-    var selected by rememberSaveable { mutableStateOf(0) }
+    var selected by rememberSaveable { mutableIntStateOf(0) }
     val examples = listOf(
         "Local services" to "Would a suburb guide help homeowners find an emergency plumber nearby?",
         "Software" to "Would a migration checklist help teams comparing two project tools?",

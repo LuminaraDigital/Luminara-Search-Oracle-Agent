@@ -102,7 +102,9 @@ internal fun CrewInbox(threads: Map<CrewBot, AskViewModel>, open: (CrewBot) -> U
 }
 
 @Composable
-internal fun ChatHeader(model: AskViewModel, state: AskUiState, onCrew: () -> Unit) {
+internal fun ChatHeader(model: AskViewModel, state: AskUiState, onCrew: () -> Unit, signedIn: Boolean) {
+    var routines by remember { mutableStateOf(false) }
+    if (signedIn && routines) CrewControls(model) { routines = false }
     var settings by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = ScreenGutter), verticalAlignment = Alignment.CenterVertically) {
         CrewPortrait(model.bot, 48.dp)
@@ -124,6 +126,12 @@ internal fun ChatHeader(model: AskViewModel, state: AskUiState, onCrew: () -> Un
                         "Signed-in chats keep 40 replies here. Clear to forget this thread.",
                     )
                     Text("Today · $used requests. Each mention uses one request. Your plan limits still apply.")
+                    if (signedIn) {
+                        TextButton(onClick = {
+                            settings = false
+                            routines = true
+                        }) { Text("Routines & images") }
+                    }
                     TextButton(onClick = model::cycleLimit) {
                         Text("Daily device limit · " + (history.limit.takeIf { it > 0 }?.toString() ?: "Off"))
                     }

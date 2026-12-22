@@ -341,7 +341,7 @@ fun AskScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ChatHeader(viewModel, state, onCrew)
+        ChatHeader(viewModel, state, onCrew, signedIn)
         Column(
             modifier =
             Modifier

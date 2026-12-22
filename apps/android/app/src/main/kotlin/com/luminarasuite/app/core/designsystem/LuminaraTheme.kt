@@ -356,7 +356,7 @@ fun FoundryButton(
 }
 
 @Composable
-fun FoundryFieldColors() =
+fun foundryFieldColors() =
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = LuminaraColors.Ink,
         unfocusedTextColor = LuminaraColors.Ink,

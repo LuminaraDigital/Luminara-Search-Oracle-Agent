@@ -21,6 +21,7 @@ export function ChatTranscript(props: {
 }
 
 export function ChatComposer(props: {
+  assistant?: import('../../services/chat/crew').CrewMember;
   draftKey?: string;
   onSendMessage: (text: string, opts?: { pasted?: boolean; attachment?: string }) => void;
   onVoiceToggle: () => void;

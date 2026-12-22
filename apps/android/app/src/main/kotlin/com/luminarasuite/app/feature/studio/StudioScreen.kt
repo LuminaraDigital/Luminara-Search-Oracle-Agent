@@ -65,7 +65,6 @@ import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
@@ -74,6 +73,7 @@ import com.luminarasuite.app.core.designsystem.ReportAiOutput
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.AudioOverview
 import com.luminarasuite.app.core.model.AudioOverviewTurn
 import com.luminarasuite.app.core.model.StudioSource
@@ -286,7 +286,7 @@ private fun AddNoteCard(onAdd: (String, String) -> Unit) {
             onValueChange = { body = it },
             placeholder = { Text("Paste research, a brief, or competitor copy", color = LuminaraColors.Ink3) },
             shape = RoundedCornerShape(16.dp),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier =
             Modifier
                 .fillMaxWidth()

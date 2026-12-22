@@ -1,3 +1,4 @@
+import { CrewControls } from './chat/CrewControls';
 import React, { useState, useEffect } from 'react';
 import { CREW, participants } from '../services/chat/crew';
 import { ICONS } from '../constants';
@@ -9,6 +10,7 @@ import { productTelemetry } from '../services/analytics/productTelemetry';
 import { mostlyPasted } from '../services/memory/memoryTrustLabels';
 
 interface InputBarProps {
+  assistant?: import('../services/chat/crew').CrewMember;
   draftKey?: string;
   /** `pasted` is true when at least half of the sent text came from paste events. */
   onSendMessage: (text: string, opts?: { pasted?: boolean; attachment?: string }) => void;
@@ -18,7 +20,7 @@ interface InputBarProps {
   mode: OracleMode;
 }
 
-const InputBar: React.FC<InputBarProps> = ({ draftKey = DRAFT_KEYS.CHAT_INPUT, onSendMessage, onVoiceToggle, isVoiceActive, isThinking, mode }) => {
+const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CHAT_INPUT, onSendMessage, onVoiceToggle, isVoiceActive, isThinking, mode }) => {
   const [inputValue, setInputValue] = useState(() => draftPersistenceService.getDraft(draftKey));
   const [showDraftNotice, setShowDraftNotice] = useState(() => draftPersistenceService.hasDraft(draftKey));
   const [attachment, setAttachment] = useState<string>();
@@ -62,7 +64,7 @@ const InputBar: React.FC<InputBarProps> = ({ draftKey = DRAFT_KEYS.CHAT_INPUT, o
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 pb-3 sm:pb-4 pt-1 sm:pt-2">
-      <div className="flex items-center gap-4 text-xs text-gold-light">
+      <div className="flex flex-wrap items-center gap-x-4 text-xs text-gold-light">
         <label className="cursor-pointer py-2 focus-within:ring-1">+ Add text file
           <input className="sr-only" type="file" accept="text/*,.md,.csv" disabled={isThinking} onChange={async event => {
             const file = event.target.files?.[0];
@@ -85,6 +87,7 @@ const InputBar: React.FC<InputBarProps> = ({ draftKey = DRAFT_KEYS.CHAT_INPUT, o
           <option value="" disabled>@ Crew</option>
           {CREW.map(bot => <option key={bot.id}>{bot.name}</option>)}
         </select>
+        {assistant && <CrewControls bot={assistant} attach={setAttachment} />}
         {attachment && <button onClick={() => setAttachment(undefined)}>Text attached · AI only · Remove</button>}
         {fileError && <span role="alert">{fileError}</span>}
       </div>

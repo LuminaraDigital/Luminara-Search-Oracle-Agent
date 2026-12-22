@@ -44,7 +44,6 @@ import com.luminarasuite.app.core.designsystem.CrewBot
 import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
@@ -57,6 +56,7 @@ import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.designsystem.auditIsClear
 import com.luminarasuite.app.core.designsystem.botAllowanceLabel
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.designsystem.probeBeacons
 import com.luminarasuite.app.core.designsystem.probeCaption
 import com.luminarasuite.app.core.designsystem.toneColor
@@ -387,7 +387,7 @@ fun AuditScreen(
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { startAudit() }),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier =
                 Modifier
                     .fillMaxWidth()

@@ -11,6 +11,7 @@ import com.luminarasuite.app.core.database.LuminaraDatabase
 import com.luminarasuite.app.core.database.wipeLocalWorkspace
 import com.luminarasuite.app.core.network.AppCheckTokens
 import com.luminarasuite.app.core.network.BrowserMeshGateway
+import com.luminarasuite.app.core.network.CrewApi
 import com.luminarasuite.app.core.network.DefaultBrowserMeshGateway
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
 import com.luminarasuite.app.core.network.DefaultOrbitRepository
@@ -48,6 +49,9 @@ class LuminaraApplication : Application() {
     lateinit var browserMesh: BrowserMeshGateway
         private set
 
+    lateinit var crewApi: CrewApi
+        private set
+
     lateinit var orbit: OrbitRepository
         private set
 
@@ -74,6 +78,7 @@ class LuminaraApplication : Application() {
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
         val api = retrofit.create(LuminaraApi::class.java)
+        crewApi = retrofit.create(CrewApi::class.java)
         orbit = DefaultOrbitRepository(retrofit.create(OrbitApi::class.java))
 
         val wsOkHttp =

@@ -39,7 +39,7 @@ private const val NETWORK_ERROR = 7
 private const val GMS_CANCELED = 16
 private const val SIGN_IN_CANCELLED = 12501
 
-private val STATUS_TOKEN = Regex("\\[(\\d{2,6})]|\\b(\\d{2,6}):")
+private val STATUS_TOKEN = Regex("""\[(\d{2,6})]|\b(\d{2,6}):""")
 private val EMAIL_IN_TEXT = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
 private val JWT = Regex("[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}")
 private val LONG_SECRET = Regex("[A-Za-z0-9_\\-]{40,}")

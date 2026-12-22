@@ -40,9 +40,9 @@ import com.luminarasuite.app.core.cards.OrbitResultCard
 import com.luminarasuite.app.core.cards.OrbitSuggestionCard
 import com.luminarasuite.app.core.designsystem.CrewBot
 import com.luminarasuite.app.core.designsystem.CrewHeader
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.OrbitColors
 import com.luminarasuite.app.core.designsystem.OrbitRadii
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.orbit.CrewState
 import com.luminarasuite.app.core.orbit.HomeFeed
 import com.luminarasuite.app.core.orbit.Teammate
@@ -121,7 +121,7 @@ private fun EmptyHome(onStartAudit: (String) -> Unit) {
                 shape = RoundedCornerShape(OrbitRadii.OrbitMd),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (domain.isNotBlank()) onStartAudit(domain.trim()) }),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier = Modifier.fillMaxWidth().testTag("orbit_domain_input"),
             )
             GoldButton(

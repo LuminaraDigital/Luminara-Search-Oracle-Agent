@@ -36,10 +36,10 @@ import com.luminarasuite.app.core.designsystem.CrewBot
 import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ObsidianBackdrop
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 
 /** First run asks one thing: which site. The first answer is the product, not a tour of it. */
 @Composable
@@ -83,7 +83,7 @@ fun WelcomeScreen(
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (host.isNotBlank()) onCheckSite(host) }),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier =
                 Modifier
                     .fillMaxWidth()
