@@ -1,6 +1,6 @@
 # Launchpad contracts
 
-Self-contained Hardhat project (Solidity 0.8.24, optimizer on, 200 runs). It is excluded from the root `tsconfig.json` and `eslint.config.js` and has its own `package.json`. Nothing here is imported by the app at build time.
+Self-contained Hardhat 3 project (Node.js 22.13+ or 24 LTS, ESM, generated bindings under `types/ethers-contracts` after compilation, Solidity 0.8.24, optimizer on, 200 runs). It is excluded from the root `tsconfig.json` and `eslint.config.js` and has its own `package.json`. Nothing here is imported by the app at build time.
 
 | Contract | Role |
 | --- | --- |
