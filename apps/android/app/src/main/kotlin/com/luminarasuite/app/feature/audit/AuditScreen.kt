@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -38,13 +39,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.auth.GuestTrial
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
-import com.luminarasuite.app.core.designsystem.LiveEyebrow
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.MeasurementStatusBadge
@@ -52,9 +52,11 @@ import com.luminarasuite.app.core.designsystem.PillChip
 import com.luminarasuite.app.core.designsystem.ProbeTone
 import com.luminarasuite.app.core.designsystem.ProbeWell
 import com.luminarasuite.app.core.designsystem.ScreenGutter
+import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.designsystem.auditIsClear
 import com.luminarasuite.app.core.designsystem.botAllowanceLabel
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.designsystem.probeBeacons
 import com.luminarasuite.app.core.designsystem.probeCaption
 import com.luminarasuite.app.core.designsystem.toneColor
@@ -346,6 +348,12 @@ fun AuditScreen(
     },
 ) {
     val state by viewModel.uiState.collectAsState()
+    val focus = LocalFocusManager.current
+    fun startAudit(domain: String? = null) {
+        focus.clearFocus()
+        if (!state.isLoading) viewModel.runAudit(domain)
+    }
+
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val beacons = probeBeacons(state.isLoading, state.report?.evaluation?.checks)
@@ -359,11 +367,12 @@ fun AuditScreen(
             .padding(horizontal = ScreenGutter, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LiveEyebrow("Instant Audit")
-        AccentHeadline(lead = "Will AI mention ", accent = "your brand", trail = "?")
-        Text(
-            text = "Paste your site. Get a plain answer, the evidence behind it, and one thing to fix this week.",
-            style = LuminaraTextStyles.Body,
+        CrewHeader(
+            CrewBot.Audit,
+            "Instant audit",
+            "Check your ",
+            "site",
+            "Find out what search engines and AI crawlers can read.",
         )
         auditUsageLine(quota)?.let { line ->
             Text(text = line, style = LuminaraTextStyles.Body, modifier = Modifier.testTag("audit_usage_line"))
@@ -377,8 +386,8 @@ fun AuditScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { viewModel.runAudit() }),
-                colors = FoundryFieldColors(),
+                keyboardActions = KeyboardActions(onGo = { startAudit() }),
+                colors = foundryFieldColors(),
                 modifier =
                 Modifier
                     .fillMaxWidth()
@@ -392,13 +401,13 @@ fun AuditScreen(
                     PillChip(
                         text = preset,
                         selected = false,
-                        onClick = { if (!state.isLoading) viewModel.runAudit(preset) },
+                        onClick = { startAudit(preset) },
                     )
                 }
             }
             FoundryButton(
                 text = if (state.isLoading) state.stage ?: "Reading live files" else "Run Instant Audit",
-                onClick = { viewModel.runAudit() },
+                onClick = { startAudit() },
                 enabled = !state.isLoading,
                 testTag = "run_audit_button",
             )
@@ -417,6 +426,17 @@ fun AuditScreen(
             }
         }
 
+        if (!state.isLoading && state.report == null) {
+            SectionHeader(title = "What you'll get")
+            WorkbenchCard {
+                EyebrowKicker("01   Access")
+                Text("Which crawlers your site allows.", style = LuminaraTextStyles.Body)
+                EyebrowKicker("02   Evidence")
+                Text("The files and pages behind each finding.", style = LuminaraTextStyles.Body)
+                EyebrowKicker("03   Next fix")
+                Text("A prioritized change you can check again.", style = LuminaraTextStyles.Body)
+            }
+        }
         PairedBrowserCheckCard(
             state = state.renderedCheck,
             onOpenBrowserVm = { url -> onOpenBrowserVm(url) },

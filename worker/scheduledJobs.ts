@@ -24,6 +24,7 @@ export type ScheduledJobName =
   | 'mcp_oauth_refresh_prune'
   | 'outcome_followup'
   | 'visibility_watch'
+  | 'crew_routines'
   | 'social_brief';
 
 export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
@@ -43,6 +44,7 @@ export const ALL_SCHEDULED_JOBS: readonly ScheduledJobName[] = [
   'mcp_oauth_refresh_prune',
   'outcome_followup',
   'visibility_watch',
+  'crew_routines',
   'social_brief',
 ];
 
@@ -89,7 +91,7 @@ const CRON_JOBS: Record<string, readonly ScheduledJobName[]> = {
     'outcome_followup',
     'visibility_watch',
   ],
-  [HOURLY_CRON]: ['social_brief'],
+  [HOURLY_CRON]: ['social_brief', 'crew_routines'],
 };
 
 /** RSI maintenance runs on the daily trigger, and only on Monday UTC. */

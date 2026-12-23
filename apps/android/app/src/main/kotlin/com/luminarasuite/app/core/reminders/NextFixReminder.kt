@@ -1,6 +1,7 @@
 package com.luminarasuite.app.core.reminders
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -38,7 +40,7 @@ object NextFixReminder {
         context: Context,
         enabled: Boolean,
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ENABLED, enabled) }
         val work = WorkManager.getInstance(context)
         if (enabled) {
             createChannel(context)
@@ -51,6 +53,7 @@ object NextFixReminder {
             )
         } else {
             work.cancelUniqueWork(WORK_NAME)
+            context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
     }
 
@@ -60,9 +63,11 @@ object NextFixReminder {
             PackageManager.PERMISSION_GRANTED
 
     private fun createChannel(context: Context) {
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Weekly next fix", NotificationManager.IMPORTANCE_DEFAULT),
-        )
+        val channel =
+            NotificationChannel(CHANNEL_ID, "Weekly next fix", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
     fun post(
@@ -77,12 +82,22 @@ object NextFixReminder {
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+        // What shows on the lock screen: no domain, no finding title, nothing private to read.
+        val publicVersion =
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle("Luminara")
+                .setContentText("Your weekly reminder is ready")
+                .build()
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle("This week's next fix")
                 .setContentText(title)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(title))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

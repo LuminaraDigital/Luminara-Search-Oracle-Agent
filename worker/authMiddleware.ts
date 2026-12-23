@@ -98,6 +98,7 @@ export type ProtectedRouteSpec = {
  * Protected application API routes that require verified user identity.
  */
 export const PROTECTED_API_ROUTES: ProtectedRouteSpec[] = [
+  { pattern: /^\/crew\// },
   { pattern: /^\/workspace$/, methods: ['GET', 'PUT'] },
   { pattern: /^\/enterprise\/audit-logs$/, methods: ['GET'] },
   // Trust Network. /trust/receipts/:id GET and /trust/keys are public reads (handler enforces visibility).

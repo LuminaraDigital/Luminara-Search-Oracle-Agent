@@ -62,12 +62,12 @@ val releaseKeystore: File =
 
 android {
   namespace = "com.luminarasuite.app"
-  compileSdk = 37
+  compileSdk { version = release(37) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.luminarasuite.app"
     minSdk = 26
-    targetSdk = 36
+    targetSdk = 37
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -1,4 +1,6 @@
+import { CrewControls } from './chat/CrewControls';
 import React, { useState, useEffect } from 'react';
+import { CREW, participants } from '../services/chat/crew';
 import { ICONS } from '../constants';
 import { OracleMode } from '../types';
 import { liveVoiceAvailable } from '../services/live/voiceAvailable';
@@ -8,17 +10,21 @@ import { productTelemetry } from '../services/analytics/productTelemetry';
 import { mostlyPasted } from '../services/memory/memoryTrustLabels';
 
 interface InputBarProps {
+  assistant?: import('../services/chat/crew').CrewMember;
+  draftKey?: string;
   /** `pasted` is true when at least half of the sent text came from paste events. */
-  onSendMessage: (text: string, opts?: { pasted?: boolean }) => void;
+  onSendMessage: (text: string, opts?: { pasted?: boolean; attachment?: string }) => void;
   onVoiceToggle: () => void;
   isVoiceActive: boolean;
   isThinking: boolean;
   mode: OracleMode;
 }
 
-const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoiceActive, isThinking, mode }) => {
-  const [inputValue, setInputValue] = useState(() => draftPersistenceService.getDraft(DRAFT_KEYS.CHAT_INPUT));
-  const [showDraftNotice, setShowDraftNotice] = useState(() => draftPersistenceService.hasDraft(DRAFT_KEYS.CHAT_INPUT));
+const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CHAT_INPUT, onSendMessage, onVoiceToggle, isVoiceActive, isThinking, mode }) => {
+  const [inputValue, setInputValue] = useState(() => draftPersistenceService.getDraft(draftKey));
+  const [showDraftNotice, setShowDraftNotice] = useState(() => draftPersistenceService.hasDraft(draftKey));
+  const [attachment, setAttachment] = useState<string>();
+  const [fileError, setFileError] = useState('');
   const [pastedChars, setPastedChars] = useState(0);
 
   useEffect(() => {
@@ -34,16 +40,22 @@ const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoi
     setInputValue(val);
     // A cleared box starts a new message, so earlier pastes no longer count.
     if (!val) setPastedChars(0);
-    draftPersistenceService.setDraft(DRAFT_KEYS.CHAT_INPUT, val);
+    draftPersistenceService.setDraft(draftKey, val);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (participants(inputValue, CREW[0]).length > 3) {
+      setFileError('Choose up to three assistants in a single question.');
+      return;
+    }
+    setFileError('');
     if (inputValue.trim() && !isThinking) {
       const text = inputValue.trim();
-      draftPersistenceService.clearDraft(DRAFT_KEYS.CHAT_INPUT);
+      draftPersistenceService.clearDraft(draftKey);
       productTelemetry.recordFirstValue('chat');
-      onSendMessage(text, { pasted: mostlyPasted(pastedChars, text) });
+      onSendMessage(text, { pasted: mostlyPasted(pastedChars, text), attachment });
+      setAttachment(undefined);
       setInputValue('');
       setPastedChars(0);
       setShowDraftNotice(false);
@@ -52,6 +64,33 @@ const InputBar: React.FC<InputBarProps> = ({ onSendMessage, onVoiceToggle, isVoi
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 pb-3 sm:pb-4 pt-1 sm:pt-2">
+      <div className="flex flex-wrap items-center gap-x-4 text-xs text-gold-light">
+        <label className="cursor-pointer py-2 focus-within:ring-1">+ Add text file
+          <input className="sr-only" type="file" accept="text/*,.md,.csv" disabled={isThinking} onChange={async event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            setFileError('');
+            if (file.size > 16000) return setFileError('Choose a text file under 4,000 characters.');
+            try {
+              const text = await file.text();
+              if (!text.trim() || text.length > 4000 || text.includes('\0')) return setFileError('Choose plain text up to 4,000 characters.');
+              setAttachment(text);
+            } catch { setFileError('Could not read the file.'); }
+          }} />
+        </label>
+        <select aria-label="Mention a teammate" disabled={isThinking} className="bg-black text-gold-light" value="" onChange={event => {
+          const next = (inputValue + ' @' + event.target.value + ' ').trimStart();
+          setInputValue(next);
+          draftPersistenceService.setDraft(draftKey, next);
+        }}>
+          <option value="" disabled>@ Crew</option>
+          {CREW.map(bot => <option key={bot.id}>{bot.name}</option>)}
+        </select>
+        {assistant && <CrewControls bot={assistant} attach={setAttachment} />}
+        {attachment && <button onClick={() => setAttachment(undefined)}>Text attached · AI only · Remove</button>}
+        {fileError && <span role="alert">{fileError}</span>}
+      </div>
       <form 
         onSubmit={handleSubmit}
         className={`glass-morphism rounded-[24px] p-2 flex items-center gap-2 transition-all duration-700 shadow-2xl relative overflow-hidden ${

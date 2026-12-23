@@ -129,6 +129,7 @@ import { handleLlmCrawlerRoute } from './llmCrawlerRoute';
 import { handleProbeCrawlRoute } from './probeCrawlRoute';
 import { declaredKeysOf, handleMcpRequest, listMcpToolCatalogue } from './mcpServer';
 import { actionTypeForRequest } from './mcpActionMap';
+import { crewRoute, runCrewTick } from './crewProfiles';
 import { getBudgetStatus, upsertBudgetPolicy, approveBudgetResume } from './budgets';
 import {
   listActionRequests,
@@ -2165,6 +2166,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return withCors(handleDeployReadbackRoute(request, env));
   }
 
+  if (path.startsWith('/crew/')) {
+    const who = identifiedForRequest(request) ?? await identify(request, env);
+    if (who.error || !who.user) return withCors(json({ error: 'Sign in to manage your crew.' }, 401));
+    const response = await crewRoute(request, env, ctx, billingId(who.user), path.slice('/crew/'.length));
+    response.headers.set('Cache-Control', 'private, no-store');
+    return withCors(response);
+  }
+
   // Budget policy self-service (spec 0014). Authz: the caller's own account
   // only; routes are registered in PROTECTED_API_ROUTES so the universal
   // guard authenticates before these handlers run, and identify() re-checks.
@@ -3132,6 +3141,7 @@ const handler = {
           .catch((err) => console.error('[Recovery] scheduled sweep failed', err)),
       );
     }
+    if (jobs.includes('crew_routines')) ctx.waitUntil(runCrewTick(env, controller.scheduledTime));
     if (jobs.includes('project_monitor')) {
       const scheduledAt = controller.scheduledTime;
       ctx.waitUntil(

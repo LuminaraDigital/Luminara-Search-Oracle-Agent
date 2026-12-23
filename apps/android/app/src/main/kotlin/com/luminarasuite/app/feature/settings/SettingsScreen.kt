@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -46,13 +45,14 @@ import com.luminarasuite.app.core.auth.sameSignInEmail
 import com.luminarasuite.app.core.auth.signUpMayBeExistingAccount
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.MeasurementStatusBadge
 import com.luminarasuite.app.core.designsystem.ScreenGutter
+import com.luminarasuite.app.core.designsystem.SecretField
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.BrowserMeshStatus
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.QuotaStatus
@@ -510,20 +510,10 @@ private fun AccountSection(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 shape = RoundedCornerShape(16.dp),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier = Modifier.fillMaxWidth().testTag("settings_email_input"),
             )
-            OutlinedTextField(
-                value = state.passwordInput,
-                onValueChange = viewModel::updatePassword,
-                label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                shape = RoundedCornerShape(16.dp),
-                colors = FoundryFieldColors(),
-                modifier = Modifier.fillMaxWidth().testTag("settings_password_input"),
-            )
+            SecretField(state.passwordInput, viewModel::updatePassword, "Password", "settings_password_input")
             FoundryButton(
                 text = "Sign in",
                 onClick = viewModel::signIn,
@@ -666,7 +656,7 @@ private fun PrivacyAndLegalSection(
                 label = { Text("Type DELETE to erase this account") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier = Modifier.fillMaxWidth().testTag("delete_confirm_input"),
             )
             OutlinedButton(
@@ -681,33 +671,13 @@ private fun PrivacyAndLegalSection(
     }
 }
 
-@Composable
-private fun SecretField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    testTag: String? = null,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        shape = RoundedCornerShape(16.dp),
-        colors = FoundryFieldColors(),
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-    )
-}
-
 private fun openCustomTab(
     context: Context,
     url: String,
 ) {
-    runCatching {
+    try {
         CustomTabsIntent.Builder().build().launchUrl(context, url.toUri())
+    } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "No browser available.", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

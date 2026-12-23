@@ -30,6 +30,9 @@ naming:
     active: false
 
 style:
+  StringShouldBeRawString:
+    # Generated constants use escaped lines for exact cross-platform byte parity.
+    excludes: ['**/CrewPrompts.kt']
   MagicNumber:
     # Off for HTTP status codes (200..299, 404), AES key sizes (128, 256),
     # and Compose layout constants.

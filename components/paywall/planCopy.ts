@@ -10,6 +10,11 @@ export const PLAN_CARD_BADGE = 'Recommended';
 /** Checkout title. Plans have domain and feature caps, so this cannot say unlimited. */
 export const PAYWALL_HEADLINE = 'Pick the plan that fits your sites';
 
+export function paywallMessage(reason: string | null, spent: boolean): string {
+  if (reason) return reason;
+  return spent ? 'You have used today’s free requests.' : 'Compare plans and included features.';
+}
+
 export type PlanBullet = { included: boolean; text: string };
 
 /** Same sentence as Settings: keys on this device, no sign-in required. */

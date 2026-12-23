@@ -108,7 +108,7 @@ describe('ORBIT_STAGE flag', () => {
 
 describe('stage speech and state come only from real state', () => {
   it('idle: Auditor invites, nobody else speaks; no progress', () => {
-    expect(stageSpeech([], 'idle', 0)).toEqual({ auditor: 'Give me your website and I will start.' });
+    expect(stageSpeech([], 'idle', 0)).toEqual({ auditor: 'Send a link.' });
     expect(stepsDone([], 'idle')).toBe(0);
   });
 
@@ -148,7 +148,7 @@ describe('stage speech and state come only from real state', () => {
 
   it('the live region names every teammate, its state in words, and what it said', () => {
     const none = { pendingCount: 0, handoff: null, phase: 'running' as const };
-    expect(stageLiveLine({ ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Coach, resting.');
+    expect(stageLiveLine({ ...resting, auditor: 'working' }, none)).toBe('Auditor, working. Fixer, resting. Oracle, resting.');
     expect(stageLiveLine({ ...resting, fixer: 'needs' }, { ...none, pendingCount: 2 })).toContain('Fixer, needs you, 2 waiting.');
     expect(stageLiveLine(resting, { ...none, handoff: { id: 'x', from: 'auditor', to: 'fixer' } })).toContain('Auditor handed over to Fixer.');
     expect(stageLiveLine(resting, { ...none, phase: 'report' })).toContain('The report is ready.');
@@ -584,14 +584,12 @@ describe('Calm mode and motion', () => {
 });
 
 describe('characters', () => {
-  it('stage eyes are slits and crescents, different per character, never round dots', async () => {
+  it('stage characters use the shared crew portraits', async () => {
     const { CrewMark } = await import('../components/orbit/Crew');
     const html = (id: TeammateId) => renderToStaticMarkup(createElement(CrewMark, { id, name: id, state: 'resting', stage: true }));
-    expect(html('auditor')).toMatch(/<rect[^>]*class="ob-eye"/);
-    expect(html('fixer')).toContain('M17 21.2 L22.4 23.4');
-    expect(html('coach')).toContain('Q20.3 20.2');
-    for (const id of ['auditor', 'fixer', 'coach'] as const) expect(html(id)).not.toMatch(/<circle[^>]*class="ob-eye/);
-    expect(new Set(['auditor', 'fixer', 'coach'].map((id) => html(id as TeammateId).match(/<(?:rect|path)[^>]*ob-eye[^>]*>/g)?.join('|'))).size).toBe(3);
+    expect(html('auditor')).toContain('/crew/audit.webp');
+    expect(html('fixer')).toContain('/crew/fixer.webp');
+    expect(html('coach')).toContain('/crew/oracle.webp');
   });
 
   it('every state keeps an accessible name in words; needs-you names the count; the word dot is never used', async () => {
@@ -608,10 +606,10 @@ describe('characters', () => {
     for (const file of ['Crew.tsx', 'Stage.tsx', 'orbitStage.ts']) expect(readFileSync(`components/orbit/${file}`, 'utf8')).not.toMatch(/\bdots?\b/i);
   });
 
-  it('without the stage the mark is exactly the TM1 mark', async () => {
+  it('the same artwork appears without stage motion', async () => {
     const { CrewMark } = await import('../components/orbit/Crew');
     const html = renderToStaticMarkup(createElement(CrewMark, { id: 'auditor', name: 'Auditor', state: 'working' }));
-    expect(html).toContain('width="2.6" height="6"');
+    expect(html).toContain('/crew/audit.webp');
     expect(html).not.toContain('ob-crew--auditor');
     expect(html).not.toContain('ob-eye-line');
   });
@@ -658,9 +656,9 @@ describe('typing, flight and flag-off cost', () => {
     expect(css).toMatch(/\.ob-chips \{ flex-wrap: nowrap; overflow-x: auto/);
     // The week tiles are Home's at every width: nothing hides them on wide screens any more.
     expect(css).not.toMatch(/\.ob-week-home \{[^}]*display: none/);
-    // Phones: the stage is capped to about a third of the screen so the page and the bar fit under it.
+    // Short Telegram windows need room for the crew and speech above the horizon.
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
-    expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; height: min\(26dvh, 220px\)/);
+    expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; min-height: min\(26dvh, 220px\)/);
     // The stage has no first-audit card of its own any more: the command bar is the audit field, at a full-height target.
     expect(css).not.toContain('.ob-start');
     expect(phone).toMatch(/\.ob-command--first \.ob-pill input, \.ob-command--first \.ob-send \{ min-height: 48px; \}/);
@@ -679,11 +677,11 @@ describe('stage rendering', () => {
     const html = renderToStaticMarkup(createElement(Stage, { ...props, speech: stageSpeech([], 'idle', 0) }));
     expect(html).toContain('ob-planet');
     expect(html).toContain('Acme');
-    expect(html).toContain('Give me your website and I will start.');
+    expect(html).toContain('Send a link.');
     expect(html).not.toContain('ob-stage-numeral');
     expect(html).not.toContain('ob-comet');
     expect(html).toContain('role="status"');
-    expect(html).toContain('Coach, resting.');
+    expect(html).toContain('Oracle, resting.');
   });
 
   it('running with a real hand-off draws the comet once; Calm mode or no hand-off draws none', async () => {

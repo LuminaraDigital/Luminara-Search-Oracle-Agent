@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CrewHome } from '../chat/CrewHome';
 import { HONEST_VISIBILITY_PROMISE } from '../../services/marketing/engineCoverage';
 import { AppView, BusinessDNA } from '../../types';
 import { ICONS } from '../../constants';
@@ -23,6 +24,7 @@ import { AUDIT_ACTIVITY_EVENT } from '../../services/audit/auditActivity';
 import { labsVisible } from '../../services/ui/labsAccess';
 
 interface DashboardViewProps {
+  crew?: Pick<React.ComponentProps<typeof CrewHome>, 'choose' | 'disabled'>;
   onNavigate: (view: AppView) => void;
   dna: BusinessDNA | null;
   onClearDNA?: () => void;
@@ -54,7 +56,7 @@ type Door = {
  * Level 4 home: three primary doors only (Ask / Audit / Memory).
  * Secondary and Labs surfaces stay reachable from More tools / Omnibar when needed.
  */
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, advancedUi = false, signedIn = false }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, crew, dna, advancedUi = false, signedIn = false }) => {
   const telemetrySummary = productTelemetry.getSummary();
   const completedSteps = telemetrySummary.completedOnboardingSteps || [];
   const [auditCount, setAuditCount] = useState(() => auditCountFromStorage());
@@ -227,7 +229,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
   ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 animate-in fade-in duration-700">
+    <div className="w-full max-w-5xl mx-auto px-4 py-5 motion-safe:animate-in motion-safe:fade-in duration-500">
+      {crew ? <CrewHome {...crew} domain={homeDomain} audit={() => onNavigate(AppView.INSTANT_AUDIT)} /> : (
       <div className="mb-8 mkt-chassis p-6 sm:p-7">
         <span aria-hidden className="pointer-events-none absolute -top-px -left-px h-2.5 w-2.5 border-t-2 border-l-2 border-[var(--color-accent)]" />
         <span aria-hidden className="pointer-events-none absolute -top-px -right-px h-2.5 w-2.5 border-t-2 border-r-2 border-[var(--color-accent)]" />
@@ -252,11 +255,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
         </p>
       </div>
 
+      )}
       <VisibilityRetentionCard signedIn={signedIn} onNavigate={onNavigate} plainLanguage={!advancedUi} />
       {advancedUi && <DreamingDashboardCard domain={homeDomain} onNavigate={onNavigate} />}
 
       {/* Zero-audit home primary CTA strip */}
-      {shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
+      {!crew && shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
 
       <WorkspaceClientsCard signedIn={signedIn} />
       <AgencyPortfolio signedIn={signedIn} />

@@ -178,7 +178,8 @@ describe('the top bar is one row', () => {
     expect(html).toContain('aria-expanded="false" aria-controls="ob-account-actions">Account</button>');
     const actions = html.slice(html.indexOf('id="ob-account-actions"'), html.indexOf('</aside>'));
     expect(actions).toMatch(/<button type="button" role="switch" aria-checked="false" class="ob-link ob-calm">Calm mode: off<\/button>/);
-    for (const label of ['All tools', 'Switch to classic', 'Log out']) expect(actions, label).toContain(`>${label}</button>`);
+    expect(actions).not.toContain('Switch to classic');
+    for (const label of ['All tools', 'Log out']) expect(actions, label).toContain(`>${label}</button>`);
     // Closed is the starting state: nothing marks the list as open.
     expect(html).not.toContain('ob-account-actions--open');
   });

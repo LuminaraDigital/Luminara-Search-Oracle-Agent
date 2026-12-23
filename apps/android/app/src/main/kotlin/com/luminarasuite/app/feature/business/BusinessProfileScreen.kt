@@ -21,12 +21,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.BusinessDna
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,7 +154,7 @@ private fun ProfileField(
         onValueChange = onChange,
         label = { Text(label) },
         shape = RoundedCornerShape(16.dp),
-        colors = FoundryFieldColors(),
+        colors = foundryFieldColors(),
         modifier = Modifier.fillMaxWidth().testTag(testTag),
     )
 }

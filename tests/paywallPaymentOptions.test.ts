@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { paywallMessage } from '../components/paywall/planCopy';
 import {
   effectiveTab,
   formatEngineList,
@@ -141,5 +142,13 @@ describe('isFreeEngineConfigured', () => {
     expect(isFreeEngineConfigured({ ok: true, providers: { groq: true } })).toBe(true);
     expect(isFreeEngineConfigured({ ok: true, providers: { groq: false } })).toBe(false);
     expect(isFreeEngineConfigured({ ok: false, providers: { groq: true } })).toBe(false);
+  });
+});
+
+describe('plan entry message', () => {
+  it('only announces exhaustion for a spent allowance and respects an explicit reason', () => {
+    expect(paywallMessage('', false)).toBe('Compare plans and included features.');
+    expect(paywallMessage(null, true)).toContain('used today');
+    expect(paywallMessage('Add a workspace', false)).toBe('Add a workspace');
   });
 });

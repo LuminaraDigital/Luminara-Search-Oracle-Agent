@@ -1,15 +1,16 @@
 import type { HardhatUserConfig } from "hardhat/config";
-import "@nomicfoundation/hardhat-toolbox";
+import toolbox from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
 
 // Secrets come from env only. Never hardcode keys.
 const PRIVATE_KEY = process.env.DEPLOYER_PRIVATE_KEY;
 const accounts = PRIVATE_KEY ? [PRIVATE_KEY] : [];
 
 function net(envVar: string, fallbackUrl: string, chainId: number) {
-  return { url: process.env[envVar] || fallbackUrl, chainId, accounts };
+  return { type: "http" as const, url: process.env[envVar] || fallbackUrl, chainId, accounts };
 }
 
 const config: HardhatUserConfig = {
+  plugins: [toolbox],
   solidity: {
     version: "0.8.24",
     settings: { optimizer: { enabled: true, runs: 200 } },
