@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { isInTelegram, getTelegramUserUnsafe, payWithStars, haptic } from '../../services/telegram/tma';
 import { isDesktopSurface } from '../../services/desktop/desktopShell';
 import { telegramAuth, createStarsInvoice, activateLicenseKey, fetchQuotaStatus, getServerHealthSync, type TelegramSession } from '../../services/apiClient';
+import { subscribePlan } from '../../services/plans/quotaSnapshot';
 import { TELEGRAM_MINI_APP_URL, isTonAvailable } from '../paywall/paymentOptions';
 import { CHECKOUT_TERM_LINE, TELEGRAM_STARS_HANDOFF } from '../paywall/planCopy';
 import { lazyWithReload } from '../../utils/lazyWithReload';
@@ -153,17 +154,24 @@ export const TelegramAccountBody: React.FC<TelegramAccountPanelProps> = ({
   const inDesktop = isDesktopSurface(inTg);
   const tonOpen = !inTg && isTonAvailable(getServerHealthSync());
 
+  const refreshId = React.useRef(0);
   const refresh = async () => {
+    const id = ++refreshId.current;
     try {
       const result = await telegramAuth();
-      setSession(result.status === 'ok' ? result.session : null);
+      if (id === refreshId.current) setSession(result.status === 'ok' ? result.session : null);
     } catch {
-      setSession(null);
+      if (id === refreshId.current) setSession(null);
     }
   };
 
   useEffect(() => {
-    if (inTg) refresh();
+    if (!inTg) return;
+    const unsubscribe = subscribePlan(refresh);
+    return () => {
+      unsubscribe();
+      refreshId.current++;
+    };
   }, [inTg]);
 
   const subscribe = async (planId: string) => {
