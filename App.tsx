@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { OracleMode, Message, AppView, BusinessDNA, LAB_VIEWS } from './types';
 import { getAnswerDepth, setAnswerDepth } from './services/audit/answerDepth';
 import { toChatHistory } from './services/chat/messages';
-import { ASK_SITE_REPLY, shouldAskForSite } from './services/chat/askSiteCheck';
-import { readLastBoardDomain } from './services/audit/findingBoardService';
+import { ASK_SITE_REPLY } from './services/chat/askSiteCheck';
+import { useAskSiteCheck } from './hooks/useAskSiteCheck';
 import { addStreamChunk, completeReply, newStreamedReply, showReplyProgress, type ReplyEffects } from './services/chat/streamedReply';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Button } from './components/ui/Button';
@@ -43,7 +43,7 @@ import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } fr
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
 import { useGatewayApproval } from './components/gateway/GatewayApprovalCard';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
-import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
+import { PhoneJumpLink, PhoneToolLink } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
 import { entitlementsFor } from './services/plans/planEntitlements';
 import { createOracleTurnCollector, useOracleAgent } from './hooks/useOracleAgent';
@@ -420,8 +420,6 @@ const App: React.FC = () => {
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [_isSearching, setIsSearching] = useState(false);
   const [agentStep, setAgentStep] = useState<string | null>(null);
-  // The app has asked which site this chat is about. It asks once, then lets the question through.
-  const askedForSiteRef = useRef(false);
   const [_progress, setProgress] = useState(0);
   const [activeTool, setActiveTool] = useState<{ name: string; stage: string; output?: string } | null>(null);
   const [_headerSearch, setHeaderSearch] = useState('');
@@ -430,6 +428,10 @@ const App: React.FC = () => {
   logoutRef.current = logoutToLanding;
   const { requestConfirm, confirmModal } = useConfirm();
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
+  const openFromSuiteMenu = (next: AppView) => {
+    setView(next);
+    setShowSuiteMenu(false);
+  };
   const moreBtnContainerRef = useRef<HTMLDivElement>(null);
   const [suiteMenuPos, setSuiteMenuPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -765,6 +767,12 @@ const App: React.FC = () => {
   }, [view]);
 
   const oracleAgent = useOracleAgent({ authenticated: appAuth.authenticated, setMessages });
+  const { resolveProjectId } = oracleAgent;
+  const hasProject = useCallback(
+    async () => appAuth.authenticated && Boolean(await resolveProjectId()),
+    [appAuth.authenticated, resolveProjectId],
+  );
+  const { asksWhichSite, reset: resetAskSite } = useAskSiteCheck({ profileNamed: Boolean(dna?.name), hasProject });
 
   const handleSendMessage = useCallback(async (content: string, opts: SendOptions = {}) => {
     if (isThinking || !content.trim()) return;
@@ -783,15 +791,7 @@ const App: React.FC = () => {
 
     // No site known and none in the question: ask which site here, before any metered call, so a
     // "which site?" reply never costs an Ask question. Once per chat; a resend goes to the model.
-    const mayAskForSite =
-      !opts.skipSearch &&
-      !opts.continueAfterAction &&
-      shouldAskForSite({ content, priorMessages: messages.length, alreadyAsked: askedForSiteRef.current });
-    const siteKnown = async () =>
-      Boolean(dna?.name || readLastBoardDomain()) ||
-      (appAuth.authenticated && Boolean(await oracleAgent.resolveProjectId()));
-    if (mayAskForSite && !(await siteKnown())) {
-      askedForSiteRef.current = true;
+    if (!opts.skipSearch && !opts.continueAfterAction && (await asksWhichSite(content, messages.length))) {
       setMessages((prev) => [
         ...prev,
         userMsg,
@@ -997,7 +997,7 @@ const App: React.FC = () => {
       setProgress(0);
       setHeaderSearch('');
     }
-  }, [mode, isThinking, dna, view, messages, setView, appAuth.authenticated, oracleAgent]);
+  }, [mode, isThinking, dna, view, messages, setView, appAuth.authenticated, oracleAgent, asksWhichSite]);
 
   const handleDecideAction = useCallback(
     (messageId: string, actionId: string, approved: boolean) =>
@@ -1024,11 +1024,11 @@ const App: React.FC = () => {
         variant: 'danger',
       },
       () => {
-        askedForSiteRef.current = false;
+        resetAskSite();
         setMessages([]);
       },
     );
-  }, [messages.length, requestConfirm]);
+  }, [messages.length, requestConfirm, resetAskSite]);
 
   const toggleVoice = useCallback(async () => {
     if (!liveServiceRef.current) return;
@@ -1636,10 +1636,8 @@ const App: React.FC = () => {
                   </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
                   <SuiteMenuHeading>Audit</SuiteMenuHeading>
-                  <PhoneToolLinks
-                    onOpen={(next) => { setView(next); setShowSuiteMenu(false); }}
-                    onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
-                  />
+                  <PhoneToolLink view={AppView.INSTANT_AUDIT} onOpen={openFromSuiteMenu} />
+                  <PhoneJumpLink onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }} />
                   <button
                     type="button"
                     onClick={() => { setView(AppView.IDEA_SCOUT); setShowSuiteMenu(false); }}
@@ -1690,6 +1688,7 @@ const App: React.FC = () => {
                     <span>Business profile</span>
                   </button>
                   <SuiteMenuHeading>Ask</SuiteMenuHeading>
+                  <PhoneToolLink view={AppView.ORACLE_AGENT} onOpen={openFromSuiteMenu} />
                   <button
                     type="button"
                     onClick={() => { setView(AppView.NOTEBOOK); setShowSuiteMenu(false); }}

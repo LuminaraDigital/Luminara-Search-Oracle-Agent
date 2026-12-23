@@ -59,6 +59,10 @@ export function ReplayTourButton({ onDone, goToAudit }: { onDone: () => void; go
   );
 }
 
+function headerBottom(): number {
+  return document.querySelector('[data-testid="app-header"]')?.getBoundingClientRect().bottom ?? 0;
+}
+
 export function FirstRunTour({ signedInWeb, running = false }: { signedInWeb: boolean; running?: boolean }) {
   const web = signedInWeb && !isInTelegram();
   const [flag, setFlag] = useState<TourFlag>(() => readTourFlag());
@@ -149,13 +153,17 @@ export function FirstRunTour({ signedInWeb, running = false }: { signedInWeb: bo
   }, [step, flag, anchors]);
 
   const waiting = tourIsWaiting({ signedInWeb: web, flag, anchors });
+  // The card sits at the bottom unless its target is low on screen. Then it goes just under the
+  // app header, measured, so it never covers it on any screen size.
+  const cardTop = box != null && box.top > window.innerHeight * 0.55 ? headerBottom() + 12 : null;
   if (typeof document === 'undefined') return null;
   if (waiting) {
     return createPortal(
       <div
         role="status"
         aria-live="polite"
-        className={`fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl ${box != null && box.top > window.innerHeight * 0.55 ? 'top-[calc(env(safe-area-inset-top,0px)+4.75rem)]' : 'bottom-3'} left-3`}
+        className={`fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl ${cardTop == null ? 'bottom-3' : ''} left-3`}
+        style={cardTop == null ? undefined : { top: cardTop }}
       >
         <p className="text-[11px] font-semibold tracking-wide text-gold-light">{progressLabel(2)}</p>
         <p className="mt-1 text-sm leading-relaxed text-gray-200">Waiting for your result.</p>
@@ -200,7 +208,8 @@ export function FirstRunTour({ signedInWeb, running = false }: { signedInWeb: bo
         tabIndex={-1}
         data-tour-step={step}
         data-tour-blocks-primary="false"
-        className={`pointer-events-auto fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl outline-none focus-visible:ring-2 focus-visible:ring-gold ${box != null && box.top > window.innerHeight * 0.55 ? 'top-[calc(env(safe-area-inset-top,0px)+4.75rem)]' : 'bottom-3'} left-3`}
+        className={`pointer-events-auto fixed z-[90] w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(14rem,38dvh)] overflow-y-auto rounded-2xl border border-gold/50 bg-black p-3 text-gray-100 shadow-2xl outline-none focus-visible:ring-2 focus-visible:ring-gold ${cardTop == null ? 'bottom-3' : ''} left-3`}
+        style={cardTop == null ? undefined : { top: cardTop }}
       >
         <p className="text-[11px] font-semibold tracking-wide text-gold-light">{progressLabel(step)}</p>
         <h2 id="first-run-tour-title" className="mt-1 text-base font-semibold text-white">{copy.title}</h2>

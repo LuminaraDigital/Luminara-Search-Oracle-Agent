@@ -21,6 +21,7 @@ import {
 import { auditHistoryService } from '../../services/audit/auditHistoryService';
 import { AUDIT_ACTIVITY_EVENT } from '../../services/audit/auditActivity';
 import { labsVisible } from '../../services/ui/labsAccess';
+import { onWorkspaceRestored, workspaceHistoryReady } from '../../services/sync/workspaceSyncService';
 
 interface DashboardViewProps {
   onNavigate: (view: AppView) => void;
@@ -57,15 +58,24 @@ type Door = {
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, advancedUi = false, signedIn = false }) => {
   const telemetrySummary = productTelemetry.getSummary();
   const completedSteps = telemetrySummary.completedOnboardingSteps || [];
-  const [auditCount, setAuditCount] = useState(() => auditCountFromStorage());
-  const [homeSeed, setHomeSeed] = useState(latestAuditSeed);
+  // Until the sign-in pull settles, this browser's storage can hold an earlier session's audits.
+  // Nothing read from it is painted before then, so a stale site never flashes on first load.
+  const [historyReady, setHistoryReady] = useState(workspaceHistoryReady);
+  const [auditCount, setAuditCount] = useState(() => (workspaceHistoryReady() ? auditCountFromStorage() : 0));
+  const [homeSeed, setHomeSeed] = useState(() => (workspaceHistoryReady() ? latestAuditSeed() : null));
   useEffect(() => {
     const bump = () => {
+      if (!workspaceHistoryReady()) return;
+      setHistoryReady(true);
       setAuditCount(auditCountFromStorage());
       setHomeSeed(latestAuditSeed());
     };
     window.addEventListener(AUDIT_ACTIVITY_EVENT, bump);
-    return () => window.removeEventListener(AUDIT_ACTIVITY_EVENT, bump);
+    const offRestored = onWorkspaceRestored(bump);
+    return () => {
+      window.removeEventListener(AUDIT_ACTIVITY_EVENT, bump);
+      offRestored();
+    };
   }, []);
   const hasRunAudit = auditCount > 0;
   const hasProfile = Boolean(dna) || completedSteps.includes('business_dna');
@@ -76,8 +86,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
     setBoardFindings(homeSeed?.findings || []);
   }, [homeSeed]);
   const homeDomain = homeSeed?.domain || '';
-  // Signed in: an old local audit domain must not stand in for the workspace in the header.
-  const headerDomain = signedIn ? '' : homeDomain;
   const primaryFinding = useMemo(() => pickPrimaryFinding(boardFindings), [boardFindings]);
 
   const onboardingSteps = [
@@ -242,8 +250,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
           </div>
           <span className="text-[var(--color-ink-2)]">
             {advancedUi
-              ? (headerDomain ? `ACTIVE TARGET // ${headerDomain}` : 'SITE AND WEB SEARCH · WEEKLY DECISION LOOP')
-              : (headerDomain || 'Site and web search')}
+              ? (homeDomain ? `ACTIVE TARGET // ${homeDomain}` : 'SITE AND WEB SEARCH · WEEKLY DECISION LOOP')
+              : (homeDomain || 'Site and web search')}
           </span>
         </div>
         <h1 className="font-display font-normal text-[length:var(--text-display-s)] text-[var(--color-ink)] tracking-tight leading-[1.08]">
@@ -258,7 +266,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
       {advancedUi && <DreamingDashboardCard domain={homeDomain} onNavigate={onNavigate} />}
 
       {/* Zero-audit home primary CTA strip */}
-      {shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
+      {!historyReady && (
+        <div className="mb-10 mkt-chassis p-6" aria-busy="true">
+          <div className="h-4 w-1/2 max-w-full animate-pulse bg-white/10" aria-hidden />
+          <p className="mt-2 text-sm text-[var(--color-ink-2)]">Loading your workspace.</p>
+        </div>
+      )}
+      {historyReady && shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
 
       <WorkspaceClientsCard signedIn={signedIn} />
       <AgencyPortfolio signedIn={signedIn} />
@@ -285,7 +299,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, dna, a
       )}
 
       {/* Guided Onboarding Tracker */}
-      {!onboardingComplete && (
+      {historyReady && !onboardingComplete && (
         <div className="mb-10 mkt-chassis p-6 relative overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
