@@ -50,6 +50,8 @@ export interface ServerHealth {
   oracleAgent?: boolean;
   /** Orbit switches. Absent on older Workers: treat as off. */
   orbit?: OrbitHealth;
+  /** Local Models Directory in Settings. Absent or false hides the directory. */
+  localModelDirectory?: boolean;
   tiers?: { free?: string[]; paid?: string[] };
   /** Trust Receipts / domain verification flags. Absent on older Workers (treat as off). */
   trust?: { receiptsEnabled?: boolean; receiptSigningConfigured?: boolean; domainVerifyEnabled?: boolean };

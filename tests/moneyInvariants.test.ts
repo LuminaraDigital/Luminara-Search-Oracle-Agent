@@ -293,7 +293,8 @@ describe('public health carries the Stars catalogue and nothing private', () => 
       expect(body.plans![id]).toEqual({ title: PLANS[id].title, description: PLANS[id].description, stars: PLANS[id].stars, days: PLANS[id].days });
       expect(body.plans![id].stars).toBeGreaterThan(0);
     }
-    expect(Object.keys(body).sort()).toEqual(['decisionChecks', 'hostedAudit', 'hostedGemini', 'jettonCheckout', 'lumens', 'ok', 'oracleAgent', 'orbit', 'plans', 'stripeCheckout', 'ton', 'trust']);
+    expect(Object.keys(body).sort()).toEqual(['decisionChecks', 'hostedAudit', 'hostedGemini', 'jettonCheckout', 'localModelDirectory', 'lumens', 'ok', 'oracleAgent', 'orbit', 'plans', 'stripeCheckout', 'ton', 'trust']);
+    expect(body.localModelDirectory).toBe(false);
     expect(body.hostedGemini).toBe(false);
     // A feature flag, not a payment field. Off unless both Oracle flags are on.
     expect((body as { oracleAgent?: boolean }).oracleAgent).toBe(false);

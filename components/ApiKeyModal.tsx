@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ICONS } from '../constants';
 import { configService, ProviderStatus } from '../services/configService';
 import { getServerHealthSync, loadServerHealth } from '../services/apiClient';
+import { localModelDirectoryEnabled } from '../services/llm/localModelDirectoryFlag';
+import { LocalModelsDirectory } from './settings/LocalModelsDirectory';
 import { noteWorkspaceDirty } from '../services/sync/workspaceSyncService';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmModal';
@@ -29,7 +31,7 @@ interface ApiKeyModalProps {
   onKeySaved: () => void;
 }
 
-type TabType = 'account' | 'connectors' | 'overview' | 'llm' | 'search' | 'scraping' | 'extra' | 'apikeys';
+type TabType = 'account' | 'connectors' | 'overview' | 'llm' | 'localmodels' | 'search' | 'scraping' | 'extra' | 'apikeys';
 
 function readConnectorDeepLink(): { openConnectors: boolean; connectId: string | null } {
   if (typeof window === 'undefined' || !window.location?.search) {
@@ -92,6 +94,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { success: boolean; message: string; latencyMs: number }>>({});
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [localModelsOn, setLocalModelsOn] = useState(() => localModelDirectoryEnabled());
 
   const refreshStatuses = () => {
     setStatuses(configService.getAllStatuses());
@@ -131,6 +134,11 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
     if (isOpen) {
       refreshStatuses();
       setSavedSuccess(false);
+      void loadServerHealth().then((health) => {
+        const on = localModelDirectoryEnabled(health);
+        setLocalModelsOn(on);
+        if (!on) setActiveTab((tab) => (tab === 'localmodels' ? 'llm' : tab));
+      }).catch(() => setLocalModelsOn(false));
       const link = readConnectorDeepLink();
       if (link.openConnectors) {
         setActiveTab('connectors');
@@ -353,6 +361,17 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
           >
             AI keys
           </button>
+          {localModelsOn && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'localmodels'}
+              onClick={() => setActiveTab('localmodels')}
+              className={`pb-2.5 px-2 border-b-2 font-bold transition-all outline-none focus-visible:ring-2 focus-visible:ring-gold rounded-t ${activeTab === 'localmodels' ? 'border-gold text-gold-light' : 'border-transparent text-gray-400 hover:text-gray-200'}`}
+            >
+              Local models
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -452,6 +471,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
               onRunPingTest={handleRunPingTest}
             />
           )}
+
+          {activeTab === 'localmodels' && localModelsOn && <LocalModelsDirectory />}
 
           {activeTab === 'search' && (
             <ApiKeySearchTab

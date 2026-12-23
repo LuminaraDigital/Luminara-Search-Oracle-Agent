@@ -497,6 +497,11 @@ export interface Env extends DataPlaneEnv {
    * Absent and anything other than an on value skip the sweep.
    */
   CREW_SOCIAL_BRIEF_ENABLED?: string;
+  /**
+   * "true" shows the Local Models Directory in Settings.
+   * Absent and any other off value hide the directory. Default "false".
+   */
+  LOCAL_MODEL_DIRECTORY_ENABLED?: string;
   /** Encrypts the per-account Buffer token. `wrangler secret put SOCIAL_TOKEN_KEY`. Not a wrangler var. */
   SOCIAL_TOKEN_KEY?: string;
   /** Google OAuth client id for the read-only Search Console scope (Worker secret). */

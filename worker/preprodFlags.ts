@@ -52,6 +52,7 @@ export const PREPROD_GATED_FLAGS = [
   'VISIBILITY_GROWTH_ENABLED',
   'CREW_SOCIAL_PUBLISH_ENABLED',
   'CREW_SOCIAL_BRIEF_ENABLED',
+  'LOCAL_MODEL_DIRECTORY_ENABLED',
 ] as const satisfies readonly (keyof Env)[];
 
 export type PreprodGatedFlag = (typeof PREPROD_GATED_FLAGS)[number];

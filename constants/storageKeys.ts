@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   OLLAMA_KEY: 'luminara_ollama_key',
   OLLAMA_ENDPOINT: 'luminara_ollama_endpoint',
   OLLAMA_MODEL: 'luminara_ollama_model',
+  LOCAL_OPENAI_BASE_URL: 'luminara_local_openai_base_url',
+  LOCAL_OPENAI_MODEL: 'luminara_local_openai_model',
   FREELLM_KEY: 'luminara_freellm_key',
   FREELLM_BASE_URL: 'luminara_freellm_base_url',
   FREELLM_PREFER: 'luminara_freellm_prefer',

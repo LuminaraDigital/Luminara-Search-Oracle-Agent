@@ -118,6 +118,7 @@ import {
 } from './authMiddleware';
 import { guardApiAccessRoute, resolveMcpUser } from './apiAccess';
 import { isOracleAgentEnabled } from './oracleAgent/admission';
+import { flagEnabled } from './preprodFlags';
 import { handleShareRoute } from './shareService';
 import { handleFindingsRoute } from './findingsService';
 import { handleCompetitorGapRoute } from './competitorGaps';
@@ -479,6 +480,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
         // Oracle chat runs its tool loop for every signed-in plan (worker/oracleAgent).
         oracleAgent: isOracleServerEnabled(env) && isOracleAgentEnabled(env),
+        localModelDirectory: flagEnabled(env.LOCAL_MODEL_DIRECTORY_ENABLED),
         trust: { receiptsEnabled: isTrustReceiptsEnabled(env), domainVerifyEnabled: isDomainVerifyEnabled(env) },
         decisionChecks,
       }));
@@ -521,6 +523,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       jettonPricing: JETTON_PRICING,
       jettonCheckout: JETTON_CHECKOUT_LIVE,
       stripeCheckout: isStripeCheckoutLive(env), lumens: env.LUMENS_ENABLED === 'true', orbit: orbitShellHealth(env),
+      localModelDirectory: flagEnabled(env.LOCAL_MODEL_DIRECTORY_ENABLED),
       chainNetwork,
       xdcRpcOk,
       proofAnchorEnabled: String(env.PROOF_ANCHOR_ENABLED || '').toLowerCase() === 'true',

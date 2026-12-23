@@ -153,6 +153,7 @@
     "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
+    "LOCAL_MODEL_DIRECTORY_ENABLED": "false",
     "DOMAIN_VERIFY_ENABLED": "false",
     // Brand kit and asset check routes (Track MK-1). Off means 404.
     "MK_ASSET_CHECK_ENABLED": "false",
@@ -368,6 +369,7 @@
         "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
+        "LOCAL_MODEL_DIRECTORY_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         // Brand kit and asset check routes (Track MK-1). Off means 404.
         "MK_ASSET_CHECK_ENABLED": "false",
@@ -547,6 +549,7 @@
         "VISIBILITY_GROWTH_ENABLED": "false",
     "SUITE_LSI_LINK_ENABLED": "false",
     "LUMINARA_BROWSER_RUNS_ENABLED": "false",
+        "LOCAL_MODEL_DIRECTORY_ENABLED": "false",
         "DOMAIN_VERIFY_ENABLED": "false",
         // Brand kit and asset check routes (Track MK-1). Off means 404.
         "MK_ASSET_CHECK_ENABLED": "false",
