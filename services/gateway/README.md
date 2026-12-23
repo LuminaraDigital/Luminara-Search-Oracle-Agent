@@ -1,6 +1,6 @@
 # Tool gateway client
 
-Suite calls the staging worker `luminara-gateway-staging` for SEO and AEO research when `TOOL_GATEWAY_ENABLED` is on. The flag is off in every checked-in environment, and the existing DataForSEO path stays in place while it is off.
+Suite calls the staging worker `luminara-gateway-staging` for SEO and AEO research when `TOOL_GATEWAY_ENABLED` is on. Staging wrangler turns that flag on and sets `TOOL_GATEWAY_URL` to the staging gateway host. Default and production keep the flag off and the URL empty.
 
 `TOOL_GATEWAY_URL` is empty by default. A non-empty value is accepted only when the host is `luminara-gateway-staging.<account>.workers.dev` over HTTPS. Any other host, including a production site, is refused.
 

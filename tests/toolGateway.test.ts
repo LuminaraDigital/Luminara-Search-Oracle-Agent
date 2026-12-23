@@ -165,16 +165,20 @@ describe('gateway contract and origin', () => {
     expect(gatewayOrigin('https://gateway.luminarasuite.com', 'production')).toBe('https://gateway.luminarasuite.com');
   });
 
-  it('keeps the checked-in gateway URL empty and the flag off', () => {
+  it('keeps default and production gateway off, and points staging at the staging gateway', () => {
     const wrangler = parseJsonc(readFileSync(path.resolve(__dirname, '../wrangler.jsonc'), 'utf8')) as {
       vars: Record<string, string>;
       env: { production: { vars: Record<string, string> }; staging: { vars: Record<string, string> } };
     };
-    for (const vars of [wrangler.vars, wrangler.env.production.vars, wrangler.env.staging.vars]) {
+    for (const vars of [wrangler.vars, wrangler.env.production.vars]) {
       expect(vars.TOOL_GATEWAY_ENABLED).toBe('false');
       expect(vars.TOOL_GATEWAY_URL).toBe('');
       expect(vars.TOOL_GATEWAY_URL.includes('luminarasuite.com')).toBe(false);
     }
+    expect(wrangler.env.staging.vars.TOOL_GATEWAY_ENABLED).toBe('true');
+    expect(wrangler.env.staging.vars.TOOL_GATEWAY_URL).toBe('https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev');
+    expect(gatewayOrigin(wrangler.env.staging.vars.TOOL_GATEWAY_URL, 'staging')).toBe('https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev');
+    expect(wrangler.env.staging.vars.SUPERVISED_ACTION_ENABLED).toBe('true');
   });
 });
 

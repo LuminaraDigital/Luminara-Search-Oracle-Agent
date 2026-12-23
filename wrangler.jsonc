@@ -419,8 +419,8 @@
         "OTP_SMS_ENABLED": "false",
     // Search Console OAuth stays off until Google verifies webmasters.readonly. See docs/runbooks/gsc-oauth-setup.md.
     "GSC_OAUTH_ENABLED": "false",
-        "TOOL_GATEWAY_ENABLED": "false",
-        "TOOL_GATEWAY_URL": "",
+        "TOOL_GATEWAY_ENABLED": "true",
+        "TOOL_GATEWAY_URL": "https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev",
         // Supervised SEO, AEO, and GEO actions. On for staging only. Production stays off.
         "SUPERVISED_ACTION_ENABLED": "true",
         "SUPERVISED_CANCEL_WINDOW_SEC": "30",

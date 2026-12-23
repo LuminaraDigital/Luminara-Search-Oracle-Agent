@@ -404,7 +404,8 @@ export interface Env extends DataPlaneEnv {
   GSC_READ_ENABLED?: string;
   /**
    * "true" sends Suite SEO and AEO research through the staging tool gateway.
-   * Absent and "false" keep the existing provider path. Off in every checked-in env.
+   * Absent and "false" keep the existing provider path. Staging wrangler sets this true.
+   * Default and production stay false.
    */
   TOOL_GATEWAY_ENABLED?: string;
   /**

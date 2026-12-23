@@ -142,7 +142,7 @@ The first proposal with nonce `nonce_replay_1` returned HTTP 200. The same envel
 
 ### Staging flag
 
-Checked-in wrangler: default `false`, staging `true`, production `false`. Production still returns 404 when the flag is flipped on in process.
+Checked-in wrangler: `SUPERVISED_ACTION_ENABLED` is default `false`, staging `true`, production `false`. Production still returns 404 when the flag is flipped on in process. Staging `TOOL_GATEWAY_ENABLED` is `true` and `TOOL_GATEWAY_URL` is `https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev`. Default and production keep the gateway flag `false` and the URL empty.
 
 ## What remains speculative
 
