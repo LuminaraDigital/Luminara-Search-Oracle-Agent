@@ -175,6 +175,7 @@ export interface FallbackAnswerInfo {
 }
 
 export interface Message {
+  thread?: import('./services/chat/crew').CrewMember['id'];
   id: string;
   role: 'user' | 'model' | 'assistant' | 'system';
   content: string;

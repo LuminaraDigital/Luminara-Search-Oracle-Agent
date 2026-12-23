@@ -135,11 +135,22 @@ class ParityScreensTest {
     @Test
     fun reminderPostsTheTopFix() {
         val context = instrumentation.targetContext
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (NextFixReminder.needsPermission(context)) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                context.packageName,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+            composeRule.waitUntil(timeoutMillis = 5_000) { !NextFixReminder.needsPermission(context) }
+        }
+        val notifications = context.getSystemService(android.app.NotificationManager::class.java)
         NextFixReminder.setEnabled(context, true)
-        NextFixReminder.post(context, "example.com: Add a business identity tag")
-        val active = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications
-        check(active.any { it.id == NextFixReminder.NOTIFICATION_ID })
-        NextFixReminder.setEnabled(context, false)
+        try {
+            NextFixReminder.post(context, "example.com: Add a business identity tag")
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                notifications.activeNotifications.any { it.id == NextFixReminder.NOTIFICATION_ID }
+            }
+        } finally {
+            NextFixReminder.setEnabled(context, false)
+        }
     }
 }

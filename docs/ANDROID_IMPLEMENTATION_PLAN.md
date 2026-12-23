@@ -65,6 +65,32 @@ Every phase runs the `/loop` verification pipeline:
 5. `apksigner verify` + `jarsigner -verify -strict` on the produced APK and AAB
 6. Root Cloudflare Worker & web gates: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`
 
+### Ask reliability checks
+
+An account switch clears screen state, pending screen jobs, paired browser state and quota. A 401 can reuse a newer token only for the account that sent the request. The credential store compares the original ID token inside the same transaction that saves or rejects a renewal. Firebase SDK sessions share a refresh marker, so that marker cannot identify the account.
+
+To exercise the local relay, set `RELAY_BENCHMARK=1` and run `npx vitest run tests/luminaraRelayAndMetering.test.ts -t "isolates simultaneous" --silent=false`. The test sends eight rounds across eight accounts, checks reply ownership and verifies each account's token totals. It uses SQLite and a simulated upstream. The timings exclude model inference and network transit.
+
+Run `npm run android:verify` for release builds. The script checks the APK with Android build-tools and verifies the AAB with the JDK. Both signatures must match the local upload key. This checks local signing only. Play App Signing and the Play track's next version code need separate verification.
+
+Run these checks from the repository root on Windows. Use a dedicated test emulator. Select its name from `android emulator list` and use the serial printed at startup.
+
+```powershell
+. ./apps/android/scripts/env.ps1
+android emulator list
+android emulator start --headless Luminara_Test
+$env:ANDROID_SERIAL = "emulator-5554" # Replace with the serial printed above.
+./apps/android/gradlew.bat -p apps/android :app:testDebugUnitTest :app:connectedDebugAndroidTest
+```
+
+The device test uses a controlled reply. Stop must remove the preview, restore the editable question and leave conversation history unchanged. Unit tests cover duplicate sends, broken streams, JSON fallback and preview updates. The relay should meter observed usage even when an interrupted stream is excluded from opt-in training.
+
+Before release, repeat the following checks against staging with a test account and a fixed set of questions.
+
+- Compare time to first visible text, total latency, error rate and provider-reported tokens per completed answer against the previous build on the same device and network. Record missing usage as unknown. Keep prompts and credentials out of logs.
+- Interrupt a reply during search and again during generation. Confirm that retry requires an explicit send and that interrupted text never appears in the next request. Check provider usage separately because work already performed can still be billed.
+- Test hosted and bring-your-own-key modes, a failed search and an exhausted quota. Verify source labels, account isolation after sign-out and the absence of fabricated metrics.
+
 ## 4. Orbit (Track TM5) notes
 
 - The Orbit UI is behind the `orbit.android` flag on `/api/health`; the app remembers the last clean answer, and a person can choose "Use the classic app" in Settings (stored on the phone).

@@ -11,6 +11,7 @@ import com.luminarasuite.app.core.database.LuminaraDatabase
 import com.luminarasuite.app.core.database.wipeLocalWorkspace
 import com.luminarasuite.app.core.network.AppCheckTokens
 import com.luminarasuite.app.core.network.BrowserMeshGateway
+import com.luminarasuite.app.core.network.CrewApi
 import com.luminarasuite.app.core.network.DefaultBrowserMeshGateway
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
 import com.luminarasuite.app.core.network.DefaultOrbitRepository
@@ -21,6 +22,7 @@ import com.luminarasuite.app.core.network.LuminaraRepository
 import com.luminarasuite.app.core.network.LuminaraWireJson
 import com.luminarasuite.app.core.network.OrbitApi
 import com.luminarasuite.app.core.network.OrbitRepository
+import com.luminarasuite.app.core.network.RequestAccount
 import com.luminarasuite.app.core.network.SessionAuthenticator
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import com.luminarasuite.app.core.network.appCheckHeaderValue
@@ -28,6 +30,7 @@ import com.luminarasuite.app.core.network.chooseSessionRefresh
 import com.luminarasuite.app.core.network.refreshOverHttp
 import com.luminarasuite.app.core.orbit.ApprovalNotifications
 import com.luminarasuite.app.core.orbit.SessionEndVault
+import com.luminarasuite.app.core.reminders.NextFixReminder
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,6 +49,9 @@ class LuminaraApplication : Application() {
     lateinit var browserMesh: BrowserMeshGateway
         private set
 
+    lateinit var crewApi: CrewApi
+        private set
+
     lateinit var orbit: OrbitRepository
         private set
 
@@ -55,7 +61,10 @@ class LuminaraApplication : Application() {
         installAppCheck(this)
         val appCheckTokens = AppCheckTokens(read = { blockingAppCheckToken() })
         val vault: VaultStorage =
-            SessionEndVault(KeystoreCredentialVault(this)) { ApprovalNotifications.disable(this) }
+            SessionEndVault(KeystoreCredentialVault(this)) {
+                ApprovalNotifications.disable(this)
+                NextFixReminder.setEnabled(this, false)
+            }
         val firebase = AndroidFirebaseAccount(FirebaseAuth.getInstance())
         val database = LuminaraDatabase.build(this)
         val json = LuminaraWireJson
@@ -69,6 +78,7 @@ class LuminaraApplication : Application() {
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
         val api = retrofit.create(LuminaraApi::class.java)
+        crewApi = retrofit.create(CrewApi::class.java)
         orbit = DefaultOrbitRepository(retrofit.create(OrbitApi::class.java))
 
         val wsOkHttp =
@@ -99,13 +109,14 @@ class LuminaraApplication : Application() {
         appCheckTokens: AppCheckTokens,
     ): Interceptor =
         Interceptor { chain ->
-            val token = runBlocking { vault.getSnapshot().idToken }
+            val session = runBlocking { vault.getSnapshot() }
             val reqBuilder = chain.request().newBuilder()
             if (chain.request().header("Sec-WebSocket-Key") == null) {
                 reqBuilder.header("Accept", "application/json")
             }
-            if (token.isNotBlank()) {
-                reqBuilder.header("Authorization", "Bearer $token")
+            if (session.idToken.isNotBlank()) {
+                reqBuilder.tag(RequestAccount::class.java, RequestAccount(session.owner))
+                reqBuilder.header("Authorization", "Bearer ${session.idToken}")
             }
             appCheckHeaderValue(appCheckTokens.current())?.let { appCheck ->
                 reqBuilder.header(FIREBASE_APP_CHECK_HEADER, appCheck)

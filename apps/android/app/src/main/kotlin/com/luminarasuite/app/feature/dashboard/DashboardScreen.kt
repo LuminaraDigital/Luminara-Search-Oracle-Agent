@@ -12,11 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.luminarasuite.app.core.designsystem.AccentHeadline
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
+import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.DoorRow
-import com.luminarasuite.app.core.designsystem.EmptyStateCard
 import com.luminarasuite.app.core.designsystem.FoundryButton
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LiveEyebrow
@@ -125,6 +123,7 @@ fun DashboardScreen(
     browserStatus: BrowserMeshStatus? = null,
     onRunAudit: (String?) -> Unit = {},
     onAskAbout: (String) -> Unit = {},
+    onOpenCrew: () -> Unit = {},
     onOpenMemory: () -> Unit = {},
     onOpenScout: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
@@ -150,6 +149,12 @@ fun DashboardScreen(
                 findings = state.findings,
                 onRecheck = { onRunAudit(latest.domain) },
             )
+            GhostPillButton(
+                text = "Audit another site",
+                onClick = { onRunAudit(null) },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "nav_tab_audit",
+            )
             FixQueue(
                 findings = state.findings.filter { it.domain == latest.domain && it.status != "done" }.take(3),
                 signedIn = isSignedIn,
@@ -161,10 +166,26 @@ fun DashboardScreen(
             )
         }
 
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your crew", style = LuminaraTextStyles.HeadlineSerif)
+            androidx.compose.material3.TextButton(onClick = onOpenCrew) {
+                Text("View all six", color = LuminaraColors.GoldLight)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CrewShortcut(CrewBot.Oracle, "Oracle", Modifier.weight(1f)) { onAskAbout("") }
+            CrewShortcut(CrewBot.Scout, "Scout", Modifier.weight(1f), onOpenScout)
+            CrewShortcut(CrewBot.Studio, "Studio", Modifier.weight(1f), onOpenStudio)
+        }
+
         if (!isSignedIn) {
             DoorRow(
-                title = "Keep this across devices",
-                subtitle = "Sign in for 3 audits and 10 questions a day. Your plan syncs with this account.",
+                title = "Save your progress",
+                subtitle = "Sign in for 3 audits and 10 questions a day.",
                 icon = Icons.Outlined.PersonAdd,
                 onClick = onOpenSettings,
             )
@@ -177,18 +198,6 @@ fun DashboardScreen(
             icon = Icons.Outlined.History,
             onClick = onOpenMemory,
             testTag = "home_memory_door",
-        )
-        DoorRow(
-            title = "Idea Scout",
-            subtitle = "Turn an idea into a hypothesis before you build a page.",
-            icon = Icons.Outlined.Explore,
-            onClick = onOpenScout,
-        )
-        DoorRow(
-            title = "Studio",
-            subtitle = "Ask your sources, or listen to a two-host briefing.",
-            icon = Icons.Outlined.Headphones,
-            onClick = onOpenStudio,
         )
         DoorRow(
             title = "Browser VM",
@@ -235,15 +244,14 @@ private fun browserVmSubtitle(
 
 @Composable
 private fun FirstRunHero(onRunAudit: () -> Unit) {
-    LiveEyebrow("Your AI visibility")
-    AccentHeadline(lead = "Will AI mention ", accent = "your brand", trail = "?")
-    EmptyStateCard(
-        title = "Nothing measured yet",
-        body = "Run your first check. Your fixes, what changed, and your weekly next move will live here.",
-        icon = Icons.Outlined.Radar,
-        action = "Run Instant Audit",
-        onAction = onRunAudit,
+    CrewHeader(
+        CrewBot.Oracle,
+        "Visibility overview",
+        "Your next ",
+        "move",
+        "Start with your website. See which crawlers can reach it and what to fix first.",
     )
+    FoundryButton(text = "Run Instant Audit", onClick = onRunAudit, modifier = Modifier.testTag("nav_tab_audit"))
 }
 
 @Composable
@@ -353,5 +361,20 @@ fun AuditTimelineRow(item: AuditHistoryEntry) {
             ).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}",
             style = LuminaraTextStyles.Body.copy(fontSize = 12.sp, color = LuminaraColors.Ink3),
         )
+    }
+}
+
+@Composable
+private fun CrewShortcut(
+    bot: CrewBot,
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    WorkbenchCard(modifier = modifier, onClick = onClick) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            CrewPortrait(bot, 60.dp)
+            Text(label, style = LuminaraTextStyles.SectionTitle)
+        }
     }
 }

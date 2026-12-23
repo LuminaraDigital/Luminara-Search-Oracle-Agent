@@ -1,7 +1,9 @@
 import { expect } from "chai";
-import { ethers } from "hardhat";
-import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
-import type { MilestonePreorderEscrow } from "../typechain-types";
+import { network } from "hardhat";
+import type { MilestonePreorderEscrow } from "../types/ethers-contracts/index.js";
+
+const { ethers, networkHelpers } = await network.create();
+const { loadFixture, time } = networkHelpers;
 
 const E = (n: string | number) => ethers.parseEther(String(n));
 const DAY = 24 * 60 * 60;
@@ -181,8 +183,8 @@ describe("MilestonePreorderEscrow", () => {
       await expect(escrow.finalizeFunding()).to.emit(escrow, "CampaignFailed").withArgs(E(9));
       expect(await escrow.state()).to.equal(State.Failed);
       expect(await escrow.refundableAmount(alice.address)).to.equal(E(4));
-      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalances([alice, escrow], [E(4), -E(4)]);
-      await expect(escrow.connect(bob).claimRefund()).to.changeEtherBalances([bob, escrow], [E(5), -E(5)]);
+      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalances(ethers, [alice, escrow], [E(4), -E(4)]);
+      await expect(escrow.connect(bob).claimRefund()).to.changeEtherBalances(ethers, [bob, escrow], [E(5), -E(5)]);
       expect(await ethers.provider.getBalance(escrow.target)).to.equal(0);
     });
 
@@ -244,7 +246,7 @@ describe("MilestonePreorderEscrow", () => {
       await expect(escrow.connect(merchant).withdraw())
         .to.emit(escrow, "Withdrawal")
         .withArgs(merchant.address, E(100) - totalFee);
-      await expect(escrow.connect(feeRecipient).withdraw()).to.changeEtherBalance(feeRecipient, totalFee);
+      await expect(escrow.connect(feeRecipient).withdraw()).to.changeEtherBalance(ethers, feeRecipient, totalFee);
       await expect(escrow.connect(merchant).withdraw()).to.be.revertedWithCustomError(escrow, "NothingToWithdraw");
       expect(await ethers.provider.getBalance(escrow.target)).to.equal(0);
 
@@ -345,7 +347,7 @@ describe("MilestonePreorderEscrow", () => {
       expect(await escrow.state()).to.equal(State.Failed);
       await expect(escrow.disburseMilestone(0)).to.be.revertedWithCustomError(escrow, "InvalidState");
       await expect(escrow.connect(alice).object(0)).to.be.revertedWithCustomError(escrow, "InvalidState");
-      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(alice, E(30));
+      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(ethers, alice, E(30));
     });
 
     it("objection > 50% after one disbursement: pro-rata refund of undisbursed pool is exact", async () => {
@@ -361,8 +363,8 @@ describe("MilestonePreorderEscrow", () => {
       await expect(escrow.connect(alice).claimRefund())
         .to.emit(escrow, "RefundClaimed")
         .withArgs(alice.address, E(21));
-      await expect(escrow.connect(bob).claimRefund()).to.changeEtherBalance(bob, E("17.5"));
-      await expect(escrow.connect(carol).claimRefund()).to.changeEtherBalance(carol, E("31.5"));
+      await expect(escrow.connect(bob).claimRefund()).to.changeEtherBalance(ethers, bob, E("17.5"));
+      await expect(escrow.connect(carol).claimRefund()).to.changeEtherBalance(ethers, carol, E("31.5"));
       expect(await escrow.totalRefunded()).to.equal(E(70));
       expect(await escrow.refundedAmounts(carol.address)).to.equal(E("31.5"));
       await expect(escrow.connect(alice).claimRefund()).to.be.revertedWithCustomError(escrow, "AlreadyRefunded");
@@ -398,7 +400,7 @@ describe("MilestonePreorderEscrow", () => {
       let paid = 0n;
       for (let i = 0; i < 3; i++) {
         const expected = (pledges[i] * remaining) / total;
-        await expect(escrow.connect(backers[i]).claimRefund()).to.changeEtherBalance(backers[i], expected);
+        await expect(escrow.connect(backers[i]).claimRefund()).to.changeEtherBalance(ethers, backers[i], expected);
         paid += expected;
       }
       // 1 wei pledge rounds to zero refund
@@ -428,7 +430,7 @@ describe("MilestonePreorderEscrow", () => {
       // no new proofs after the deadline; anyone can now fail it
       await expect(submit(escrow, merchant, 1)).to.be.revertedWithCustomError(escrow, "DeliveryDeadlinePassed");
       await expect(escrow.connect(dave).markFailed()).to.emit(escrow, "CampaignFailed").withArgs(E(70));
-      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(alice, E(21));
+      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(ethers, alice, E(21));
       await expect(escrow.markFailed()).to.be.revertedWithCustomError(escrow, "InvalidState");
     });
 
@@ -436,7 +438,7 @@ describe("MilestonePreorderEscrow", () => {
       const { escrow, deliveryDeadline, carol } = await loadFixture(activeFixture);
       await time.increaseTo(deliveryDeadline + 1);
       await escrow.markFailed();
-      await expect(escrow.connect(carol).claimRefund()).to.changeEtherBalance(carol, E(45));
+      await expect(escrow.connect(carol).claimRefund()).to.changeEtherBalance(ethers, carol, E(45));
     });
 
     it("submitting proof requires Active", async () => {
@@ -457,7 +459,7 @@ describe("MilestonePreorderEscrow", () => {
       await escrow.connect(alice).pledge({ value: E(100) });
       await submitAndDisburse(escrow, merchant, 0);
       expect(await escrow.state()).to.equal(State.Completed);
-      await expect(escrow.connect(merchant).withdraw()).to.changeEtherBalance(merchant, E("97.5"));
+      await expect(escrow.connect(merchant).withdraw()).to.changeEtherBalance(ethers, merchant, E("97.5"));
 
       // the bad recipient's own withdraw reverts but keeps its credit
       const data = escrow.interface.encodeFunctionData("withdraw");
@@ -492,12 +494,12 @@ describe("MilestonePreorderEscrow", () => {
       await attacker.setReentry(escrow.target, iface.encodeFunctionData("claimRefund"));
       await expect(
         attacker.execute(escrow.target, 0, iface.encodeFunctionData("claimRefund")),
-      ).to.changeEtherBalance(attacker, E(5));
+      ).to.changeEtherBalance(ethers, attacker, E(5));
       expect(await attacker.reentryAttempts()).to.equal(1);
       expect(await attacker.lastReentrySucceeded()).to.equal(false);
       expect(await attacker.lastReentryReturn()).to.equal(guard);
       expect(await escrow.totalRefunded()).to.equal(E(5));
-      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(alice, E(4));
+      await expect(escrow.connect(alice).claimRefund()).to.changeEtherBalance(ethers, alice, E(4));
     });
 
     it("malicious merchant cannot reenter withdraw", async () => {
@@ -519,7 +521,7 @@ describe("MilestonePreorderEscrow", () => {
       await escrow.disburseMilestone(0);
 
       await attacker.setReentry(escrow.target, iface.encodeFunctionData("withdraw"));
-      await expect(attacker.execute(escrow.target, 0, iface.encodeFunctionData("withdraw"))).to.changeEtherBalance(
+      await expect(attacker.execute(escrow.target, 0, iface.encodeFunctionData("withdraw"))).to.changeEtherBalance(ethers,
         attacker,
         E("97.5"),
       );

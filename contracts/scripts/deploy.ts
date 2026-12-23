@@ -1,4 +1,4 @@
-import { ethers, network } from "hardhat";
+import { network } from "hardhat";
 
 /**
  * Deploys MerchantLaunchFactory.
@@ -24,6 +24,7 @@ const SUPPORTED: Record<number, string> = {
 };
 
 async function main() {
+  const { ethers, networkName } = await network.create();
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
   if (!SUPPORTED[chainId]) throw new Error(`Unsupported chainId ${chainId}`);
 
@@ -35,7 +36,7 @@ async function main() {
   if (!ethers.isAddress(feeRecipient)) throw new Error("Set PLATFORM_FEE_RECIPIENT to a valid address.");
   const deploymentFee = BigInt(process.env.DEPLOYMENT_FEE_WEI || "0");
 
-  console.log(`Network: ${network.name} (${SUPPORTED[chainId]}, chainId ${chainId})`);
+  console.log(`Network: ${networkName} (${SUPPORTED[chainId]}, chainId ${chainId})`);
   console.log(`Deployer: ${deployer.address}`);
   console.log(`Fee recipient: ${feeRecipient}, deployment fee: ${deploymentFee} wei`);
 

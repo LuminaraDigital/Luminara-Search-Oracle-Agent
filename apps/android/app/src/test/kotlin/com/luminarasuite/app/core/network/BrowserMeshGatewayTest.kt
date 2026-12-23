@@ -96,8 +96,15 @@ class BrowserMeshGatewayTest {
             assertEquals("123456", pair.code)
             assertTrue(gateway.statusFlow.value?.online == true)
 
-            gateway.invokeRpc("session/open", buildJsonObject { put("url", JsonPrimitive("https://example.com")) })
-                .getOrThrow()
+            org.junit.Assert.assertTrue(
+                gateway.invokeRpc(
+                    "session/open",
+                    buildJsonObject {
+                        put("url", JsonPrimitive("https://example.com"))
+                    },
+                )
+                    .isSuccess,
+            )
             assertEquals("session_open", api.browserRpcCalls.last().method)
 
             val audit = gateway.runRenderedAudit("example.com").getOrThrow()
@@ -179,8 +186,6 @@ class BrowserMeshGatewayTest {
                     }
                 }
             val mesh = DefaultBrowserMeshGateway(api = api, apiBaseUrl = "https://www.luminarasuite.com/")
-            mesh.refreshStatus().getOrThrow()
-
             val repo =
                 DefaultLuminaraRepository(
                     api = api,
@@ -188,7 +193,9 @@ class BrowserMeshGatewayTest {
                     vault = InMemoryVaultStorage(),
                     browserMesh = mesh,
                 )
-            repo.signIn("operator@luminarasuite.com", "password123").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signIn("operator@luminarasuite.com", "password123").isSuccess)
+            assertNull(mesh.statusFlow.value)
+            org.junit.Assert.assertTrue(mesh.refreshStatus().isSuccess)
 
             val report = repo.runInstantAudit("example.com").getOrThrow()
             val crew = requireNotNull(report.crew)

@@ -34,6 +34,9 @@ data class VaultSnapshot(
 ) {
     val isSignedIn: Boolean
         get() = idToken.isNotBlank() && email.isNotBlank()
+
+    val owner: String
+        get() = if (isSignedIn) accountId.ifBlank { email } else ""
 }
 
 interface VaultStorage {
@@ -46,9 +49,10 @@ interface VaultStorage {
         refreshToken: String,
         email: String,
         accountId: String,
-    )
+        expectedToken: String? = null,
+    ): Boolean
 
-    suspend fun clearSession()
+    suspend fun clearSession(expectedToken: String? = null): Boolean
 
     suspend fun saveByokKeys(bag: ByokKeyBag)
 
@@ -72,7 +76,9 @@ class InMemoryVaultStorage(
         refreshToken: String,
         email: String,
         accountId: String,
-    ) {
+        expectedToken: String?,
+    ): Boolean {
+        if (expectedToken != null && state.value.idToken != expectedToken) return false
         val nextAccount = accountId.trim()
         val previous = state.value.accountId
         // A different signed-in account must not spend the keys still on this phone.
@@ -85,10 +91,13 @@ class InMemoryVaultStorage(
                 accountId = nextAccount,
                 byokKeys = if (switched) ByokKeyBag() else state.value.byokKeys,
                 developerByok = if (switched) false else state.value.developerByok,
+                reportedTurnIds = if (switched) emptySet() else state.value.reportedTurnIds,
             )
+        return true
     }
 
-    override suspend fun clearSession() {
+    override suspend fun clearSession(expectedToken: String?): Boolean {
+        if (expectedToken != null && state.value.idToken != expectedToken) return false
         state.value =
             state.value.copy(
                 idToken = "",
@@ -99,6 +108,7 @@ class InMemoryVaultStorage(
                 developerByok = false,
                 reportedTurnIds = emptySet(),
             )
+        return true
     }
 
     override suspend fun saveByokKeys(bag: ByokKeyBag) {
@@ -143,9 +153,6 @@ class KeystoreCredentialVault(
         private val KEY_DEVELOPER_BYOK = booleanPreferencesKey("developer_byok")
     }
 
-    @Volatile
-    private var cachedSnapshot: VaultSnapshot? = null
-
     override val snapshotFlow: Flow<VaultSnapshot> =
         context.luminaraDataStore.data.map { prefs ->
             VaultSnapshot(
@@ -163,18 +170,21 @@ class KeystoreCredentialVault(
                 developerByok = prefs[KEY_DEVELOPER_BYOK] == true,
                 reportedTurnIds = prefs[KEY_REPORTED_TURNS].orEmpty(),
                 guestTrialUsed = prefs[KEY_GUEST_TRIAL] == true,
-            ).also { cachedSnapshot = it }
+            )
         }
 
-    override suspend fun getSnapshot(): VaultSnapshot = cachedSnapshot ?: snapshotFlow.first()
+    override suspend fun getSnapshot(): VaultSnapshot = snapshotFlow.first()
 
     override suspend fun saveSession(
         idToken: String,
         refreshToken: String,
         email: String,
         accountId: String,
-    ) {
+        expectedToken: String?,
+    ): Boolean {
+        var saved = false
         context.luminaraDataStore.edit { prefs ->
+            if (expectedToken != null && decrypt(prefs[KEY_ID_TOKEN].orEmpty()) != expectedToken) return@edit
             val nextAccount = accountId.trim()
             val previous = prefs[KEY_ACCOUNT_ID].orEmpty()
             if (previous.isNotBlank() && previous != nextAccount) {
@@ -183,16 +193,21 @@ class KeystoreCredentialVault(
                 prefs.remove(KEY_GEMINI)
                 prefs.remove(KEY_TAVILY)
                 prefs.remove(KEY_DEVELOPER_BYOK)
+                prefs.remove(KEY_REPORTED_TURNS)
             }
             prefs[KEY_ID_TOKEN] = encrypt(idToken)
             prefs[KEY_REFRESH_TOKEN] = encrypt(refreshToken)
             prefs[KEY_EMAIL] = email.trim()
             prefs[KEY_ACCOUNT_ID] = nextAccount
+            saved = true
         }
+        return saved
     }
 
-    override suspend fun clearSession() {
+    override suspend fun clearSession(expectedToken: String?): Boolean {
+        var cleared = false
         context.luminaraDataStore.edit { prefs ->
+            if (expectedToken != null && decrypt(prefs[KEY_ID_TOKEN].orEmpty()) != expectedToken) return@edit
             prefs.remove(KEY_ID_TOKEN)
             prefs.remove(KEY_REFRESH_TOKEN)
             prefs.remove(KEY_EMAIL)
@@ -203,7 +218,9 @@ class KeystoreCredentialVault(
             prefs.remove(KEY_TAVILY)
             prefs.remove(KEY_DEVELOPER_BYOK)
             prefs.remove(KEY_REPORTED_TURNS)
+            cleared = true
         }
+        return cleared
     }
 
     override suspend fun saveByokKeys(bag: ByokKeyBag) {
@@ -219,7 +236,6 @@ class KeystoreCredentialVault(
         context.luminaraDataStore.edit { prefs ->
             prefs[KEY_DEVELOPER_BYOK] = enabled
         }
-        cachedSnapshot = cachedSnapshot?.copy(developerByok = enabled)
     }
 
     override suspend fun reportAiTurn(turnId: String) {
@@ -233,7 +249,6 @@ class KeystoreCredentialVault(
         context.luminaraDataStore.edit { prefs ->
             prefs[KEY_GUEST_TRIAL] = true
         }
-        cachedSnapshot = cachedSnapshot?.copy(guestTrialUsed = true)
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

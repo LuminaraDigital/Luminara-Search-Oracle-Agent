@@ -46,7 +46,6 @@ import com.luminarasuite.app.core.designsystem.ChipStrip
 import com.luminarasuite.app.core.designsystem.EmptyStateCard
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LiveEyebrow
 import com.luminarasuite.app.core.designsystem.LiveTrack
@@ -58,6 +57,7 @@ import com.luminarasuite.app.core.designsystem.PillChip
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.BrowserMeshPairStartResponse
 import com.luminarasuite.app.core.model.BrowserMeshStatus
 
@@ -383,7 +383,7 @@ private fun LiveVmViewportCard(
             shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (paired && !state.isAuditBusy) onRunAudit() }),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier = Modifier.fillMaxWidth().testTag("browser_url_input"),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,6 +1,7 @@
 package com.luminarasuite.app.core.network
 
 import com.luminarasuite.app.core.auth.FIREBASE_SDK_REFRESH
+import com.luminarasuite.app.core.auth.VaultSnapshot
 import com.luminarasuite.app.core.auth.VaultStorage
 import com.luminarasuite.app.core.model.AuthRefreshRequest
 import com.luminarasuite.app.core.model.AuthRefreshResponse
@@ -16,6 +17,8 @@ import okhttp3.Response
 import okhttp3.Route
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+internal class RequestAccount(val owner: String)
 
 sealed interface RefreshOutcome {
     data class Renewed(
@@ -51,40 +54,40 @@ class SessionAuthenticator(
                 ?: return null
         return synchronized(lock) {
             val snapshot = runBlocking { vault.getSnapshot() }
+            val owner = response.request.tag(RequestAccount::class.java)?.owner
             val freshToken =
                 when {
                     snapshot.idToken.isBlank() -> null
+                    owner != null && owner != snapshot.owner -> null
                     // Another call already renewed the token while this one waited for the lock.
-                    snapshot.idToken != sentToken -> snapshot.idToken
+                    snapshot.idToken != sentToken -> snapshot.idToken.takeIf { !owner.isNullOrBlank() }
                     snapshot.refreshToken.isBlank() -> null
-                    else -> renew(snapshot.refreshToken, snapshot.email, snapshot.accountId)
+                    else -> renew(snapshot)
                 }
             freshToken?.let { response.request.newBuilder().header("Authorization", "Bearer $it").build() }
         }
     }
 
-    private fun renew(
-        refreshToken: String,
-        email: String,
-        accountId: String,
-    ): String? {
-        val outcome = refresh(refreshToken)
-        // The person may have signed out or switched accounts during the call.
-        val sameSession = runBlocking { vault.getSnapshot() }.refreshToken == refreshToken
-        return when {
-            !sameSession -> null
-            outcome is RefreshOutcome.Renewed -> {
-                runBlocking { vault.saveSession(outcome.idToken, outcome.refreshToken, email, accountId) }
-                outcome.idToken
+    private fun renew(session: VaultSnapshot): String? =
+        when (val outcome = refresh(session.refreshToken)) {
+            is RefreshOutcome.Renewed -> {
+                val saved = runBlocking {
+                    vault.saveSession(
+                        outcome.idToken,
+                        outcome.refreshToken,
+                        session.email,
+                        session.accountId,
+                        expectedToken = session.idToken,
+                    )
+                }
+                outcome.idToken.takeIf { saved }
             }
-            outcome is RefreshOutcome.Rejected -> {
-                runBlocking { vault.clearSession() }
-                onSessionCleared()
+            RefreshOutcome.Rejected -> {
+                if (runBlocking { vault.clearSession(expectedToken = session.idToken) }) onSessionCleared()
                 null
             }
-            else -> null
+            RefreshOutcome.Unavailable -> null
         }
-    }
 }
 
 /** Uses its own client so a refresh can never re-enter the authenticator. */

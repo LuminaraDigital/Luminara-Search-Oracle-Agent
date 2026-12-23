@@ -18,6 +18,7 @@ Sentry (`@sentry/cloudflare` on the Worker, `@sentry/browser` in the client) sta
 
 | Path | Handler file | Auth | Notes |
 | --- | --- | --- | --- |
+| `GET,PUT,POST,DELETE /crew/:member` | worker/crewProfiles.ts | Account only. Apply 0089 first. Saved notes and tasks sync by assistant. Daily and Monday routines start at 08:00 UTC, with hourly catch-up. Runs reserve one US cent each against a separate monthly ceiling, including failures. This is an estimate, not billing. Images are processed on demand and never stored. Run history expires after 60 days. |
 | `GET /health` | worker/index.ts | none | Provider + sidecar + flag probe |
 | `GET,HEAD /desktop/latest` | worker/desktopDownloads.ts | none | Desktop release metadata |
 | `POST /auth/session` | worker/index.ts + firebaseAuth | none | Firebase or initData session exchange. A foreign `Origin` or `sec-fetch-site: cross-site` gets 403 `CSRF_REJECTED` (log `csrf_rejected`). A missing `Origin` passes and logs `csrf_origin_missing` until the logs show Telegram webviews send one |

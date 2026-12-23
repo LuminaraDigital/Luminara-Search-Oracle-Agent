@@ -34,7 +34,9 @@ server side lives in `worker/userStore.ts` (D1 preferred, KV fallback). See
    re-reads DNA and chat from storage on it.
 4. **Account switching purges.** If the logged-in account id differs from the
    locally stored one, `clearLocalWorkspace()` wipes memory keys, key-bag
-   keys, and the chat session before applying the new payload.
+   keys, the chat session and all crew drafts before applying the new payload.
+   Messages without a thread belong to Oracle. Each crew member sees only
+   their own thread as conversation history. Account memory remains shared.
 5. **Only real edits push, debounced.** Mutations call `noteWorkspaceDirty()`,
    which sets `dirty` and schedules a push after 3 s. Mount and restore must not
    call it: `saveWorkspaceItem()` writes an item and marks it dirty only

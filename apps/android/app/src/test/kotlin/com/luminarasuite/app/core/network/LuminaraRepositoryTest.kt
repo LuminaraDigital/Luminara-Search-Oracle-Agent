@@ -95,6 +95,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Call
+import retrofit2.Callback
 import retrofit2.HttpException
 import retrofit2.Response
 
@@ -402,17 +404,39 @@ class FakeLuminaraApi : LuminaraApi {
         }
 
     var streamBody: String =
-        "data: {\"choices\":[{\"delta\":{\"content\":\"VERDICT: Publish /llms.txt \\u2014 now.\\n\"}}]}\n\n" +
-            "data: {\"choices\":[{\"delta\":{\"content\":\"NEXT_ACTION: Add H1.\"}}]}\n\n" +
-            "data: [DONE]\n\n"
+        """
+            |data: {"choices":[{"delta":{"content":"VERDICT: Publish /llms.txt \u2014 now.\n"}}]}
+            |
+            |data: {"choices":[{"delta":{"content":"NEXT_ACTION: Add H1."}}]}
+            |
+            |data: [DONE]
+            |
+            |
+        """.trimMargin()
 
-    override suspend fun streamGroq(
+    override fun streamGroq(
         providerKey: String?,
         acceptFallback: String,
         body: GroqChatRequest,
-    ): ResponseBody {
+    ): Call<ResponseBody> {
         groqRequests += body
-        return streamBody.toResponseBody("text/event-stream".toMediaType())
+        return object : Call<ResponseBody> {
+            override fun execute() = Response.success(streamBody.toResponseBody("text/event-stream".toMediaType()))
+
+            override fun cancel() = Unit
+
+            override fun isCanceled() = false
+
+            override fun isExecuted() = true
+
+            override fun clone() = error("Unexpected clone")
+
+            override fun enqueue(callback: Callback<ResponseBody>) = error("Unexpected enqueue")
+
+            override fun request() = error("Unexpected request")
+
+            override fun timeout() = okio.Timeout.NONE
+        }
     }
 
     override suspend fun beginAuditRun(body: AuditRunRequest): AuditRunResponse =
@@ -803,6 +827,20 @@ class LuminaraRepositoryTest {
         }
 
     @Test
+    fun attachmentSkipsSearchAndStaysOutOfTheTranscript() =
+        runTest {
+            val repo = DefaultLuminaraRepository(
+                api = FakeLuminaraApi(),
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val events = repo.streamOracle("Check citations", emptyList(), "file contents").toList()
+            val turn = (events.last() as OracleEvent.Complete).turn
+            assertTrue(turn.sources.isEmpty())
+            assertEquals("Check citations", turn.question)
+        }
+
+    @Test
     fun streamOracle_emitsPartialsThenStructuredTurn() =
         runTest {
             val repo =
@@ -821,11 +859,53 @@ class LuminaraRepositoryTest {
         }
 
     @Test
+    fun streamOracle_keepsEveryTokenWithoutRedrawingAnUnchangedVerdict() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val extra = """
+                |data: {"choices":[{"delta":{"content":"a"}}]}
+                |
+                |
+            """.trimMargin().repeat(500)
+            api.streamBody = api.streamBody.replace("data: [DONE]", extra + "data: [DONE]")
+            val repo = DefaultLuminaraRepository(
+                api = api,
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val events = repo.streamOracle("Check citations", emptyList()).toList()
+            assertEquals(1, events.filterIsInstance<OracleEvent.Partial>().size)
+            assertEquals("Add H1." + "a".repeat(500), (events.last() as OracleEvent.Complete).turn.nextAction)
+        }
+
+    @Test
+    fun streamOracle_rejectsBrokenReplies() =
+        runTest {
+            val api = FakeLuminaraApi()
+            val repo = DefaultLuminaraRepository(
+                api = api,
+                dao = FakeLuminaraDao(),
+                vault = InMemoryVaultStorage(VaultSnapshot(idToken = "t", email = "a@b.co")),
+            )
+            val partial = api.streamBody.substringBefore("data: [DONE]")
+            val capped = partial + """
+                |data: {"choices":[{"finish_reason":"length"}]}
+                |data: [DONE]
+            """.trimMargin()
+            val corrupt = partial + "data: {bad}\ndata: [DONE]"
+            for (body in listOf("", partial, corrupt, capped, "data: [DONE]", "{}")) {
+                api.streamBody = body
+                val result = runCatching { repo.streamOracle("Q", emptyList()).toList() }
+                assertEquals(INCOMPLETE_ANSWER, result.exceptionOrNull()?.message)
+            }
+        }
+
+    @Test
     fun streamOracle_acceptsPlainJsonFallback() =
         runTest {
             val api = FakeLuminaraApi()
             api.streamBody =
-                "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"VERDICT: Yes\\nNEXT_ACTION: Go\"}}]}"
+                """{"choices":[{"message":{"role":"assistant","content":"VERDICT: Yes\nNEXT_ACTION: Go"}}]}"""
             val repo =
                 DefaultLuminaraRepository(
                     api = api,
@@ -913,7 +993,7 @@ class LuminaraRepositoryTest {
                     firebase = firebase,
                 )
 
-            repo.signIn("operator@luminarasuite.com", "password123").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signIn("operator@luminarasuite.com", "password123").isSuccess)
             val snap = vault.getSnapshot()
             assertEquals("sdk-id", snap.idToken)
             assertEquals("refresh-123", snap.refreshToken)
@@ -923,10 +1003,26 @@ class LuminaraRepositoryTest {
             assertTrue(signedOut)
             assertFalse(vault.getSnapshot().isSignedIn)
 
-            repo.signInWithGoogle("google-token").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signInWithGoogle("google-token").isSuccess)
             assertEquals("google-id", vault.getSnapshot().idToken)
             assertEquals(FIREBASE_SDK_REFRESH, vault.getSnapshot().refreshToken)
             assertEquals("g@example.com", vault.getSnapshot().email)
+        }
+
+    @Test
+    fun switchingAccountsDuringBootDiscardsTheOldQuota() =
+        runTest {
+            val vault = InMemoryVaultStorage(VaultSnapshot(idToken = "a", email = "a@example.test", accountId = "fb:a"))
+            val base = FakeLuminaraApi()
+            val api = object : LuminaraApi by base {
+                override suspend fun getAccountBoot(): BootResponse {
+                    vault.saveSession("b", "refresh", "b@example.test", "fb:b")
+                    return base.getAccountBoot()
+                }
+            }
+            val repo = DefaultLuminaraRepository(api, FakeLuminaraDao(), vault)
+            assertTrue(repo.refreshQuota().isFailure)
+            assertNull(repo.quotaFlow.value)
         }
 
     @Test
@@ -962,21 +1058,21 @@ class LuminaraRepositoryTest {
                     firebase = firebase,
                 )
 
-            repo.runInstantAudit("example.com").getOrThrow()
+            org.junit.Assert.assertTrue(repo.runInstantAudit("example.com").isSuccess)
             repo.addStudioSource("Plan", "Account A private note", "note")
             assertTrue(repo.auditHistoryFlow.first().isNotEmpty())
             assertTrue(repo.studioSourcesFlow.first().isNotEmpty())
 
             repo.saveByokKeys(ByokKeyBag(groqKey = "gsk_account_a"))
             repo.setDeveloperByok(true)
-            repo.signIn("a@luminarasuite.com", "password123").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signIn("a@luminarasuite.com", "password123").isSuccess)
             assertEquals("gsk_account_a", vault.getSnapshot().byokKeys.groqKey)
             assertTrue(vault.getSnapshot().developerByok)
             assertTrue(repo.auditHistoryFlow.first().isEmpty())
             assertTrue(repo.studioSourcesFlow.first().isEmpty())
 
             repo.addStudioSource("Plan", "Still account A", "note")
-            repo.signInWithGoogle("google-token").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signInWithGoogle("google-token").isSuccess)
             assertEquals("fb:other", vault.getSnapshot().accountId)
             assertEquals("", vault.getSnapshot().byokKeys.groqKey)
             assertFalse(vault.getSnapshot().developerByok)
@@ -990,7 +1086,7 @@ class LuminaraRepositoryTest {
             assertTrue(repo.auditHistoryFlow.first().isEmpty())
             assertTrue(repo.studioSourcesFlow.first().isEmpty())
 
-            repo.signInWithGoogle("google-token").getOrThrow()
+            org.junit.Assert.assertTrue(repo.signInWithGoogle("google-token").isSuccess)
             assertEquals("fb:other", vault.getSnapshot().accountId)
             assertEquals("", vault.getSnapshot().byokKeys.groqKey)
             assertTrue(repo.studioSourcesFlow.first().isEmpty())
@@ -1021,7 +1117,7 @@ class LuminaraRepositoryTest {
                 )
             val constitution = CrewPrompts.CONSTITUTION.trim()
 
-            repo.askOracle("How do I fix llms.txt?").getOrThrow()
+            org.junit.Assert.assertTrue(repo.askOracle("How do I fix llms.txt?").isSuccess)
             val oracle = systemOf(api.groqRequests.last())
             assertTrue(oracle.startsWith(constitution))
             assertTrue(oracle.contains(CrewPrompts.ROLE_ORACLE.trim()))
@@ -1033,7 +1129,7 @@ class LuminaraRepositoryTest {
             assertEquals(oracle, systemOf(api.groqRequests.last()))
 
             val report = repo.runInstantAudit("example.com").getOrThrow()
-            repo.explainAudit(report).getOrThrow()
+            org.junit.Assert.assertTrue(repo.explainAudit(report).isSuccess)
             val auditor = systemOf(api.groqRequests.last())
             assertTrue(auditor.startsWith(constitution))
             assertTrue(auditor.contains(CrewPrompts.ROLE_AUDITOR.trim()))
@@ -1042,7 +1138,7 @@ class LuminaraRepositoryTest {
             assertNamesOnlyLuminara(auditor)
 
             repo.addStudioSource("Plan", "We open at 9am.", "note")
-            repo.askStudio("When do we open?").getOrThrow()
+            org.junit.Assert.assertTrue(repo.askStudio("When do we open?").isSuccess)
             val studioAsk = api.groqRequests.last()
             val studio = systemOf(studioAsk)
             assertTrue(studio.startsWith(constitution))

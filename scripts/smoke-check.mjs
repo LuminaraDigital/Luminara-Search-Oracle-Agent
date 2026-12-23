@@ -61,9 +61,12 @@ const REQUIRED_D1_MIGRATIONS = [
   'migrations/0086_social_publish.sql',
   'migrations/0087_social_briefs.sql',
   'migrations/0088_connector_fabric.sql',
+  'migrations/0089_crew_profiles.sql',
 ];
 
 const REQUIRED_D1_TABLES = [
+  'crew_profiles',
+  'crew_runs',
   'mk_gsc_snapshots',
   'mcp_action_requests',
   'budget_policies',

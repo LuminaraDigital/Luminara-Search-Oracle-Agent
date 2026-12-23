@@ -89,7 +89,7 @@ data class CrewResult(
 /** Same-entity rules from services/audit/entityMatch.ts: a shared stem is a different organization. */
 object EntityMatch {
     private const val MIN_STEM = 4
-    private val HOST_IN_TEXT = Regex("\\b(?:[a-z0-9-]+\\.)+[a-z]{2,}\\b")
+    private val HOST_IN_TEXT = Regex("""\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b""")
 
     fun auditedHost(input: String): String {
         val noScheme = input.trim().lowercase(Locale.ROOT).replace(Regex("^https?://"), "")
@@ -175,7 +175,7 @@ object EntityMatch {
 object BrandName {
     private val GENERIC =
         Regex("^(www|home|welcome|index|untitled|official site|official website)$", RegexOption.IGNORE_CASE)
-    private val SEPARATOR = Regex("\\s+[|:]\\s+|\\s+-\\s+|\\s+\u2013\\s+|\\s+\u2014\\s+")
+    private val SEPARATOR = Regex("""\s+[|:]\s+|\s+-\s+|\s+\u2013\s+|\s+\u2014\s+""")
     private val SPACES = Regex("\\s+")
     private const val MAX_NAME = 80
 
@@ -225,7 +225,7 @@ object BrandName {
 object PageSchemas {
     private val SCRIPT =
         Regex(
-            "<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
+            """<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
         )
     private val LENIENT = Json { isLenient = true }
@@ -494,7 +494,13 @@ object CrewRules {
                     FixDraft(
                         id = "patch-llms-txt",
                         filename = "llms.txt",
-                        snippet = "# $title\n\n## Pages\n- Official website: https://$domain\n",
+                        snippet = """
+                            |# $title
+                            |
+                            |## Pages
+                            |- Official website: https://$domain
+                            |
+                        """.trimMargin(),
                         explanation = "Draft llms.txt for the site root. Check the text before pasting.",
                     ),
                 )

@@ -91,6 +91,12 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     `SELECT id, text, source, created_at, trust_tier, origin FROM memory_facts WHERE account_id = ?`,
     accountId,
   );
+  const crewProfiles = await q<Record<string, unknown>>(
+    'SELECT member,memory,task,cadence,cap,due FROM crew_profiles WHERE account_id=?', accountId,
+  );
+  const crewRuns = await q<Record<string, unknown>>(
+    'SELECT member,state,result,started FROM crew_runs WHERE account_id=?', accountId,
+  );
   const memoryVaultSnapshots = await q<Record<string, unknown>>(
     `SELECT id, project_id, domain, merkle_root, leaf_count, cid, storage_backend, chain, network, tx_hash, created_at
      FROM memory_vault_snapshots WHERE account_id = ? ORDER BY created_at DESC LIMIT 100`,
@@ -432,6 +438,8 @@ export async function collectExportPayload(env: Env, accountId: string): Promise
     accountIndustry,
     workspaces,
     agentReports: reports,
+    crewProfiles,
+    crewRuns,
     memoryFacts: facts,
     memoryEdges,
     memoryVaultSnapshots,
@@ -520,6 +528,8 @@ async function softDeleteAccount(env: Env, accountId: string, deps?: DataPlaneDe
     const { revokeAllHabitatTokens } = await import('./habitatTokenStore');
     counts.habitat_tokens = await revokeAllHabitatTokens(env, accountId);
   }
+  await run('crew_profiles', 'DELETE FROM crew_profiles WHERE account_id = ?', accountId);
+  await run('crew_runs', 'DELETE FROM crew_runs WHERE account_id = ?', accountId);
   await run('memory_facts', `DELETE FROM memory_facts WHERE account_id = ?`, accountId);
   await run('memory_chat_extractions', `DELETE FROM memory_chat_extractions WHERE account_id = ?`, accountId);
   await run('memory_history', `DELETE FROM memory_history WHERE account_id = ?`, accountId);

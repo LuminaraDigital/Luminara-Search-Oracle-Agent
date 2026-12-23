@@ -63,6 +63,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.ResponseBody
+import retrofit2.Call
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -281,11 +282,11 @@ interface LuminaraApi {
 
     @Streaming
     @POST("api/providers/groq/chat/completions")
-    suspend fun streamGroq(
+    fun streamGroq(
         @Header("x-provider-key") providerKey: String? = null,
         @Header("x-accept-fallback") acceptFallback: String = "true",
         @Body body: GroqChatRequest,
-    ): ResponseBody
+    ): Call<ResponseBody>
 
     @GET("api/idea-scout")
     suspend fun listIdeas(): IdeaListResponse

@@ -464,21 +464,21 @@ describe('Clean-room opt-in trajectory flywheel', () => {
     expect(directRow.messages[1].content).toBe('Done');
 
     const enc = new TextEncoder();
-    const sseBody = new ReadableStream<Uint8Array>({
+    const sseBody = (complete: boolean) => new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"SEO "}}]}\n\n'));
         controller.enqueue(enc.encode('data: {"model":"luminara-code","choices":[{"delta":{"content":"checked."}}],"usage":{"prompt_tokens":40,"completion_tokens":8}}\n\n'));
-        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        if (complete) controller.enqueue(enc.encode('data: [DONE]\n\n'));
         controller.close();
       },
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValueOnce(
-        new Response(sseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
-      ),
+      vi.fn()
+        .mockResolvedValueOnce(new Response(sseBody(false), { headers: { 'content-type': 'text/event-stream' } }))
+        .mockResolvedValueOnce(new Response(sseBody(true), { headers: { 'content-type': 'text/event-stream' } })),
     );
-    const sseRes = await worker.fetch(
+    const requestStream = () => worker.fetch(
       new Request('https://luminarasuite.com/api/providers/luminara/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -495,6 +495,10 @@ describe('Clean-room opt-in trajectory flywheel', () => {
       env,
       ctx,
     );
+    const interrupted = await requestStream();
+    expect(await interrupted.text()).toContain('checked.');
+    expect(R2.objects.size).toBe(1);
+    const sseRes = await requestStream();
     expect(sseRes.status).toBe(200);
     await sseRes.text();
     expect(R2.objects.size).toBe(2);
