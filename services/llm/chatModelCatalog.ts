@@ -1,5 +1,6 @@
 import type { NativeEngineId } from '../../types';
 import { GROQ_DEFAULT_MODEL, NIM_DEFAULT_MODEL } from './nativeModelDefaults';
+import { isChatCapableOllamaModel } from './localModelCatalog';
 
 export type ChatModelProviderId = NativeEngineId | 'auto';
 
@@ -125,7 +126,7 @@ export function mergeOllamaDetectedModels(detected: string[]): ChatModelGroup[] 
   const seen = new Set(ollama.models.map((m) => m.model));
   for (const name of detected) {
     const id = String(name || '').trim();
-    if (!id || seen.has(id)) continue;
+    if (!id || seen.has(id) || !isChatCapableOllamaModel(id)) continue;
     seen.add(id);
     ollama.models.push({
       provider: 'ollama',

@@ -6,6 +6,7 @@ import {
   PROVIDER_LABELS,
   shortModelLabel,
 } from './chatModelCatalog';
+import { isChatCapableOllamaModel } from './localModelCatalog';
 
 /** Non-chat NVIDIA catalog entries we hide from the composer picker. */
 const NIM_NON_CHAT_RE =
@@ -78,7 +79,7 @@ export function mergeLiveProviderModels(opts: {
   };
 
   apply('nim', opts.nvidia, isNimChatModelId);
-  apply('ollama', opts.ollama);
+  apply('ollama', opts.ollama, isChatCapableOllamaModel);
   apply('groq', opts.groq);
   apply('openrouter', opts.openrouter);
   apply('localopenai', opts.localopenai);

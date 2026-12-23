@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
 import { configService } from '../../services/configService';
 import {
   catalogToolBadge,
+  isChatCapableOllamaModel,
   LOCAL_MODEL_CATALOG,
+  OLLAMA_HOSTED_ORIGIN_NOTE,
   OLLAMA_LOCAL_DIRECTORY_URL,
   ollamaPullCommand,
   RAM_TIER_LABEL,
@@ -19,8 +21,12 @@ import {
   type HuggingFaceGgufModel,
 } from '../../services/llm/huggingFaceGguf';
 import {
+  cancelOllamaPull,
+  getOllamaPullView,
   listInstalledOllamaModels,
-  pullOllamaModel,
+  selectOllamaChatModel,
+  startOllamaPull,
+  subscribeOllamaPull,
   type OllamaPullSnapshot,
 } from '../../services/llm/ollamaPull';
 import {
@@ -33,7 +39,7 @@ import {
   testLocalOpenAiCompat,
 } from '../../services/llm/localOpenAiCompat';
 
-const RAM_FILTERS: Array<LocalModelRamTier | 'all'> = ['all', '8gb', '16gb', '32gb+'];
+const RAM_FILTERS: Array<LocalModelRamTier | 'all'> = ['all', '8gb', '16gb', '32gb+', '48gb+'];
 
 async function copyText(value: string): Promise<boolean> {
   try {
@@ -66,7 +72,7 @@ export const LocalModelsDirectory: React.FC = () => {
   const probeAllowed = configService.isOllamaDaemonProbeAllowed();
   const [ramFilter, setRamFilter] = useState<LocalModelRamTier | 'all'>('all');
   const [installed, setInstalled] = useState<string[]>([]);
-  const [installedState, setInstalledState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [installedState, setInstalledState] = useState<'idle' | 'loading' | 'ready' | 'error' | 'cors'>('idle');
   const [installedTick, setInstalledTick] = useState(0);
   const [activeModel, setActiveModel] = useState(() => configService.getOllamaModel());
   const [hfQuery, setHfQuery] = useState('');
@@ -74,10 +80,9 @@ export const LocalModelsDirectory: React.FC = () => {
   const [hfState, setHfState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [hfError, setHfError] = useState('');
   const [copied, setCopied] = useState('');
-  const [pullName, setPullName] = useState('');
-  const [pullSnap, setPullSnap] = useState<OllamaPullSnapshot | null>(null);
-  const [pullError, setPullError] = useState('');
-  const pullAbort = useRef<AbortController | null>(null);
+  const [pullName, setPullName] = useState(() => getOllamaPullView().name);
+  const [pullSnap, setPullSnap] = useState<OllamaPullSnapshot | null>(() => getOllamaPullView().snap);
+  const [pullError, setPullError] = useState(() => getOllamaPullView().error);
   const [openaiUrl, setOpenaiUrl] = useState(() => getLocalOpenAiBaseUrl());
   const [openaiModel, setOpenaiModel] = useState(() => getLocalOpenAiModel());
   const [openaiModels, setOpenaiModels] = useState<string[]>([]);
@@ -108,14 +113,27 @@ export const LocalModelsDirectory: React.FC = () => {
         return;
       }
       setInstalled(result.models);
-      setInstalledState(result.available ? 'ready' : 'error');
+      setInstalledState(result.available ? 'ready' : result.corsBlocked ? 'cors' : 'error');
     };
     void load();
     return () => {
       cancelled = true;
-      pullAbort.current?.abort();
     };
   }, [probeAllowed, installedTick]);
+
+  useEffect(() => {
+    const sync = () => {
+      const view = getOllamaPullView();
+      setPullName(view.name);
+      setPullSnap(view.snap);
+      setPullError(view.error);
+      if (!view.name && view.snap?.status === 'success' && !view.error) {
+        setInstalledTick((tick) => tick + 1);
+      }
+    };
+    sync();
+    return subscribeOllamaPull(sync);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,27 +173,9 @@ export const LocalModelsDirectory: React.FC = () => {
     window.setTimeout(() => setCopied((current) => (current === key ? '' : current)), 1500);
   };
 
-  const startPull = async (name: string) => {
+  const startPull = (name: string) => {
     if (!probeAllowed || pullName) return;
-    pullAbort.current?.abort();
-    const controller = new AbortController();
-    pullAbort.current = controller;
-    setPullName(name);
-    setPullError('');
-    setPullSnap({ status: 'starting', completedBytes: 0, totalBytes: 0, percent: null });
-    const result = await pullOllamaModel({
-      name,
-      signal: controller.signal,
-      onProgress: setPullSnap,
-    });
-    setPullName('');
-    pullAbort.current = null;
-    if (!result.ok) {
-      setPullError(result.message);
-      return;
-    }
-    setPullSnap({ status: 'success', completedBytes: 1, totalBytes: 1, percent: 100 });
-    setInstalledTick((tick) => tick + 1);
+    void startOllamaPull(name);
   };
 
   return (
@@ -201,6 +201,7 @@ export const LocalModelsDirectory: React.FC = () => {
           <p className="text-[10px] text-gray-400">
             This hosted page does not contact a local Ollama daemon unless you save a custom endpoint.
             Copy an <code className="text-gold-light">ollama pull</code> command, or use one-click install in the Luminara Desktop app.
+            {' '}{OLLAMA_HOSTED_ORIGIN_NOTE}
           </p>
         )}
       </div>
@@ -215,23 +216,28 @@ export const LocalModelsDirectory: React.FC = () => {
           </div>
           {installedState === 'loading' && <p className="text-[10px] text-gray-400">Checking the local Ollama daemon.</p>}
           {installedState === 'error' && <p className="text-[10px] text-warning-400">Ollama is not reachable at {configService.getOllamaEndpoint()}.</p>}
+          {installedState === 'cors' && <p className="text-[10px] text-warning-400">{OLLAMA_HOSTED_ORIGIN_NOTE}</p>}
           {installedState === 'ready' && installed.length === 0 && <p className="text-[10px] text-gray-400">No models are installed yet.</p>}
           {installed.length > 0 && (
             <ul className="space-y-1">
               {installed.map((name) => (
                 <li key={name} className="flex items-center justify-between gap-2">
                   <code className="text-[10px] text-gray-200">{name}</code>
-                  <Button
-                    variant={activeModel === name ? 'success' : 'secondary'}
-                    size="none"
-                    onClick={() => {
-                      configService.setOllamaModel(name);
-                      setActiveModel(name);
-                    }}
-                    className="px-2 py-0.5 rounded text-[10px]"
-                  >
-                    {activeModel === name ? 'Active' : 'Use this model'}
-                  </Button>
+                  {isChatCapableOllamaModel(name) ? (
+                    <Button
+                      variant={activeModel === name ? 'success' : 'secondary'}
+                      size="none"
+                      onClick={() => {
+                        selectOllamaChatModel(name);
+                        setActiveModel(name);
+                      }}
+                      className="px-2 py-0.5 rounded text-[10px]"
+                    >
+                      {activeModel === name ? 'Active' : 'Use this model'}
+                    </Button>
+                  ) : (
+                    <span className="text-[9px] text-gray-400">Embedding only</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -303,7 +309,7 @@ export const LocalModelsDirectory: React.FC = () => {
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-gray-300">{pullName ? `Downloading ${pullName}` : pullSnap?.status || 'Download'}</p>
             {pullName && (
-              <Button variant="danger" size="none" onClick={() => pullAbort.current?.abort()} className="px-2 py-0.5 rounded text-[10px]">
+              <Button variant="danger" size="none" onClick={() => cancelOllamaPull()} className="px-2 py-0.5 rounded text-[10px]">
                 Cancel
               </Button>
             )}

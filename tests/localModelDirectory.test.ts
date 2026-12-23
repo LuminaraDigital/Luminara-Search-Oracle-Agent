@@ -8,9 +8,13 @@ import type { Env } from '../worker/env';
 import { localModelDirectoryEnabled } from '../services/llm/localModelDirectoryFlag';
 import {
   catalogToolBadge,
+  isChatCapableOllamaModel,
   LOCAL_MODEL_CATALOG,
+  OLLAMA_HOSTED_ORIGIN_NOTE,
   ollamaPullCommand,
+  RAM_TIER_LABEL,
 } from '../services/llm/localModelCatalog';
+import { resolveReportedActiveModel } from '../services/aiProviderService';
 import {
   huggingFaceGgufSearchUrl,
   ollamaHfPullCommand,
@@ -19,10 +23,15 @@ import {
   searchHuggingFaceGguf,
 } from '../services/llm/huggingFaceGguf';
 import {
+  cancelOllamaPull,
   createOllamaPullTracker,
+  getOllamaPullView,
   parseOllamaPullNdjsonChunk,
   pullOllamaModel,
   listInstalledOllamaModels,
+  readableOllamaPullError,
+  selectOllamaChatModel,
+  startOllamaPull,
 } from '../services/llm/ollamaPull';
 import {
   isLocalOpenAiProbeAllowed,
@@ -116,7 +125,7 @@ describe('curated local model catalog', () => {
     expect(LOCAL_MODEL_CATALOG.length).toBeGreaterThan(5);
     for (const model of LOCAL_MODEL_CATALOG) {
       expect(model.ollamaName).toMatch(/^[a-z0-9][a-z0-9._:-]*$/);
-      expect(['8gb', '16gb', '32gb+']).toContain(model.ramTier);
+      expect(['8gb', '16gb', '32gb+', '48gb+']).toContain(model.ramTier);
       expect(model.capabilities.length).toBeGreaterThan(0);
       expect(catalogToolBadge(model)).toBe(
         model.capabilities.includes('embedding')
@@ -130,6 +139,16 @@ describe('curated local model catalog', () => {
     expect(catalogToolBadge(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'llama3.2')!)).toBe('Tools for Suite audits');
     expect(catalogToolBadge(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'gemma3')!)).toBe('Chat only');
     expect(catalogToolBadge(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'nomic-embed-text')!)).toBe('Embedding only');
+    expect(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'llama3.3')?.ramTier).toBe('48gb+');
+    expect(RAM_TIER_LABEL['48gb+']).toBe('48 GB+');
+    expect(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'llama3.2-vision')?.ramTier).toBe('16gb');
+    expect(LOCAL_MODEL_CATALOG.find((m) => m.ollamaName === 'llama3.2-vision')?.summary).toContain('7.8 GB');
+  });
+
+  it('keeps embedding-only Ollama models out of chat selection', () => {
+    expect(isChatCapableOllamaModel('llama3.2')).toBe(true);
+    expect(isChatCapableOllamaModel('nomic-embed-text')).toBe(false);
+    expect(isChatCapableOllamaModel('nomic-embed-text:latest')).toBe(false);
   });
 });
 
@@ -181,7 +200,7 @@ describe('Ollama pull stream', () => {
     expect(parsed.rest).toBe('');
     expect(parsed.events.at(-1)).toEqual({
       kind: 'progress',
-      snapshot: { status: 'success', completedBytes: 50, totalBytes: 200, percent: 25 },
+      snapshot: { status: 'success', completedBytes: 50, totalBytes: 200, percent: 100 },
     });
   });
 
@@ -208,6 +227,43 @@ describe('Ollama pull stream', () => {
       }),
     );
     expect(seen).toContain(100);
+  });
+
+  it('does not report 100 percent or a signed URL when a pull fails', async () => {
+    installBrowser({ hostname: 'localhost' });
+    const tracker = createOllamaPullTracker();
+    const progress = tracker.ingest({
+      status: 'downloading',
+      digest: 'sha256:aaa',
+      total: 50,
+      completed: 50,
+    });
+    expect(progress).toEqual({
+      kind: 'progress',
+      snapshot: { status: 'downloading', completedBytes: 50, totalBytes: 50, percent: 99 },
+    });
+    const signed = 'pull model manifest: Get "https://dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com/ollama/docker/registry/v2/blobs/sha256/aa/data?X-Amz-Signature=secret": dial tcp: lookup registry.ollama.ai: no such host';
+    expect(readableOllamaPullError(signed)).toBe('Ollama could not download that model. Check the network and try again.');
+    expect(readableOllamaPullError(signed)).not.toContain('https://');
+    expect(readableOllamaPullError(signed)).not.toContain('X-Amz-Signature');
+
+    const fetchMock = vi.fn(async () => new Response(ndjsonStream([
+      '{"status":"downloading","digest":"sha256:aaa","total":50,"completed":50}',
+      `{"error":${JSON.stringify(signed)}}`,
+    ]), { status: 200 }));
+    const seen: number[] = [];
+    const result = await pullOllamaModel({
+      name: 'llama3.2',
+      fetchImpl: fetchMock,
+      onProgress: (snap) => { if (snap.percent != null) seen.push(snap.percent); },
+    });
+    expect(result).toEqual({
+      ok: false,
+      cancelled: false,
+      message: 'Ollama could not download that model. Check the network and try again.',
+    });
+    expect(seen).toEqual([99]);
+    expect(seen).not.toContain(100);
   });
 
   it('cancels an in-flight pull', async () => {
@@ -251,5 +307,71 @@ describe('hosted web probe gate for the directory', () => {
     await expect(testLocalOpenAiCompat({ fetchImpl: fetchMock })).resolves.toMatchObject({ success: false });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some((call) => LOOPBACK.test(String(call[0])))).toBe(false);
+    expect(OLLAMA_HOSTED_ORIGIN_NOTE).toContain('OLLAMA_ORIGINS');
+    expect(OLLAMA_HOSTED_ORIGIN_NOTE).toContain('Luminara Desktop');
+  });
+
+  it('reports a 403 from a saved Ollama endpoint as an origin block', async () => {
+    installBrowser({ hostname: 'luminarasuite.com', storage: { luminara_ollama_endpoint: 'http://127.0.0.1:11435' } });
+    const fetchMock = vi.fn(async () => new Response('forbidden', { status: 403 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(listInstalledOllamaModels()).resolves.toMatchObject({
+      allowed: true,
+      available: false,
+      corsBlocked: true,
+      models: [],
+    });
+    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:11435/api/tags');
+  });
+});
+
+describe('Ollama chat pin and active engine report', () => {
+  it('pins the Ollama provider when a chat model is selected', () => {
+    installBrowser({ hostname: 'localhost' });
+    selectOllamaChatModel('qwen2.5');
+    expect(configService.getOllamaModel()).toBe('qwen2.5');
+    expect(configService.getChatModelPreference()).toEqual({
+      mode: 'manual',
+      provider: 'ollama',
+      model: 'qwen2.5',
+    });
+    selectOllamaChatModel('nomic-embed-text');
+    expect(configService.getChatModelPreference().model).toBe('qwen2.5');
+  });
+
+  it('reports the selected Ollama model when the request did not pass one', () => {
+    installBrowser({ hostname: 'localhost' });
+    configService.setOllamaModel('qwen2.5');
+    expect(resolveReportedActiveModel('ollama', undefined, 'llama3.2')).toBe('qwen2.5');
+    expect(resolveReportedActiveModel('groq', undefined, 'llama-3.3-70b-versatile')).toBe('llama-3.3-70b-versatile');
+  });
+});
+
+describe('Ollama pull survives Settings unmount', () => {
+  it('keeps a pull running until Cancel', async () => {
+    installBrowser({ hostname: 'localhost' });
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+        controller.enqueue(encoder.encode('{"status":"pulling manifest"}\n'));
+      },
+    });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.addEventListener('abort', () => {
+        streamController?.error(new DOMException('Aborted', 'AbortError'));
+      });
+      return new Response(body, { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = startOllamaPull('llama3.2');
+    await vi.waitFor(() => {
+      expect(getOllamaPullView().name).toBe('llama3.2');
+    });
+    expect(getOllamaPullView().error).toBe('');
+    cancelOllamaPull();
+    await pending;
+    expect(getOllamaPullView()).toMatchObject({ name: '', error: 'Download cancelled.' });
   });
 });

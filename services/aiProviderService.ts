@@ -37,6 +37,17 @@ import {
 import { safeJsonParse } from './llm/safeJsonParse';
 import { getLocalOpenAiChatBaseUrl, getLocalOpenAiModel } from './llm/localOpenAiCompat';
 
+export function resolveReportedActiveModel(
+  providerId: string,
+  callModel: string | undefined,
+  providerConfigModel: string,
+): string {
+  if (callModel && callModel.trim()) return callModel.trim();
+  if (providerId === 'ollama') return configService.getOllamaModel() || providerConfigModel;
+  if (providerId === 'localopenai') return getLocalOpenAiModel() || providerConfigModel;
+  return providerConfigModel;
+}
+
 export { buildChatMessages };
 export {
   GROQ_DEFAULT_MODEL,
@@ -571,7 +582,7 @@ export class AIProviderService {
         const latencyMs = Date.now() - start;
         this.markSuccess(providerId);
         this.lastActiveEngine = providerId as NativeEngineId;
-        this.dispatchActiveEngine(provider.id, callOpts.model || provider.config.model);
+        this.dispatchActiveEngine(provider.id, resolveReportedActiveModel(provider.id, callOpts.model, provider.config.model));
         const promptTokens = result.tokenUsage?.prompt || Math.max(1, Math.ceil(prompt.length / 4));
         const completionTokens = result.tokenUsage?.completion || Math.max(1, Math.ceil(result.text.length / 4));
         this.recordUsage(
@@ -646,7 +657,7 @@ export class AIProviderService {
           const latencyMs = Date.now() - start;
           this.markSuccess(providerId);
           this.lastActiveEngine = providerId as NativeEngineId;
-          this.dispatchActiveEngine(provider.id, callOpts.model || provider.config.model);
+          this.dispatchActiveEngine(provider.id, resolveReportedActiveModel(provider.id, callOpts.model, provider.config.model));
           const promptTokens = chunkTokenUsage?.prompt || Math.max(1, Math.ceil(prompt.length / 4));
           const completionTokens = chunkTokenUsage?.completion || Math.max(1, Math.ceil(accumulatedText.length / 4));
           this.recordUsage(

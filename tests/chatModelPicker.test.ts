@@ -102,10 +102,11 @@ describe('Composer chat model preference (Hermes-style)', () => {
   });
 
   it('merges detected Ollama models into the catalog group', () => {
-    const groups = mergeOllamaDetectedModels(['llama3.2', 'custom-coder:7b']);
+    const groups = mergeOllamaDetectedModels(['llama3.2', 'custom-coder:7b', 'nomic-embed-text']);
     const ollama = groups.find((g) => g.provider === 'ollama')!;
     expect(ollama.models.some((m) => m.model === 'custom-coder:7b')).toBe(true);
     expect(ollama.models.filter((m) => m.model === 'llama3.2').length).toBe(1);
+    expect(ollama.models.some((m) => m.model === 'nomic-embed-text')).toBe(false);
   });
 
   it('builds Groq/NIM model ladders with preferred first', () => {

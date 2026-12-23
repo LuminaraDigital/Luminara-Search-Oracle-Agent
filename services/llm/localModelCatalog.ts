@@ -1,4 +1,4 @@
-export type LocalModelRamTier = '8gb' | '16gb' | '32gb+';
+export type LocalModelRamTier = '8gb' | '16gb' | '32gb+' | '48gb+';
 export type LocalModelCapability = 'tools' | 'vision' | 'thinking' | 'embedding';
 
 export interface LocalCatalogModel {
@@ -17,6 +17,7 @@ export const RAM_TIER_LABEL: Record<LocalModelRamTier, string> = {
   '8gb': '8 GB',
   '16gb': '16 GB',
   '32gb+': '32 GB+',
+  '48gb+': '48 GB+',
 };
 
 /**
@@ -102,15 +103,15 @@ export const LOCAL_MODEL_CATALOG: readonly LocalCatalogModel[] = [
     ramTier: '16gb',
     capabilities: ['vision'],
     supportsTools: false,
-    summary: 'Default 11B vision model. Chat only for Suite audits.',
+    summary: 'Default 11B vision model, about 7.8 GB download. 16 GB typical RAM is the safer fit. Chat only for Suite audits.',
   },
   {
     ollamaName: 'llama3.3',
     label: 'Llama 3.3',
-    ramTier: '32gb+',
+    ramTier: '48gb+',
     capabilities: ['tools'],
     supportsTools: true,
-    summary: '70B chat model. Ollama lists tool calling.',
+    summary: '70B chat model, about 43 GB download. Ollama lists tool calling.',
   },
 ];
 
@@ -122,3 +123,18 @@ export function catalogToolBadge(model: LocalCatalogModel): 'Tools for Suite aud
 export function ollamaPullCommand(name: string): string {
   return `ollama pull ${name.trim()}`;
 }
+
+export function isEmbeddingOnlyOllamaModel(name: string): boolean {
+  const id = name.trim().toLowerCase();
+  if (!id) return false;
+  const catalog = LOCAL_MODEL_CATALOG.find((model) => model.ollamaName === id || id.startsWith(`${model.ollamaName}:`));
+  if (catalog?.capabilities.includes('embedding')) return true;
+  return /(^|[/:-])embed/.test(id);
+}
+
+export function isChatCapableOllamaModel(name: string): boolean {
+  return Boolean(name.trim()) && !isEmbeddingOnlyOllamaModel(name);
+}
+
+export const OLLAMA_HOSTED_ORIGIN_NOTE =
+  'Ollama blocks browser requests from this site by default. Allow this origin with OLLAMA_ORIGINS, or use the Luminara Desktop app.';

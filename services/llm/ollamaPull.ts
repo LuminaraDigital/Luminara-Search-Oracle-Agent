@@ -1,5 +1,5 @@
 import { configService } from '../configService';
-import { OllamaNativeProvider } from './providers/OllamaNativeProvider';
+import { isChatCapableOllamaModel } from './localModelCatalog';
 
 const PULL_NAME_RE = /^(?:hf\.co\/)?[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 
@@ -13,6 +13,27 @@ export interface OllamaPullSnapshot {
 export type OllamaPullEvent =
   | { kind: 'progress'; snapshot: OllamaPullSnapshot }
   | { kind: 'error'; message: string };
+
+export function readableOllamaPullError(message: string): string {
+  const cleaned = message
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/no such host|lookup |dns|connection refused|network is unreachable|i\/o timeout/i.test(message)) {
+    return 'Ollama could not download that model. Check the network and try again.';
+  }
+  if (/403|forbidden|origin/i.test(message)) {
+    return 'Ollama blocked this browser origin. Allow it with OLLAMA_ORIGINS, or use the Luminara Desktop app.';
+  }
+  return (cleaned || 'Ollama pull failed.').slice(0, 160);
+}
+
+export function selectOllamaChatModel(name: string): void {
+  const model = name.trim();
+  if (!isChatCapableOllamaModel(model)) return;
+  configService.setOllamaModel(model);
+  configService.setChatModelPreference({ mode: 'manual', provider: 'ollama', model });
+}
 
 export function isOllamaPullName(name: string): boolean {
   const trimmed = name.trim();
@@ -34,7 +55,11 @@ export function createOllamaPullTracker() {
       status,
       completedBytes,
       totalBytes,
-      percent: totalBytes > 0 ? Math.min(100, Math.round((completedBytes / totalBytes) * 100)) : null,
+      percent: status === 'success'
+        ? 100
+        : totalBytes > 0
+          ? Math.min(99, Math.round((completedBytes / totalBytes) * 100))
+          : null,
     };
   };
 
@@ -45,7 +70,7 @@ export function createOllamaPullTracker() {
       }
       const event = raw as Record<string, unknown>;
       if (typeof event.error === 'string' && event.error.trim()) {
-        return { kind: 'error', message: event.error.trim() };
+        return { kind: 'error', message: readableOllamaPullError(event.error) };
       }
       if (typeof event.status === 'string' && event.status.trim()) {
         status = event.status.trim();
@@ -85,18 +110,27 @@ export async function listInstalledOllamaModels(): Promise<{
   available: boolean;
   endpoint: string;
   models: string[];
+  corsBlocked: boolean;
 }> {
   const endpoint = configService.getOllamaEndpoint();
   if (!configService.isOllamaDaemonProbeAllowed()) {
-    return { allowed: false, available: false, endpoint, models: [] };
+    return { allowed: false, available: false, endpoint, models: [], corsBlocked: false };
   }
-  const status = await new OllamaNativeProvider().probeStatus();
-  return {
-    allowed: true,
-    available: status.available && status.isLocal,
-    endpoint: status.isLocal ? status.endpoint : endpoint,
-    models: status.isLocal ? status.models : [],
-  };
+  try {
+    const res = await fetch(`${endpoint}/api/tags`);
+    if (res.status === 403) {
+      return { allowed: true, available: false, endpoint, models: [], corsBlocked: true };
+    }
+    if (!res.ok) {
+      return { allowed: true, available: false, endpoint, models: [], corsBlocked: false };
+    }
+    const data = await res.json() as { models?: Array<{ name?: string; model?: string }> };
+    const models = (data.models || []).map((row) => row.name || row.model || '').filter(Boolean);
+    return { allowed: true, available: true, endpoint, models, corsBlocked: false };
+  } catch {
+    const hosted = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    return { allowed: true, available: false, endpoint, models: [], corsBlocked: hosted };
+  }
 }
 
 export type OllamaPullResult =
@@ -135,7 +169,7 @@ export async function pullOllamaModel(opts: {
       return {
         ok: false,
         cancelled: false,
-        message: detail ? `Ollama pull failed (HTTP ${res.status}): ${detail}` : `Ollama pull failed (HTTP ${res.status}).`,
+        message: readableOllamaPullError(detail ? `Ollama pull failed (HTTP ${res.status}): ${detail}` : `Ollama pull failed (HTTP ${res.status}).`),
       };
     }
     if (!res.body) {
@@ -187,4 +221,66 @@ export async function pullOllamaModel(opts: {
     }
     return { ok: false, cancelled: false, message: 'Could not reach the local Ollama daemon.' };
   }
+}
+
+type OllamaPullView = {
+  name: string;
+  snap: OllamaPullSnapshot | null;
+  error: string;
+};
+
+let activePullName = '';
+let activePullAbort: AbortController | null = null;
+let activePullSnap: OllamaPullSnapshot | null = null;
+let activePullError = '';
+const pullListeners = new Set<() => void>();
+
+function notifyPullListeners(): void {
+  for (const listener of pullListeners) listener();
+}
+
+export function getOllamaPullView(): OllamaPullView {
+  return { name: activePullName, snap: activePullSnap, error: activePullError };
+}
+
+export function subscribeOllamaPull(listener: () => void): () => void {
+  pullListeners.add(listener);
+  return () => {
+    pullListeners.delete(listener);
+  };
+}
+
+export function cancelOllamaPull(): void {
+  activePullAbort?.abort();
+}
+
+export async function startOllamaPull(name: string): Promise<void> {
+  if (activePullName) return;
+  const controller = new AbortController();
+  activePullAbort = controller;
+  activePullName = name;
+  activePullError = '';
+  activePullSnap = { status: 'starting', completedBytes: 0, totalBytes: 0, percent: null };
+  notifyPullListeners();
+  const result = await pullOllamaModel({
+    name,
+    signal: controller.signal,
+    onProgress: (snap) => {
+      activePullSnap = snap;
+      notifyPullListeners();
+    },
+  });
+  activePullName = '';
+  activePullAbort = null;
+  if (!result.ok) {
+    activePullError = result.message;
+    if (activePullSnap && activePullSnap.percent === 100) {
+      activePullSnap = { ...activePullSnap, percent: 99 };
+    }
+    notifyPullListeners();
+    return;
+  }
+  activePullSnap = { status: 'success', completedBytes: 1, totalBytes: 1, percent: 100 };
+  activePullError = '';
+  notifyPullListeners();
 }
