@@ -534,7 +534,7 @@ private fun TopBar(
             LuminaraMark(size = 38.dp)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = "Luminara", style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp))
+        Text(text = "Luminara", style = LuminaraTextStyles.Headline.copy(fontSize = 19.sp))
         Spacer(modifier = Modifier.weight(1f))
         quotaLabel(quota)?.let { label ->
             Row(

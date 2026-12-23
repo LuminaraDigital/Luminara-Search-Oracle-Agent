@@ -428,7 +428,7 @@ private fun IdeaCardView(
 ) {
     WorkbenchCard(emphasized = true) {
         EyebrowKicker("Hypothesis card")
-        Text(text = card.problem, style = LuminaraTextStyles.HeadlineSerif)
+        Text(text = card.problem, style = LuminaraTextStyles.Headline)
         if (card.whoAsksAi.persona.isNotBlank()) {
             EyebrowKicker("Who asks AI (model inference)")
             Text(text = card.whoAsksAi.persona, style = LuminaraTextStyles.Body)

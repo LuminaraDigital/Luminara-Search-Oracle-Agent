@@ -186,7 +186,7 @@ fun PairedBrowserCheckCard(
 private fun RenderedAuditSummary(res: BrowserRenderedAuditResult) {
     Text(
         text = res.title?.takeIf { it.isNotBlank() } ?: res.url ?: "Rendered snapshot",
-        style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp, lineHeight = 25.sp),
+        style = LuminaraTextStyles.Headline.copy(fontSize = 19.sp, lineHeight = 25.sp),
     )
     res.url?.takeIf { it.isNotBlank() }?.let { url ->
         Text(

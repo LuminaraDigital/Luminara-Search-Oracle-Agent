@@ -67,18 +67,18 @@ export function RecentWork({ entries, review, recheck, draft }: {
           <img src="/crew/audit.webp" alt="" width="48" height="48" />
           <h3>{latest.domain}</h3>
         </div>
-        <p>{latest.savedView?.verdict || latest.summary}</p>
-        {latest.savedView?.evidenceUsed && <small>{latest.savedView.evidenceUsed}</small>}
-        {changes.length > 0 && <div className="desk-changes">
-          <strong>Since the previous review</strong>
-          {changes.map(check => <p key={check.id}>{check.label} · {check.status === 'pass' ? 'Now passes' : 'Now fails'}</p>)}
-        </div>}
+        <p className="desk-verdict">{latest.savedView?.verdict || latest.summary}</p>
         {fix && <div className="desk-fix"><strong>Next step</strong><p>{fix}</p></div>}
         <div className="desk-actions">
           {fix && <button type="button" onClick={() => draft(latest)}>Draft with Fixer</button>}
           <button type="button" onClick={() => review(latest.id)}>Open report</button>
           {!validateAuditTargetUrl(latest.domain) && <button type="button" onClick={() => recheck(latest.domain)}>Recheck site</button>}
         </div>
+        {latest.savedView?.evidenceUsed && <small>{latest.savedView.evidenceUsed}</small>}
+        {changes.length > 0 && <div className="desk-changes">
+          <strong>Since the previous review</strong>
+          {changes.map(check => <p key={check.id}>{check.label} · {check.status === 'pass' ? 'Now passes' : 'Now fails'}</p>)}
+        </div>}
       </article>
       {past.length > 0 && <h2>Earlier reviews</h2>}
       {past.map(row => (

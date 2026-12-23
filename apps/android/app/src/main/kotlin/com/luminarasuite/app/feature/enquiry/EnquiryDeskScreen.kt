@@ -227,7 +227,7 @@ fun EnquiryDeskScreen(viewModel: EnquiryDeskViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         EyebrowKicker("Your enquiries")
-        Text(text = "Enquiry Desk", style = LuminaraTextStyles.DisplaySerif)
+        Text(text = "Enquiry Desk", style = LuminaraTextStyles.PageTitle)
         if (state.isBusy) LiveTrack()
         state.errorMessage?.let {
             WorkbenchCard(railColor = LuminaraColors.ErrorRed) {
@@ -287,7 +287,7 @@ private fun EnquiryDetail(
 ) {
     GhostPillButton(text = "All enquiries", onClick = { viewModel.select(null) })
     WorkbenchCard(emphasized = true) {
-        Text(text = enquiry.contactName, style = LuminaraTextStyles.HeadlineSerif)
+        Text(text = enquiry.contactName, style = LuminaraTextStyles.Headline)
         listOfNotNull(enquiry.contactEmail, enquiry.contactPhone, enquiry.propertyAddress).forEach {
             Text(text = it, style = LuminaraTextStyles.Body)
         }

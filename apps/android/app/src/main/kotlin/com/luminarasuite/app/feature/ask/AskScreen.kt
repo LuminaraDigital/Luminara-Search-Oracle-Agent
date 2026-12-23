@@ -519,7 +519,7 @@ private fun TurnPlate(
             EyebrowKicker(turn.speaker + " verdict")
             MeasurementStatusBadge(turn.measurementStatus)
         }
-        Text(text = turn.verdict, style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp, lineHeight = 26.sp))
+        Text(text = turn.verdict, style = LuminaraTextStyles.Headline.copy(fontSize = 19.sp, lineHeight = 26.sp))
         EyebrowKicker("Your next move")
         Text(text = turn.nextAction, style = LuminaraTextStyles.Body.copy(color = LuminaraColors.GoldLight))
         if (turn.sources.isEmpty()) {

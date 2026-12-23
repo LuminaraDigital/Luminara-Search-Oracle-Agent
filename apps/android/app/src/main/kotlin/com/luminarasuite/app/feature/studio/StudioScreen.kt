@@ -337,7 +337,7 @@ private fun AudioCard(
                 testTag = "studio_generate_audio",
             )
         } else {
-            Text(text = overview.title, style = LuminaraTextStyles.HeadlineSerif.copy(color = LuminaraColors.GoldLight))
+            Text(text = overview.title, style = LuminaraTextStyles.Headline.copy(color = LuminaraColors.GoldLight))
             Text(text = overview.summary, style = LuminaraTextStyles.Body)
             AudioPlayer(script = overview.script)
             GhostPillButton(text = "New take", onClick = onGenerate, enabled = !state.isGenerating)

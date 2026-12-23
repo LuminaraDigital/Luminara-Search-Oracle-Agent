@@ -117,7 +117,7 @@ fun SharedReportScreen(viewModel: SharedViewModel) {
             }
         }
         state.document?.let { doc ->
-            Text(text = doc.title, style = LuminaraTextStyles.DisplaySerif)
+            Text(text = doc.title, style = LuminaraTextStyles.PageTitle)
             WorkbenchCard(emphasized = true) {
                 Text(text = doc.body, style = LuminaraTextStyles.Body, modifier = Modifier.testTag("share_body"))
                 ReportAiOutput(reported = state.isReported, onReport = viewModel::report)

@@ -60,13 +60,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -183,45 +179,8 @@ fun LuminaraOrb(
 
 /** Editorial headline with one gold italic phrase. */
 @Composable
-fun AccentHeadline(
-    lead: String,
-    accent: String,
-    modifier: Modifier = Modifier,
-    trail: String = "",
-    align: TextAlign = TextAlign.Start,
-) {
-    Text(
-        text =
-        buildAnnotatedString {
-            append(lead)
-            withStyle(SpanStyle(color = LuminaraColors.GoldLight, fontStyle = FontStyle.Italic)) {
-                append(accent)
-            }
-            append(trail)
-        },
-        style = LuminaraTextStyles.DisplaySerif.copy(textAlign = align),
-        modifier = modifier,
-    )
-}
-
-@Composable
-fun LiveEyebrow(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(6.dp)
-                .background(LuminaraColors.GoldAccent, CircleShape),
-        )
-        EyebrowKicker(text)
-    }
+fun LiveEyebrow(text: String) {
+    EyebrowKicker(text)
 }
 
 @Composable
@@ -235,7 +194,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = title, style = LuminaraTextStyles.HeadlineSerif)
+        Text(text = title, style = LuminaraTextStyles.Headline)
         if (trailing != null) {
             Text(text = trailing, style = LuminaraTextStyles.Body.copy(fontSize = 12.sp))
         }
@@ -427,7 +386,7 @@ fun EmptyStateCard(
             ) {
                 Icon(icon, contentDescription = null, tint = LuminaraColors.GoldAccent)
             }
-            Text(text = title, style = LuminaraTextStyles.HeadlineSerif)
+            Text(text = title, style = LuminaraTextStyles.Headline)
             Text(text = body, style = LuminaraTextStyles.Body.copy(textAlign = TextAlign.Center))
             if (action != null) {
                 Spacer(modifier = Modifier.height(2.dp))

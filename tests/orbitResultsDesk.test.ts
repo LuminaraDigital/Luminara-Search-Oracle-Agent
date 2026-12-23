@@ -1,6 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AuditHistoryEntry } from '../services/audit/auditHistoryService';
-import { changedChecks, fixBrief } from '../components/orbit/ResultsDesk';
+import { changedChecks, fixBrief, RecentWork } from '../components/orbit/ResultsDesk';
 
 function review(at: number, status: 'pass' | 'fail' | 'not_measured') {
   return {
@@ -24,6 +26,20 @@ describe('returning to an audit', () => {
     expect(changedChecks(current, [review(2, 'not_measured'), prior])).toEqual([]);
     expect(changedChecks(review(3, 'not_measured'), [prior])).toEqual([]);
     expect(changedChecks(current, [review(2, 'pass')])).toEqual([]);
+  });
+
+  it('keeps the report and fix actions ahead of lengthy supporting evidence', () => {
+    const latest = review(3, 'pass');
+    const evidence = 'Read robots.txt. '.repeat(80);
+    latest.savedView!.evidenceUsed = evidence;
+    const html = renderToStaticMarkup(createElement(RecentWork, {
+      entries: [latest, review(2, 'fail')],
+      draft: () => {}, review: () => {}, recheck: () => {},
+    }));
+    expect(html).toContain('Draft with Fixer');
+    expect(html).toContain('Open report');
+    expect(html.indexOf('Open report')).toBeLessThan(html.indexOf(evidence));
+    expect(html.indexOf('Draft with Fixer')).toBeLessThan(html.indexOf('Since the previous review'));
   });
 
   it('carries one concrete finding and its evidence into a reviewable draft', () => {
