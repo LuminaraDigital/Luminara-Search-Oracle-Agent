@@ -1395,10 +1395,18 @@ const App: React.FC = () => {
       </>
     );
   }
-  const crewBar = !inTelegram && appAuth.authenticated && (
-    <CrewBar current={member} messages={messages} disabled={isThinking || isVoiceActive}
-      chats={!orbit.active && view === AppView.ORACLE_AGENT}
-      choose={next => { orbit.openClassic(); setMember(next); setView(AppView.ORACLE_AGENT); }}
+  const crew = !inTelegram && appAuth.authenticated ? {
+    choose: (next: CrewMember) => {
+      orbit.openClassic();
+      setMember(next);
+      setView(AppView.ORACLE_AGENT);
+    },
+    disabled: isThinking || isVoiceActive,
+  } : undefined;
+  const crewBar = crew && (
+    <CrewBar current={member} messages={messages} {...crew}
+      active={orbit.active || view === AppView.BRAND_MEMORY ? 'activity'
+        : view === AppView.DASHBOARD ? 'home' : view === AppView.ORACLE_AGENT ? 'chats' : undefined}
       home={() => { orbit.openClassic(); setView(AppView.DASHBOARD); }}
       activity={() => orbit.eligible ? orbit.backToOrbit() : setView(AppView.BRAND_MEMORY)}
       account={() => { orbit.openClassic(); setIsKeyModalOpen(true); }}
@@ -2029,6 +2037,7 @@ const App: React.FC = () => {
               </div>
             )}
             <DashboardView
+              crew={crew}
               onNavigate={(v) => setView(v)}
               dna={dna}
               onClearDNA={() => setDna(null)}

@@ -2164,7 +2164,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   }
 
   if (path.startsWith('/crew/')) {
-    const who = await identify(request, env);
+    const who = identifiedForRequest(request) ?? await identify(request, env);
     if (who.error || !who.user) return withCors(json({ error: 'Sign in to manage your crew.' }, 401));
     const response = await crewRoute(request, env, ctx, billingId(who.user), path.slice('/crew/'.length));
     response.headers.set('Cache-Control', 'private, no-store');

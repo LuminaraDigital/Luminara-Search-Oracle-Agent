@@ -18,8 +18,11 @@ function monthStart(now: number) {
 
 function nextDue(cadence: Profile['cadence'], now: number) {
   if (cadence === 'off') return null;
-  const tomorrow = (Math.floor(now / DAY) + 1) * DAY + 8 * 3600000;
-  return cadence === 'weekly' ? tomorrow + ((8 - new Date(tomorrow).getUTCDay()) % 7) * DAY : tomorrow;
+  const today = Math.floor(now / DAY) * DAY + 8 * 3600000;
+  const next = now < today ? today : today + DAY;
+  if (cadence === 'daily') return next;
+  const daysUntilMonday = (8 - new Date(next).getUTCDay()) % 7;
+  return next + daysUntilMonday * DAY;
 }
 
 function profile(db: D1Database, account: string, member: string) {
@@ -44,8 +47,10 @@ async function claim(env: Env, p: Profile, slot: string, now: number) {
 }
 
 function answer(raw: unknown) {
-  if (!raw || typeof raw !== 'object' || !('response' in raw) || typeof raw.response !== 'string') return '';
-  return raw.response.trim().slice(0, 4000);
+  if (!raw || typeof raw !== 'object') return '';
+  const content: unknown = 'response' in raw ? raw.response
+    : 'choices' in raw && Array.isArray(raw.choices) ? raw.choices[0]?.message?.content : undefined;
+  return typeof content === 'string' ? content.trim().slice(0, 4000) : '';
 }
 
 async function execute(env: Env, p: Profile, bot: CrewMember, id: string, image?: string) {
@@ -54,7 +59,8 @@ async function execute(env: Env, p: Profile, bot: CrewMember, id: string, image?
   let result = '';
   try {
     const raw = image
-      ? await env.AI!.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+      ? await env.AI!.run('@cf/qwen/qwen3.8-27b', {
+          chat_template_kwargs: { enable_thinking: false },
           messages: [{ role: 'system', content: system }, { role: 'user', content: [
             { type: 'text', text: 'Describe this screenshot and transcribe relevant text for review.' },
             { type: 'image_url', image_url: { url: image } },

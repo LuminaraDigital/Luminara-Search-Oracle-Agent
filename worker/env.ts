@@ -589,6 +589,7 @@ export interface Ai {
   run(
     model: string,
     input: {
+      chat_template_kwargs?: { enable_thinking: boolean };
       messages?: Array<{ role: string; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }>;
       prompt?: string;
       stream?: boolean;

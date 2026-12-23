@@ -8,7 +8,9 @@ describe('account crew', () => {
   function setup() {
     const db = createSqliteD1();
     afterEachCleanup = () => db.sqlite.close();
-    const run = vi.fn(async () => ({ response: 'draft' }));
+    const run = vi.fn(async (model: string) => model === '@cf/qwen/qwen3.8-27b'
+      ? { choices: [{ message: { content: 'GOLD 823' } }] }
+      : { response: 'draft' });
     const env = { DB: db, AI: { run } } as unknown as Env;
     const jobs: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => jobs.push(p) } as unknown as ExecutionContext;
@@ -39,6 +41,18 @@ describe('account crew', () => {
     expect((await request('POST', { image: 'data:image/jpeg;base64,/9j/AAAA' })).status).toBe(429);
   });
 
+  it('includes this morning when enabling a routine before 08:00 UTC on Monday', async () => {
+    const { request, db } = setup();
+    const monday = Date.UTC(2026, 11, 21, 8);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(monday - 60000);
+    try {
+      await request('PUT', { ...settings, cadence: 'weekly' });
+      expect(db.sqlite.prepare('SELECT due FROM crew_profiles').get().due).toBe(monday);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('deduplicates scheduled tasks', async () => {
     const { request, env, run, db } = setup();
     await request('PUT', { ...settings, cap: 5 });
@@ -53,7 +67,7 @@ describe('account crew', () => {
     expect((await request('PUT', { ...settings, cap: -1 })).status).toBe(400);
     await request('PUT', settings);
     expect((await request('POST', { image: 'https://example.org' })).status).toBe(400);
-    expect(await (await request('POST', { image: 'data:image/jpeg;base64,/9j/AAAA' })).json()).toEqual({ text: 'draft' });
+    expect(await (await request('POST', { image: 'data:image/jpeg;base64,/9j/AAAA' })).json()).toEqual({ text: 'GOLD 823' });
     expect(await (await request('GET')).json()).toMatchObject({ runs: [{ result: '' }] });
   });
 });
