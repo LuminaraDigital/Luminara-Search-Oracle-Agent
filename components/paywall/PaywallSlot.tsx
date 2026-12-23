@@ -15,7 +15,7 @@ export function PaywallSlot({ onOpenSettings }: { onOpenSettings?: () => void })
   useEffect(() => {
     const onPaywall = (event: Event) => {
       const detail = (event as CustomEvent<{ reason?: unknown }>).detail;
-      setBootReason(toUserFacingText(detail?.reason, 'You have reached your daily free AI request limit.'));
+      setBootReason(toUserFacingText(detail?.reason, ''));
       setOpen(true);
     };
     window.addEventListener('luminara-open-paywall', onPaywall);
