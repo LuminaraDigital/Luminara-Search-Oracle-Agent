@@ -4,7 +4,7 @@ Local Suite handler evidence, 23 Dec 2026. Fakes only. No network. No paid calls
 
 Command used: in-process `handleSupervisedActionRoute` with `ENVIRONMENT=test` and `SUPERVISED_ACTION_ENABLED=true`. Identify is a fake session. KV is an in-memory map.
 
-Full suite after this draft: 7418 passed, 3 skipped, 1 todo. Supervised tests: 7 passed.
+Judge follow-up proof is below the original cases. Staging wrangler now sets `SUPERVISED_ACTION_ENABLED` to `true`. Default and production stay `false`.
 
 ## Happy path
 
@@ -118,6 +118,32 @@ Cancelled proposal: `prp_00000000000000000000000000000009`, later GET status `ca
 
 The automated tests also cover a send that holds for the 30 second cancel window, a bot approver refused, production 404 even if the flag is on, and a fake gateway `supervisedCall`.
 
+## Judge follow-up
+
+Command: `npx vitest run tests/supervisedAction.test.ts`. Full suite: 7420 passed, 3 skipped, 1 todo.
+
+### Provenance header
+
+A fake Browser call with no `X-Luminara-Provenance` returned HTTP 401 `provenance_required`.
+
+The Suite gateway client then posted `/gw/v1/proposals` with a signed envelope. The fake Browser accepted HTTP 200. The envelope `sender_app` was `suite`, `sender_id` was `agent_suite_1`, and `body_sha256` matched the raw body.
+
+### Gateway lease id
+
+With `TOOL_GATEWAY_ENABLED=true`, `POST /supervised/leases` as `user_owner` returned the Browser lease `lea_gateway_shared_1`, epoch 1. A later dry-run proposal used that same `lease_id` and epoch and returned HTTP 200 `preview`.
+
+### Gateway mirror failure
+
+The same lease request against a fake Browser that returned HTTP 502 produced Suite HTTP 502 `gateway_error`. No lease was returned.
+
+### Provenance replay
+
+The first proposal with nonce `nonce_replay_1` returned HTTP 200. The same envelope on a second proposal returned HTTP 409 `provenance_replayed`.
+
+### Staging flag
+
+Checked-in wrangler: default `false`, staging `true`, production `false`. Production still returns 404 when the flag is flipped on in process.
+
 ## What remains speculative
 
-Staging deploy was not run. The checked-in flag stays `false`. Live gateway supervised routes were not called. Desktop control is out of scope.
+Staging deploy was not run. Live Browser gateway routes were not called. Desktop control is out of scope.

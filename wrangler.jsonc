@@ -421,8 +421,8 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
-        // Supervised SEO, AEO, and GEO actions. Off until an operator turns the staging flag on.
-        "SUPERVISED_ACTION_ENABLED": "false",
+        // Supervised SEO, AEO, and GEO actions. On for staging only. Production stays off.
+        "SUPERVISED_ACTION_ENABLED": "true",
         "SUPERVISED_CANCEL_WINDOW_SEC": "30",
     // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
     "MK_PROOF_REPORT_ENABLED": "false",

@@ -4,8 +4,11 @@ Suite stages SEO, AEO, and GEO edits behind a human decision. The contracts in `
 
 ## Invariants
 
-- `SUPERVISED_ACTION_ENABLED` is off in every checked-in environment. Production refuses the routes even if the flag is flipped. Staging and test may turn it on.
-- Gateway calls still go through the existing Suite gateway client and only when `TOOL_GATEWAY_ENABLED` is on.
+- `SUPERVISED_ACTION_ENABLED` is true in the staging wrangler block only. Default and production stay false. Production refuses the routes even if the flag is flipped.
+- Gateway calls still go through the existing Suite gateway client and only when `TOOL_GATEWAY_ENABLED` is on. Every gateway call carries a signed `X-Luminara-Provenance` envelope.
+- When the tool gateway is on, Browser is the source of truth for leases. Suite stores the gateway `lease_id` and `epoch`, and later apply and verify use the gateway proposal id. Apply uses the current grantee agent. Verify uses the authenticated checker agent.
+- A provenance nonce is remembered. A replayed envelope is refused.
+- A failed gateway mirror is not reported as success.
 - A read or annotate proposal can proceed. Any other effect, including unknown, waits for a person.
 - Only a human id can decide, grant, revoke, or stop. Ids that start with `agent_` or `bot_` are refused.
 - An approval binds to `proposal_id`, `payload_sha256`, lease `epoch`, and expiry, and is used once.

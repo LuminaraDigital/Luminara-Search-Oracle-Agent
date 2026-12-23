@@ -13,7 +13,7 @@ import {
   emptyState,
   type SupervisedState,
 } from '../services/supervised/layer';
-import { isHumanId } from '../services/supervised/sign';
+import { isAgentId, isHumanId } from '../services/supervised/sign';
 
 type Identify = typeof identify;
 
@@ -44,6 +44,7 @@ async function loadState(env: Env, accountId: string): Promise<SupervisedState> 
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as SupervisedState;
+        if (!parsed.nonces) parsed.nonces = {};
         memory.set(accountId, parsed);
         return parsed;
       } catch {
@@ -127,18 +128,42 @@ export async function handleSupervisedActionRoute(
   const fail = (result: { status: number; code: string; message: string }) =>
     json({ ok: false, error: { code: result.code, message: result.message } }, result.status);
 
-  const gatewayNote = async (gwPath: string, body: Record<string, unknown>) => {
-    if (!flagEnabled(env.TOOL_GATEWAY_ENABLED)) return;
+  const gatewayClient = (actor: string) => {
+    if (!flagEnabled(env.TOOL_GATEWAY_ENABLED)) return null;
     const access = gatewayAccess(env);
-    if (!access || access.status !== 'ready') return;
-    const client = createGatewayClient({
+    if (!access) return { ok: false as const, status: 503, code: 'gateway_unconfigured', message: 'The tool gateway is not configured.' };
+    if (access.status !== 'ready') return { ok: false as const, status: 503, code: 'gateway_unconfigured', message: access.reason };
+    return createGatewayClient({
       origin: access.origin,
       requestSecret: access.requestSecret,
       signingSecret: access.signingSecret,
       fetchImpl: deps.fetchImpl ?? fetch,
       now: deps.now ?? (() => Math.floor(Date.now() / 1000)),
+      actorId: actor,
     });
-    await client.supervisedCall('POST', gwPath, body);
+  };
+
+  const gatewayCall = async (actor: string, method: 'GET' | 'POST', gwPath: string, body?: Record<string, unknown>) => {
+    const client = gatewayClient(actor);
+    if (!client) return null;
+    if (!('supervisedCall' in client)) return client;
+    const result = await client.supervisedCall(method, gwPath, body);
+    if ('ok' in result && result.ok === false) return result;
+    if (!('json' in result)) {
+      return { ok: false as const, status: 502, code: 'bad_response', message: 'The gateway response was not usable.' };
+    }
+    if (result.status < 200 || result.status >= 300) {
+      const error = result.json && typeof result.json === 'object' && 'error' in result.json
+        ? (result.json as { error?: { code?: string; message?: string } }).error
+        : undefined;
+      return {
+        ok: false as const,
+        status: result.status,
+        code: error?.code || 'gateway_error',
+        message: error?.message || 'The gateway refused the call.',
+      };
+    }
+    return { ok: true as const, status: result.status, json: result.json };
   };
 
   if (path === '/supervised/leases' && request.method === 'POST') {
@@ -147,6 +172,22 @@ export async function handleSupervisedActionRoute(
     if (!body.ok) return body.response;
     const scope = body.value.scope;
     if (!scope || typeof scope !== 'object') return json({ ok: false, error: 'scope is required.' }, 400);
+    if (flagEnabled(env.TOOL_GATEWAY_ENABLED)) {
+      const mirrored = await gatewayCall(actorId, 'POST', '/gw/v1/leases', {
+        ...body.value,
+        grantor_id: actorId,
+        ttl_seconds: typeof body.value.ttl_sec === 'number' ? body.value.ttl_sec : body.value.ttl_seconds,
+      });
+      if (!mirrored || !mirrored.ok) return fail(mirrored ?? { status: 502, code: 'gateway_error', message: 'The gateway refused the lease.' });
+      const lease = mirrored.json && typeof mirrored.json === 'object' && 'lease' in mirrored.json
+        ? (mirrored.json as { lease: unknown }).lease
+        : null;
+      if (!lease || typeof lease !== 'object') return fail({ status: 502, code: 'bad_response', message: 'The gateway lease was not usable.' });
+      const stored = layer.rememberLease(lease as Parameters<typeof layer.rememberLease>[0]);
+      if (stored) return fail(stored);
+      await saveState(env, accountId, layer.state);
+      return json({ ok: true, lease });
+    }
     const issued = await layer.issueLease({
       grantor_id: actorId,
       grantee_app: (asString(body.value.grantee_app) || 'suite') as 'suite',
@@ -157,7 +198,6 @@ export async function handleSupervisedActionRoute(
     });
     if (!issued.ok) return fail(issued);
     await saveState(env, accountId, layer.state);
-    await gatewayNote('/gw/v1/leases', body.value);
     return json({ ok: true, lease: issued.lease });
   }
 
@@ -171,8 +211,12 @@ export async function handleSupervisedActionRoute(
         ? await layer.pause(leaseId, actorId)
         : await layer.stop({ actor_id: actorId, lease_id: leaseId });
     if (!result.ok) return fail(result);
+    const mirrored = await gatewayCall(actorId, 'POST', `/gw/v1/leases/${encodeURIComponent(leaseId)}/${kind}`, {});
+    if (mirrored && !mirrored.ok) {
+      memory.delete(accountId);
+      return fail(mirrored);
+    }
     await saveState(env, accountId, layer.state);
-    await gatewayNote(`/gw/v1/leases/${encodeURIComponent(leaseId)}/${kind}`, {});
     return json(result);
   }
 
@@ -181,6 +225,17 @@ export async function handleSupervisedActionRoute(
     if (!body.ok) return body.response;
     const target = body.value.target;
     if (!target || typeof target !== 'object') return json({ ok: false, error: 'target is required.' }, 400);
+    const leaseId = asString(body.value.lease_id);
+    if (flagEnabled(env.TOOL_GATEWAY_ENABLED) && leaseId && !layer.state.leases[leaseId]) {
+      const fetched = await gatewayCall(asString(body.value.actor_id) || actorId, 'GET', `/gw/v1/leases/${encodeURIComponent(leaseId)}`);
+      if (!fetched || !fetched.ok) return fail(fetched ?? { status: 502, code: 'gateway_error', message: 'The gateway lease could not be read.' });
+      const lease = fetched.json && typeof fetched.json === 'object' && 'lease' in fetched.json
+        ? (fetched.json as { lease: unknown }).lease
+        : null;
+      if (!lease || typeof lease !== 'object') return fail({ status: 502, code: 'bad_response', message: 'The gateway lease was not usable.' });
+      const stored = layer.rememberLease(lease as Parameters<typeof layer.rememberLease>[0]);
+      if (stored) return fail(stored);
+    }
     const proposed = await layer.propose({
       actor_id: asString(body.value.actor_id) || actorId,
       provenance: body.value.provenance,
@@ -195,8 +250,26 @@ export async function handleSupervisedActionRoute(
       evidence: Array.isArray(body.value.evidence_sha256) ? body.value.evidence_sha256 as string[] : undefined,
     });
     if (!proposed.ok) return fail(proposed);
+    const proposalActor = asString(body.value.actor_id) || actorId;
+    const mirrored = await gatewayCall(proposalActor, 'POST', '/gw/v1/proposals', {
+      ...body.value,
+      lease_id: asString(body.value.lease_id),
+      epoch: typeof body.value.epoch === 'number' ? body.value.epoch : 0,
+      idempotency_key: asString(body.value.idempotency_key) || `idem_${String(proposed.proposal.proposal_id).slice(4)}`,
+    });
+    if (mirrored && !mirrored.ok) {
+      memory.delete(accountId);
+      return fail(mirrored);
+    }
+    if (mirrored && mirrored.ok) {
+      const gatewayProposal = mirrored.json && typeof mirrored.json === 'object' && 'proposal' in mirrored.json
+        ? (mirrored.json as { proposal?: { proposal_id?: string } }).proposal
+        : null;
+      if (gatewayProposal?.proposal_id) {
+        layer.rememberGatewayProposal(String(proposed.proposal.proposal_id), gatewayProposal.proposal_id);
+      }
+    }
     await saveState(env, accountId, layer.state);
-    await gatewayNote('/gw/v1/proposals', body.value);
     const status = proposed.status === 'awaiting_approval' ? 202 : 200;
     return json({
       ok: true,
@@ -238,16 +311,25 @@ export async function handleSupervisedActionRoute(
           epoch: typeof body.value.epoch === 'number' ? body.value.epoch : Number(layer.state.proposals[proposalId]?.epoch ?? 0),
         });
         if (!decided.ok) return fail(decided);
+        const mirrored = await gatewayCall(actorId, 'POST', `/gw/v1/proposals/${encodeURIComponent(layer.gatewayProposalId(proposalId))}/approve`, { decision: 'approve', decided_by_user_id: actorId });
+        if (mirrored && !mirrored.ok) {
+          memory.delete(accountId);
+          return fail(mirrored);
+        }
         await saveState(env, accountId, layer.state);
-        await gatewayNote(`/gw/v1/proposals/${encodeURIComponent(proposalId)}/approve`, { decision: 'approve', decided_by_user_id: actorId });
         return json({ ok: true, status: decided.status, hold_until: decided.hold_until });
       }
       if (action === 'apply') {
         const stored = layer.state.proposals[proposalId];
         const applied = await layer.apply({ proposal_id: proposalId, payload: body.value.payload ?? stored?.payload });
         if (!applied.ok) return fail(applied);
+        const leaseId = stored ? String(stored.proposal.lease_id) : '';
+        const mirrored = await gatewayCall(layer.granteeAgentId(leaseId), 'POST', `/gw/v1/proposals/${encodeURIComponent(layer.gatewayProposalId(proposalId))}/apply`, { payload: body.value.payload ?? stored?.payload });
+        if (mirrored && !mirrored.ok) {
+          memory.delete(accountId);
+          return fail(mirrored);
+        }
         await saveState(env, accountId, layer.state);
-        await gatewayNote(`/gw/v1/proposals/${encodeURIComponent(proposalId)}/apply`, { payload: body.value.payload ?? stored?.payload });
         return json({ ok: true, status: applied.status, preview: applied.preview });
       }
       if (action === 'cancel') {
@@ -257,13 +339,18 @@ export async function handleSupervisedActionRoute(
         return json({ ok: true, status: cancelled.status });
       }
       if (action === 'verify') {
+        const checkerId = asString(body.value.checker_id) || (isAgentId(actorId) ? actorId : 'agent_suite_checker');
         const verified = await layer.verify({
           proposal_id: proposalId,
-          checker_id: asString(body.value.checker_id) || 'agent_suite_checker',
+          checker_id: checkerId,
         });
         if (!verified.ok) return fail(verified);
+        const mirrored = await gatewayCall(checkerId, 'POST', `/gw/v1/proposals/${encodeURIComponent(layer.gatewayProposalId(proposalId))}/verify`, { checker_id: checkerId });
+        if (mirrored && !mirrored.ok) {
+          memory.delete(accountId);
+          return fail(mirrored);
+        }
         await saveState(env, accountId, layer.state);
-        await gatewayNote(`/gw/v1/proposals/${encodeURIComponent(proposalId)}/verify`, { checker_id: asString(body.value.checker_id) });
         return json({ ok: true, receipt: verified.receipt });
       }
     }
@@ -287,8 +374,12 @@ export async function handleSupervisedActionRoute(
       handoff_id: asString(body.value.handoff_id) || undefined,
     });
     if (!stopped.ok) return fail(stopped);
+    const mirrored = await gatewayCall(actorId, 'POST', '/gw/v1/stop', body.value);
+    if (mirrored && !mirrored.ok) {
+      memory.delete(accountId);
+      return fail(mirrored);
+    }
     await saveState(env, accountId, layer.state);
-    await gatewayNote('/gw/v1/stop', body.value);
     return json({ ok: true, lease: stopped.lease, cancelled_handoffs: stopped.cancelled_handoffs, cancelled_proposals: stopped.cancelled_proposals });
   }
 

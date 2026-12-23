@@ -24,6 +24,7 @@ import {
   type ReceiptOutcome,
 } from '../trust/approvalReceipt';
 import { canonicalJson } from '../trust/receiptCrypto';
+import { buildGatewayProvenance, encodeProvenanceHeader } from '../supervised/provenance';
 
 export type {
   ActionKind,
@@ -137,6 +138,7 @@ export function createGatewayClient(opts: {
   signingSecret: string;
   fetchImpl: FetchImpl;
   now: () => number;
+  actorId?: string;
 }): GatewayClient {
   async function call(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<{ status: number; json: unknown } | GatewayFailure> {
     const raw = body === undefined ? '' : JSON.stringify(body);
@@ -145,8 +147,16 @@ export function createGatewayClient(opts: {
       return { ok: false, status: 0, code: 'bad_clock', message: 'The gateway clock is not unix seconds.' };
     }
     let signature: string;
+    let provenance: string;
     try {
       signature = await signRaw(opts.requestSecret, raw, unix);
+      const envelope = await buildGatewayProvenance({
+        secret: opts.requestSecret,
+        senderId: opts.actorId?.trim() || 'agent_suite',
+        rawBody: raw,
+        nowSec: unix,
+      });
+      provenance = encodeProvenanceHeader(envelope);
     } catch {
       return { ok: false, status: 0, code: 'missing_secret', message: 'LUMINARA_GATEWAY_HMAC_SUITE is not set.' };
     }
@@ -156,8 +166,9 @@ export function createGatewayClient(opts: {
         method,
         headers: {
           'content-type': 'application/json',
-          'x-luminara-app': 'suite',
+          'X-Luminara-App': 'suite',
           'X-Luminara-Signature': signature,
+          'X-Luminara-Provenance': provenance,
         },
         body: method === 'GET' ? undefined : raw,
       });

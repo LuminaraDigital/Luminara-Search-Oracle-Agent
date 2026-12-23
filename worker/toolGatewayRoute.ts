@@ -59,6 +59,7 @@ export async function handleToolGatewayRoute(
     signingSecret: lane.signingSecret,
     fetchImpl: deps.fetchImpl ?? fetch,
     now: deps.now ?? (() => Math.floor(Date.now() / 1000)),
+    actorId: who.user.id.trim(),
   });
   const result = await client.decide(id, { decision, decided_by_user_id: who.user.id.trim() });
   if (!result.ok) return json({ ok: false, error: result.message, code: result.code }, result.status || 502);

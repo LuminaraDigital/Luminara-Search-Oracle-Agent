@@ -51,6 +51,7 @@ export type StoredProposal = {
   expires_at: string;
   hold_until: number | null;
   used: boolean;
+  gateway_proposal_id: string | null;
 };
 
 export type StoredLease = Record<string, unknown> & {
@@ -85,10 +86,11 @@ export type SupervisedState = {
   handoffs: Record<string, StoredHandoff>;
   cards: Record<string, ApprovalRequest>;
   sends: Record<string, { locator: string; body: string }>;
+  nonces: Record<string, true>;
 };
 
 export function emptyState(): SupervisedState {
-  return { leases: {}, proposals: {}, receipts: {}, fields: {}, handoffs: {}, cards: {}, sends: {} };
+  return { leases: {}, proposals: {}, receipts: {}, fields: {}, handoffs: {}, cards: {}, sends: {}, nonces: {} };
 }
 
 export type LayerClock = { now: () => number; id: (prefix: string) => string };
@@ -236,10 +238,15 @@ export function createSupervisedLayer(opts: {
     const provenanceReason = validateAgainst(provenanceEnvelope, 'ProvenanceEnvelope', input.provenance);
     if (provenanceReason) return fail(400, 'malformed_provenance', provenanceReason);
     if (!(await verifyContract(opts.secret, input.provenance))) return fail(403, 'provenance_unverified', 'The provenance envelope did not verify.');
-    const envelope = input.provenance as { origin: string; carries_human_owner_authority: boolean; sender_id: string };
+    const envelope = input.provenance as { origin: string; carries_human_owner_authority: boolean; sender_id: string; nonce: string };
     if (envelope.carries_human_owner_authority) {
       return fail(403, 'human_authority_required', 'A proposal cannot carry human owner authority.');
     }
+    if (!state.nonces) state.nonces = {};
+    if (state.nonces[envelope.nonce]) {
+      return fail(409, 'provenance_replayed', 'This provenance nonce was already used.');
+    }
+    state.nonces[envelope.nonce] = true;
     const payload_sha256 = await sha256Of(input.payload);
     const evidence_sha256 = input.evidence && input.evidence.length > 0 ? input.evidence : [payload_sha256];
     const proposal_id = opts.clock.id('prp_');
@@ -273,7 +280,7 @@ export function createSupervisedLayer(opts: {
     if (input.mode === 'dry_run' || input.mode === 'guide') {
       state.proposals[proposal_id] = {
         proposal, payload: input.payload, preview, status: 'preview', approval_request_id: null,
-        decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false,
+        decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false, gateway_proposal_id: null,
       };
       return { ok: true, proposal, status: 'preview', preview, side_effects: 0, card: null };
     }
@@ -281,7 +288,7 @@ export function createSupervisedLayer(opts: {
     if (!needsApproval(effect)) {
       state.proposals[proposal_id] = {
         proposal, payload: input.payload, preview, status: 'proposed', approval_request_id: null,
-        decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false,
+        decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false, gateway_proposal_id: null,
       };
       return { ok: true, proposal, status: 'proposed', preview, side_effects: 0, card: null };
     }
@@ -305,7 +312,7 @@ export function createSupervisedLayer(opts: {
     state.cards[approval_request_id] = card;
     state.proposals[proposal_id] = {
       proposal: withApproval, payload: input.payload, preview, status: 'awaiting_approval', approval_request_id,
-      decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false,
+      decided_by: null, payload_sha256, epoch: input.epoch, expires_at: unsigned.expires_at, hold_until: null, used: false, gateway_proposal_id: null,
     };
     return { ok: true, proposal: withApproval, status: 'awaiting_approval', preview, side_effects: 0, card };
   }
@@ -570,6 +577,30 @@ export function createSupervisedLayer(opts: {
     state.fields[fieldKey(locator, field)] = value;
   }
 
+  function rememberLease(lease: StoredLease): Fail | null {
+    const reason = validateAgainst(authorityLease, 'AuthorityLease', lease);
+    if (reason) return fail(400, 'malformed_lease', reason);
+    state.leases[lease.lease_id] = lease;
+    return null;
+  }
+
+  function rememberGatewayProposal(proposal_id: string, gateway_proposal_id: string): void {
+    const stored = state.proposals[proposal_id];
+    if (stored) stored.gateway_proposal_id = gateway_proposal_id;
+  }
+
+  function gatewayProposalId(proposal_id: string): string {
+    return state.proposals[proposal_id]?.gateway_proposal_id || proposal_id;
+  }
+
+  function granteeAgentId(lease_id: string): string {
+    const lease = state.leases[lease_id];
+    const grantee = lease && typeof lease.grantee === 'object' && lease.grantee
+      ? lease.grantee as { agent_id?: string }
+      : null;
+    return grantee?.agent_id || 'agent_suite_1';
+  }
+
   function cardFor(proposal_id: string): { card: ApprovalRequest; preview: DiffPreview | null; proposal: Record<string, unknown>; status: ProposalStatus; hold_until: number | null } | null {
     const stored = state.proposals[proposal_id];
     if (!stored || !stored.approval_request_id) return null;
@@ -593,6 +624,10 @@ export function createSupervisedLayer(opts: {
     offerHandoff,
     readField,
     seedField,
+    rememberLease,
+    rememberGatewayProposal,
+    gatewayProposalId,
+    granteeAgentId,
     cardFor,
     cancelWindowSec: windowSec,
   };
