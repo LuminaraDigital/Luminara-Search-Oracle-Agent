@@ -46,14 +46,18 @@ internal fun CrewInbox(threads: Map<CrewBot, AskViewModel>, open: (CrewBot) -> U
     val rows = threads.map { (member, model) -> member to model.uiState.collectAsState().value }
         .sortedByDescending { it.second.turns.firstOrNull()?.timestampMs ?: 0L }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = ScreenGutter)) {
-        Text("Your crew", style = LuminaraTextStyles.HeadlineSerif, modifier = Modifier.padding(vertical = 12.dp))
+        Text(
+            "Your crew",
+            style = LuminaraTextStyles.SectionTitle.copy(fontSize = 24.sp),
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
         OutlinedTextField(
             query,
             { query = it },
             Modifier.fillMaxWidth(),
             singleLine = true,
             placeholder = { Text("Search assistants and chats") },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
         )
         val matches = rows.filter { (member, state) ->
             member.title.contains(query, true) ||
@@ -72,7 +76,7 @@ internal fun CrewInbox(threads: Map<CrewBot, AskViewModel>, open: (CrewBot) -> U
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                CrewPortrait(member, 58.dp)
+                CrewPortrait(member, 46.dp)
                 Column(Modifier.weight(1f)) {
                     Text(member.title, style = LuminaraTextStyles.SectionTitle)
                     Text(

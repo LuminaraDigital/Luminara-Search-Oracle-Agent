@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { OracleMode, Message, AppView, BusinessDNA, LAB_VIEWS } from './types';
 import { getAnswerDepth, setAnswerDepth } from './services/audit/answerDepth';
 import { CREW, type CrewMember, inThread, participants, crewPrompt } from './services/chat/crew';
+import { auditReportHash } from './services/audit/auditReportUrl';
 import { CrewBar } from './components/chat/CrewBar';
 import { toChatHistory } from './services/chat/messages';
 import { addStreamChunk, completeReply, newStreamedReply, showReplyProgress, type ReplyEffects } from './services/chat/streamedReply';
@@ -1419,7 +1420,7 @@ const App: React.FC = () => {
       {loginWallModal}
       {mcpApprovalDialog}
       {gatewayApprovalDialog}
-      {crewBar}
+      {!orbit.stage && crewBar}
       <Suspense fallback={<ViewLoader label="Loading activity" />}>
         <OrbitShell
           dna={dna}
@@ -1428,9 +1429,23 @@ const App: React.FC = () => {
           inTelegram={inTelegram}
           launch={orbit.launch}
           initialAuditUrl={inTelegram ? telegramAuditUrl : undefined}
-          onOpenClassic={(target, assistant) => {
-            if (target === 'chat') setMember(assistant ?? CREW[0]);
+          onOpenClassic={(target, assistant, detail) => {
             orbit.openClassic();
+            if (target === 'report' && detail) {
+              setView(AppView.INSTANT_AUDIT);
+              window.history.replaceState(null, '', auditReportHash(detail));
+              return;
+            }
+            if (target === 'settings') setIsKeyModalOpen(true);
+            if (target === 'chat') {
+              const next = assistant ?? CREW[0];
+              if (detail) {
+                const key = 'chat_prompt_' + next.id;
+                const existing = draftPersistenceService.getDraft(key);
+                if (!existing.includes(detail)) draftPersistenceService.setDraft(key, existing ? existing + '\n\n' + detail : detail);
+              }
+              setMember(next);
+            }
             setView(target === 'chat' ? AppView.ORACLE_AGENT : AppView.DASHBOARD);
           }}
           onLeaveOrbit={() => {

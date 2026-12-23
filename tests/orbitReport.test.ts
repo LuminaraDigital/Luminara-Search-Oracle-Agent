@@ -237,10 +237,10 @@ describe('the report screen', () => {
     expect(await renderReport(REPORT)).not.toContain('<details');
   });
 
-  it('"Draft a fix" is one button that says it leaves Orbit, and Telegram opens sources through the SDK', async () => {
+  it('"Draft a fix" is one button that explains the handoff, and Telegram opens sources through the SDK', async () => {
     const html = await renderReport(REPORT);
-    expect(html.match(/Draft a fix in the classic workspace/g)).toHaveLength(1);
-    expect(html).toContain('Drafting a fix leaves Orbit and opens the classic workspace.');
+    expect(html.match(/Draft with Fixer/g)).toHaveLength(1);
+    expect(html).toContain('This opens a draft in Fixer chat. Review it before sending.');
     expect(html.match(/>Back to Home<\/button>/g)).toHaveLength(2);
     const view = read('components/orbit/ReportView.tsx');
     expect(view).toContain("inTelegram ? { onClick: (e: React.MouseEvent) => { e.preventDefault(); openExternalLink(source.uri); } } : {}");

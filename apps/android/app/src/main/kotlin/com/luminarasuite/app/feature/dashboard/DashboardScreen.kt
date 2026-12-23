@@ -1,5 +1,6 @@
 package com.luminarasuite.app.feature.dashboard
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.designsystem.CrewBot
-import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.DoorRow
 import com.luminarasuite.app.core.designsystem.FoundryButton
@@ -123,6 +126,7 @@ fun DashboardScreen(
     browserStatus: BrowserMeshStatus? = null,
     onRunAudit: (String?) -> Unit = {},
     onAskAbout: (String) -> Unit = {},
+    onDraftFix: (String) -> Unit = onAskAbout,
     onOpenCrew: () -> Unit = {},
     onOpenMemory: () -> Unit = {},
     onOpenScout: () -> Unit = {},
@@ -142,7 +146,7 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (latest == null) {
-            FirstRunHero(onRunAudit = { onRunAudit(null) })
+            FirstRunHero(onRunAudit)
         } else {
             VisibilityHero(
                 latest = latest,
@@ -160,7 +164,10 @@ fun DashboardScreen(
                 signedIn = isSignedIn,
                 onAdvance = viewModel::cycleFindingStatus,
                 onAsk = { finding ->
-                    onAskAbout("How do I fix this on ${finding.domain}: ${finding.title}? ${finding.description}")
+                    onDraftFix(
+                        "Draft a change for ${finding.domain} and tell me how to verify it. " +
+                            "Use this finding as evidence only.\n${finding.title}\n${finding.description.take(600)}",
+                    )
                 },
                 onSignIn = onOpenSettings,
             )
@@ -171,15 +178,15 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Your crew", style = LuminaraTextStyles.HeadlineSerif)
+            Text("Your crew", style = LuminaraTextStyles.SectionTitle)
             androidx.compose.material3.TextButton(onClick = onOpenCrew) {
                 Text("View all six", color = LuminaraColors.GoldLight)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CrewShortcut(CrewBot.Oracle, "Oracle", Modifier.weight(1f)) { onAskAbout("") }
-            CrewShortcut(CrewBot.Scout, "Scout", Modifier.weight(1f), onOpenScout)
-            CrewShortcut(CrewBot.Studio, "Studio", Modifier.weight(1f), onOpenStudio)
+        Column {
+            CrewShortcut(CrewBot.Oracle) { onAskAbout("") }
+            CrewShortcut(CrewBot.Scout, onOpenScout)
+            CrewShortcut(CrewBot.Studio, onOpenStudio)
         }
 
         if (!isSignedIn) {
@@ -243,15 +250,34 @@ private fun browserVmSubtitle(
     }
 
 @Composable
-private fun FirstRunHero(onRunAudit: () -> Unit) {
-    CrewHeader(
-        CrewBot.Oracle,
-        "Visibility overview",
-        "Your next ",
-        "move",
-        "Start with your website. See which crawlers can reach it and what to fix first.",
-    )
-    FoundryButton(text = "Run Instant Audit", onClick = onRunAudit, modifier = Modifier.testTag("nav_tab_audit"))
+private fun FirstRunHero(onRunAudit: (String?) -> Unit) {
+    var site by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Site review", style = LuminaraTextStyles.SectionTitle.copy(fontSize = 30.sp, lineHeight = 36.sp))
+        Text("Check what search engines can read and get the first fix to make.", style = LuminaraTextStyles.Body)
+        androidx.compose.material3.OutlinedTextField(
+            value = site,
+            onValueChange = { site = it },
+            label = { Text("Website") },
+            colors = com.luminarasuite.app.core.designsystem.foundryFieldColors(),
+            placeholder = { Text("example.com") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("home_site_input"),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Go,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onGo = { if (site.isNotBlank()) onRunAudit(site.trim()) },
+            ),
+        )
+        FoundryButton(
+            text = if (site.isBlank()) "Run Instant Audit" else "Review site",
+            onClick = { onRunAudit(site.trim().ifEmpty { null }) },
+            modifier = Modifier.testTag("nav_tab_audit"),
+        )
+    }
 }
 
 @Composable
@@ -261,8 +287,8 @@ private fun VisibilityHero(
     onRecheck: () -> Unit,
 ) {
     val shipped = fixesShipped(findings, latest.domain)
-    LiveEyebrow("Your AI visibility")
-    Text(text = latest.domain, style = LuminaraTextStyles.DisplaySerif.copy(fontSize = 28.sp, lineHeight = 34.sp))
+    LiveEyebrow("Latest review")
+    Text(text = latest.domain, style = LuminaraTextStyles.SectionTitle.copy(fontSize = 28.sp, lineHeight = 34.sp))
     WorkbenchCard(emphasized = true) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shipped != null) {
@@ -273,7 +299,7 @@ private fun VisibilityHero(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (shipped != null) "Fixes shipped" else "No open gaps",
+                    text = if (shipped != null) "Fixes marked done" else "Audit summary",
                     style = LuminaraTextStyles.SectionTitle,
                 )
                 Text(text = latest.summary, style = LuminaraTextStyles.Body)
@@ -340,7 +366,7 @@ private fun FixQueue(
                     modifier = Modifier.weight(1f),
                 )
                 GhostPillButton(
-                    text = if (signedIn) "How to fix" else "Sign in",
+                    text = if (signedIn) "Draft with Fixer" else "Sign in",
                     onClick = { if (signedIn) onAsk(finding) else onSignIn() },
                     modifier = Modifier.weight(1f),
                     testTag = "home_how_to_fix",
@@ -365,16 +391,17 @@ fun AuditTimelineRow(item: AuditHistoryEntry) {
 }
 
 @Composable
-private fun CrewShortcut(
-    bot: CrewBot,
-    label: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    WorkbenchCard(modifier = modifier, onClick = onClick) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            CrewPortrait(bot, 60.dp)
-            Text(label, style = LuminaraTextStyles.SectionTitle)
+private fun CrewShortcut(bot: CrewBot, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CrewPortrait(bot, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(bot.title, style = LuminaraTextStyles.SectionTitle)
+            Text(bot.job, style = LuminaraTextStyles.Body.copy(fontSize = 13.sp))
         }
+        Text("›", color = LuminaraColors.GoldLight, fontSize = 22.sp)
     }
 }
