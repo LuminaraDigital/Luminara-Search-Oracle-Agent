@@ -375,7 +375,7 @@ export const LocalModelsDirectory: React.FC = () => {
       <section className="p-3 rounded-xl bg-white/[0.02] border border-white/10 space-y-2" aria-labelledby="local-openai-compat">
         <h4 id="local-openai-compat" className="text-[10px] font-bold uppercase tracking-widest text-gold-light">OpenAI-compatible local server</h4>
         <p className="text-[10px] text-gray-400">
-          LM Studio, llama-server, and vLLM can expose an OpenAI-compatible base URL. Hosted pages skip the default {DEFAULT_LOCAL_OPENAI_BASE_URL} probe until you save a custom URL or click Test.
+          LM Studio, llama-server, and vLLM can expose an OpenAI-compatible base URL. Save the URL to use that server for chat and tool calls. Hosted pages skip the default {DEFAULT_LOCAL_OPENAI_BASE_URL} probe until you save a URL or click Test.
         </p>
         <label htmlFor="local-openai-base" className="block text-[10px] font-bold uppercase tracking-widest text-gray-400">Base URL</label>
         <input
@@ -426,6 +426,9 @@ export const LocalModelsDirectory: React.FC = () => {
               onChange={(e) => {
                 setOpenaiModel(e.target.value);
                 setLocalOpenAiModel(e.target.value);
+                if (e.target.value) {
+                  configService.setChatModelPreference({ mode: 'manual', provider: 'localopenai', model: e.target.value });
+                }
               }}
               className="w-full bg-black/60 border border-white/15 focus:border-gold rounded-xl px-4 py-2 text-xs text-white font-mono focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
             >

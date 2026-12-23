@@ -46,10 +46,11 @@ export function setLocalOpenAiBaseUrl(url: string): void {
   if (typeof window === 'undefined') return;
   const cleaned = cleanedUrl(url);
   try {
-    if (!cleaned || isDefaultLocalOpenAiUrl(cleaned)) {
+    if (!cleaned) {
       localStorage.removeItem(STORAGE_KEYS.LOCAL_OPENAI_BASE_URL);
       return;
     }
+    // Saving the default LM Studio URL is an explicit opt-in, including on hosted web.
     localStorage.setItem(STORAGE_KEYS.LOCAL_OPENAI_BASE_URL, cleaned);
   } catch { /* private mode */ }
 }
@@ -78,8 +79,14 @@ export function setLocalOpenAiModel(model: string): void {
  */
 export function isLocalOpenAiProbeAllowed(): boolean {
   if (configService.isImplicitLocalLlmAllowed()) return true;
-  const configured = getConfiguredLocalOpenAiBaseUrl();
-  return Boolean(configured) && !isDefaultLocalOpenAiUrl(configured);
+  return Boolean(getConfiguredLocalOpenAiBaseUrl());
+}
+
+/** Base URL chat may call. Empty on hosted web until a URL is saved. */
+export function getLocalOpenAiChatBaseUrl(): string {
+  if (!isLocalOpenAiProbeAllowed()) return '';
+  return getConfiguredLocalOpenAiBaseUrl()
+    || (configService.isImplicitLocalLlmAllowed() ? DEFAULT_LOCAL_OPENAI_BASE_URL : '');
 }
 
 export type LocalOpenAiTestResult = {

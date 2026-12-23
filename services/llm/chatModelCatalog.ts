@@ -30,6 +30,7 @@ export const PROVIDER_LABELS: Record<NativeEngineId, string> = {
   openrouter: 'OpenRouter',
   ollama: 'Ollama',
   freellm: 'Your model gateway',
+  localopenai: 'Local OpenAI-compatible',
 };
 
 /** Curated composer catalog (Hermes-style: provider parent, model children). */
@@ -83,6 +84,13 @@ export const CURATED_CHAT_MODELS: ChatModelGroup[] = [
       { provider: 'freellm', model: 'auto', label: 'Auto (fast/smart)' },
       { provider: 'freellm', model: 'auto:fast', label: 'Auto Fast' },
       { provider: 'freellm', model: 'auto:smart', label: 'Auto Smart' },
+    ],
+  },
+  {
+    provider: 'localopenai',
+    providerLabel: PROVIDER_LABELS.localopenai,
+    models: [
+      { provider: 'localopenai', model: 'local-model', label: 'Local model' },
     ],
   },
 ];

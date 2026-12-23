@@ -76,7 +76,7 @@ We should construct a valid JSON payload with score and recommendations.
   describe('Native Engine Priority & Resolution', () => {
     it('defaults native priority to Groq -> NVIDIA NIM -> OpenRouter -> Ollama -> FreeLLM', () => {
       const order = configService.getNativePriority();
-      expect(order).toEqual(['groq', 'nim', 'openrouter', 'ollama', 'freellm']);
+      expect(order).toEqual(['groq', 'nim', 'openrouter', 'ollama', 'localopenai', 'freellm']);
     });
 
     it('prioritizes Groq when both Groq and NIM are configured', async () => {

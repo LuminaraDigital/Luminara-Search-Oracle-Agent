@@ -736,6 +736,7 @@ export type AIProviderType =
   | 'nim'
   | 'openrouter'
   | 'freellm'
+  | 'localopenai'
   | 'custom';
 
 export type SubAgentRole =
@@ -767,7 +768,7 @@ export type GenerateFinishReason =
   | 'tool_calls'
   | 'error';
 
-export type NativeEngineId = 'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm';
+export type NativeEngineId = 'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm' | 'localopenai';
 
 export interface NativeEngineStatus {
   id: NativeEngineId;

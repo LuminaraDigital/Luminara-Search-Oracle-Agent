@@ -638,7 +638,7 @@ function hasByokProviderKey(providerId: string): boolean {
 }
 
 /** The engines that write an answer. ConfigService.getNativePriority orders them. */
-export const NATIVE_ENGINE_IDS = ['groq', 'nim', 'openrouter', 'ollama', 'freellm'] as const;
+export const NATIVE_ENGINE_IDS = ['groq', 'nim', 'openrouter', 'ollama', 'localopenai', 'freellm'] as const;
 
 /**
  * The free daily hosted allowance is used up and still applies: limited, nothing left, no invite

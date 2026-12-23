@@ -9,6 +9,8 @@ import {
 } from '../../services/llm/chatModelCatalog';
 import { mergeLiveProviderModels } from '../../services/llm/liveModelCatalog';
 import type { NativeEngineId } from '../../types';
+import { setLocalOpenAiModel } from '../../services/llm/localOpenAiCompat';
+import { LocalOpenAiProvider } from '../../services/llm/providers/LocalOpenAiProvider';
 
 interface ComposerModelPickerProps {
   disabled?: boolean;
@@ -59,11 +61,12 @@ export const ComposerModelPicker: React.FC<ComposerModelPickerProps> = ({ disabl
 
   const refreshGroups = async () => {
     try {
-      const [nvidia, ollama] = await Promise.all([
+      const [nvidia, ollama, localopenai] = await Promise.all([
         configService.listNvidiaModels().catch(() => [] as string[]),
         configService.listOllamaModels().catch(() => [] as string[]),
+        new LocalOpenAiProvider().listModels().catch(() => [] as string[]),
       ]);
-      setGroups(mergeLiveProviderModels({ nvidia, ollama }));
+      setGroups(mergeLiveProviderModels({ nvidia, ollama, localopenai }));
     } catch {
       setGroups(CURATED_CHAT_MODELS);
     }
@@ -89,6 +92,9 @@ export const ComposerModelPicker: React.FC<ComposerModelPickerProps> = ({ disabl
     setPref(next);
     if (provider === 'ollama') {
       configService.setOllamaModel(model);
+    }
+    if (provider === 'localopenai') {
+      setLocalOpenAiModel(model);
     }
     setIsOpen(false);
   };

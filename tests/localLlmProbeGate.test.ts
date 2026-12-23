@@ -3,6 +3,7 @@ import { configService } from '../services/configService';
 import { freeLlmModalitiesService } from '../services/freellm/modalitiesService';
 import { FreeLlmProvider } from '../services/llm/providers/FreeLlmProvider';
 import { OllamaNativeProvider } from '../services/llm/providers/OllamaNativeProvider';
+import { LocalOpenAiProvider } from '../services/llm/providers/LocalOpenAiProvider';
 
 const LOOPBACK_OLLAMA = /127\.0\.0\.1:11434|localhost:11434|\[::1\]:11434/i;
 const LOOPBACK_FREELLM = /localhost:3001|127\.0\.0\.1:3001|\[::1\]:3001/i;
@@ -73,6 +74,7 @@ describe('hosted web does not probe the default Ollama daemon', () => {
 
     expect(status.available).toBe(false);
     expect(status.isLocal).toBe(false);
+    expect(await new LocalOpenAiProvider().isAvailable()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

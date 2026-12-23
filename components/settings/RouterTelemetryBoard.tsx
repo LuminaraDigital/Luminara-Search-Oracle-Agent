@@ -44,6 +44,7 @@ export const RouterTelemetryBoard: React.FC = () => {
     nim: { label: 'NVIDIA NIM Enterprise', colorClass: 'bg-lime-500' },
     ollama: { label: 'Ollama Local / Sovereign', colorClass: 'bg-sky-500' },
     openrouter: { label: 'OpenRouter Multi-Model', colorClass: 'bg-purple-500' },
+    localopenai: { label: 'Local OpenAI-compatible', colorClass: 'bg-cyan-500' },
     freellm: { label: 'Your model gateway', colorClass: 'bg-amber-500' },
   };
 

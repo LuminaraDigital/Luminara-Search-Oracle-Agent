@@ -31,9 +31,11 @@ import {
   NvidiaNimProvider,
   OllamaNativeProvider,
   FreeLlmProvider,
+  LocalOpenAiProvider,
   OpenRouterProvider,
 } from './llm/providers';
 import { safeJsonParse } from './llm/safeJsonParse';
+import { getLocalOpenAiChatBaseUrl, getLocalOpenAiModel } from './llm/localOpenAiCompat';
 
 export { buildChatMessages };
 export {
@@ -49,6 +51,7 @@ export {
   NvidiaNimProvider,
   OllamaNativeProvider,
   FreeLlmProvider,
+  LocalOpenAiProvider,
   OpenRouterProvider,
 };
 
@@ -59,6 +62,7 @@ export const PROVIDER_COST_PER_MILLION_TOKENS: Record<string, { prompt: number; 
   nim: { prompt: 0.15, completion: 0.15 },
   openrouter: { prompt: 0.50, completion: 0.50 },
   ollama: { prompt: 0.0, completion: 0.0 },
+  localopenai: { prompt: 0.0, completion: 0.0 },
   freellm: { prompt: 0.0, completion: 0.0 },
 };
 
@@ -80,6 +84,7 @@ export function emptyInferenceRouterUsage(): InferenceRouterUsage {
       nim: empty(),
       openrouter: empty(),
       ollama: empty(),
+      localopenai: empty(),
       freellm: empty(),
     },
     totals: {
@@ -114,6 +119,7 @@ export class AIProviderService {
     this.registerProvider(new GroqProvider());
     this.registerProvider(new OpenRouterProvider());
     this.registerProvider(new OllamaNativeProvider());
+    this.registerProvider(new LocalOpenAiProvider());
     this.registerProvider(new FreeLlmProvider());
     this.loadUsage();
   }
@@ -407,7 +413,25 @@ export class AIProviderService {
       detectedModels: ollamaProbe?.models || [],
     });
 
-    // 5. Probe FreeLLMAPI BYOK gateway
+    // 5. Probe a saved or locally allowed OpenAI-compatible server
+    const localOpenAi = this.getProvider('localopenai') as LocalOpenAiProvider;
+    const hasLocalOpenAi = await localOpenAi?.isAvailable();
+    const localOpenAiModels = hasLocalOpenAi ? await localOpenAi.listModels() : [];
+    results.push({
+      id: 'localopenai',
+      name: 'Local OpenAI-compatible server',
+      provider: 'Local OpenAI-compatible',
+      model: getLocalOpenAiModel() || localOpenAiModels[0] || 'local-model',
+      isAvailable: Boolean(hasLocalOpenAi) && !this.isCoolingDown('localopenai'),
+      isLocal: true,
+      endpoint: getLocalOpenAiChatBaseUrl().replace(/^https?:\/\//, ''),
+      latencyMs: 0,
+      tokenSpeed: 'Local GPU/CPU',
+      lastChecked: Date.now(),
+      detectedModels: localOpenAiModels,
+    });
+
+    // 6. Probe FreeLLMAPI BYOK gateway
     const freellm = this.getProvider('freellm') as FreeLlmProvider;
     const hasFreeLlm = await freellm?.isAvailable();
     let freellmLatency = 0;

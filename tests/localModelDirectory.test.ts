@@ -82,10 +82,10 @@ describe('LOCAL_MODEL_DIRECTORY_ENABLED flag', () => {
     env: { production: { vars: Record<string, unknown> }; staging: { vars: Record<string, unknown> } };
   };
 
-  it('is gated, off in every wrangler block, and read through flagEnabled', () => {
+  it('is gated, off in production, on in staging, and read through flagEnabled', () => {
     expect(PREPROD_GATED_FLAGS as readonly string[]).toContain('LOCAL_MODEL_DIRECTORY_ENABLED');
     expect(wrangler.vars.LOCAL_MODEL_DIRECTORY_ENABLED).toBe('false');
-    expect(wrangler.env.staging.vars.LOCAL_MODEL_DIRECTORY_ENABLED).toBe('false');
+    expect(wrangler.env.staging.vars.LOCAL_MODEL_DIRECTORY_ENABLED).toBe('true');
     expect(wrangler.env.production.vars.LOCAL_MODEL_DIRECTORY_ENABLED).toBe('false');
     expect(flagEnabled(wrangler.vars.LOCAL_MODEL_DIRECTORY_ENABLED)).toBe(false);
     expect(flagEnabled('true')).toBe(true);

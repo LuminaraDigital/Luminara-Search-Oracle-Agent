@@ -7,7 +7,7 @@ export const NativeEngineHUD: React.FC = () => {
   const [statuses, setStatuses] = useState<NativeEngineStatus[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isProbing, setIsProbing] = useState(false);
-  const [priorityOrder, setPriorityOrder] = useState<NativeEngineId[]>(['groq', 'nim', 'openrouter', 'ollama', 'freellm']);
+  const [priorityOrder, setPriorityOrder] = useState<NativeEngineId[]>(['groq', 'nim', 'openrouter', 'ollama', 'localopenai', 'freellm']);
   const [activeEngine, setActiveEngine] = useState<string>('groq');
 
   const probeEngines = async () => {
@@ -110,6 +110,8 @@ export const NativeEngineHUD: React.FC = () => {
         return { label: 'OPENROUTER', icon: '🌐', isAvail, sub: 'Frontier 120 tok/s' };
       case 'ollama':
         return { label: 'OLLAMA', icon: '🦙', isAvail, sub: s?.isLocal ? 'Local :11434' : 'Cloud' };
+      case 'localopenai':
+        return { label: 'LOCAL', icon: '▣', isAvail, sub: 'OpenAI-compatible' };
       case 'freellm':
         return { label: 'GATEWAY', icon: '∞', isAvail, sub: s?.isLocal ? 'Local gateway' : 'Remote gateway' };
       default:
@@ -222,6 +224,7 @@ export const NativeEngineHUD: React.FC = () => {
                               {id === 'nim' && '🟢 NVIDIA NIM Enterprise'}
                               {id === 'openrouter' && '🌐 OpenRouter Frontier'}
                               {id === 'ollama' && (s?.isLocal ? '🦙 Ollama (Local :11434)' : '🦙 Ollama Cloud Gateway')}
+                              {id === 'localopenai' && 'Local OpenAI-compatible'}
                               {id === 'freellm' && 'Your model gateway'}
                             </span>
                             {isCurrent && (

@@ -1046,11 +1046,11 @@ export class ConfigService {
     }
   }
 
-  public getNativePriority(): Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm'> {
+  public getNativePriority(): Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm' | 'localopenai'> {
     const allowed: readonly string[] = NATIVE_ENGINE_IDS;
     // Groq first: free hosted tier, and the most reliable cloud engine after
     // NVIDIA/Groq Llama-3.x retirements in Aug 2026.
-    let order: Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm'> = ['groq', 'nim', 'openrouter', 'ollama', 'freellm'];
+    let order: Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm' | 'localopenai'> = ['groq', 'nim', 'openrouter', 'ollama', 'localopenai', 'freellm'];
 
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('luminara_native_llm_order');
@@ -1068,11 +1068,14 @@ export class ConfigService {
       }
       const afterMigrate = localStorage.getItem('luminara_native_llm_order');
       if (afterMigrate) {
-        const parsed = afterMigrate.split(',').filter(id => allowed.includes(id)) as Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm'>;
+        const parsed = afterMigrate.split(',').filter(id => allowed.includes(id)) as Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm' | 'localopenai'>;
         if (parsed.length >= 3) order = parsed;
       }
     }
 
+    if (!order.includes('localopenai')) {
+      order = [...order, 'localopenai'];
+    }
     if (!order.includes('freellm')) {
       order = [...order, 'freellm'];
     }
@@ -1085,7 +1088,7 @@ export class ConfigService {
     return order;
   }
 
-  public setNativePriority(order: Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm'>): void {
+  public setNativePriority(order: Array<'groq' | 'nim' | 'ollama' | 'openrouter' | 'freellm' | 'localopenai'>): void {
     if (typeof window !== 'undefined') {
       localStorage.setItem('luminara_native_llm_order', order.join(','));
       // Explicit user/test ordering must not be rewritten by the one-shot Groq-first migration.

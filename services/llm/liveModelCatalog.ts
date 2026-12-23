@@ -54,6 +54,7 @@ export function mergeLiveProviderModels(opts: {
   ollama?: string[];
   groq?: string[];
   openrouter?: string[];
+  localopenai?: string[];
 }): ChatModelGroup[] {
   const groups = CURATED_CHAT_MODELS.map((g) => ({
     ...g,
@@ -80,5 +81,6 @@ export function mergeLiveProviderModels(opts: {
   apply('ollama', opts.ollama);
   apply('groq', opts.groq);
   apply('openrouter', opts.openrouter);
+  apply('localopenai', opts.localopenai);
   return groups;
 }
