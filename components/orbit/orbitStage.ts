@@ -35,7 +35,7 @@ export function stageSpeech(
   const out: Partial<Record<TeammateId, string>> = {};
   const lines = workLines(events);
   const last = lines[lines.length - 1];
-  if (phase === 'idle') out.auditor = 'Give me your website and I will start.';
+  if (phase === 'idle') out.auditor = 'Send a link.';
   if (phase === 'running') {
     if (last) out[last.teammate] = last.text;
     else out.auditor = 'Starting.';

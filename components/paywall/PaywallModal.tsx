@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTonConnectUI, useTonWallet, TonConnectButton } from '@tonconnect/ui-react';
 import { isInTelegram, payWithStars, haptic } from '../../services/telegram/tma';
-import { accountCallsAllowed, createStarsInvoice, activateLicenseKey, getServerHealthSync, loadServerHealth, subscribeQuota, fetchQuotaStatus, type QuotaInfo } from '../../services/apiClient';
+import { accountCallsAllowed, createStarsInvoice, activateLicenseKey, getServerHealthSync, loadServerHealth, subscribeQuota, fetchQuotaStatus, hostedAllowanceSpent, type QuotaInfo } from '../../services/apiClient';
 import { beginCardCheckout, CARD_CHECKOUT_ERROR_EVENT, readCardCheckoutError } from './pendingCardCheckout';
 import { checkPendingTonPayment, executeTonPayment, readPendingTonOrder } from '../../services/ton/tonService';
 import { executeJettonPayment } from '../../services/ton/jettonService';
@@ -14,7 +14,7 @@ import {
   type PaymentRail,
 } from './paymentOptions';
 import { cardPayLabel, cardTermLabel, PAID_PLAN_PRICES, type PaidPlanId } from './planPrices';
-import { BYOK_CHECKOUT_LINE, CHECKOUT_TERM_LINE, NO_TAX_LINE, NOTHING_TO_CANCEL, PAYWALL_HEADLINE, PAYWALL_SUBLINE, PLAN_CARD_BADGE, TELEGRAM_STARS_HANDOFF, WAITLIST_LINE, planBullets, planSeatLine, planTitle, pricingTiers, starsPayLabel } from './planCopy';
+import { BYOK_CHECKOUT_LINE, CHECKOUT_TERM_LINE, NO_TAX_LINE, NOTHING_TO_CANCEL, PAYWALL_HEADLINE, PAYWALL_SUBLINE, PLAN_CARD_BADGE, TELEGRAM_STARS_HANDOFF, WAITLIST_LINE, paywallMessage, planBullets, planSeatLine, planTitle, pricingTiers, starsPayLabel } from './planCopy';
 import { COMPANY_SERVICES_URL } from '../../services/legal/consumerTerms';
 import { ICONS } from '../../constants';
 import '../marketing/space.css';
@@ -59,7 +59,7 @@ export const PaywallModal: React.FC<Props> = ({ isOpen: controlledOpen, onClose,
   useEffect(() => {
     const handlePaywall = (e: any) => {
       const detail = e.detail || {};
-      setTriggerReason(toUserFacingText(detail.reason, 'You have reached your daily free AI request limit.'));
+      setTriggerReason(toUserFacingText(detail.reason, ''));
       setInternalOpen(true);
       fetchQuotaStatus();
     };
@@ -382,7 +382,7 @@ export const PaywallModal: React.FC<Props> = ({ isOpen: controlledOpen, onClose,
         <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 mb-5 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-gray-300">
             <span className="w-2 h-2 rounded-full bg-gold animate-pulse shrink-0" />
-            <span>{triggerReason || 'Free tier daily request allowance reached.'}</span>
+            <span>{paywallMessage(triggerReason, !!quota && hostedAllowanceSpent(quota))}</span>
           </div>
           {quota && !quota.isUnlimited && (
             <span className="font-mono text-gold shrink-0 font-bold">

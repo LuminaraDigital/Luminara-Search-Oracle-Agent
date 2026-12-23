@@ -108,7 +108,7 @@ describe('ORBIT_STAGE flag', () => {
 
 describe('stage speech and state come only from real state', () => {
   it('idle: Auditor invites, nobody else speaks; no progress', () => {
-    expect(stageSpeech([], 'idle', 0)).toEqual({ auditor: 'Give me your website and I will start.' });
+    expect(stageSpeech([], 'idle', 0)).toEqual({ auditor: 'Send a link.' });
     expect(stepsDone([], 'idle')).toBe(0);
   });
 
@@ -677,7 +677,7 @@ describe('stage rendering', () => {
     const html = renderToStaticMarkup(createElement(Stage, { ...props, speech: stageSpeech([], 'idle', 0) }));
     expect(html).toContain('ob-planet');
     expect(html).toContain('Acme');
-    expect(html).toContain('Give me your website and I will start.');
+    expect(html).toContain('Send a link.');
     expect(html).not.toContain('ob-stage-numeral');
     expect(html).not.toContain('ob-comet');
     expect(html).toContain('role="status"');
