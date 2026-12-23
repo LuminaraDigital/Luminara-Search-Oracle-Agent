@@ -426,6 +426,7 @@ describe('hosted scout rail', () => {
     expect(hostedScoutPreRunCopy('byok_or_signin')).toBe(
       'Sign in for a free full audit.',
     );
+    expect(hostedScoutPreRunCopy('tma_hosted')).toContain('your Telegram plan');
     expect(hostedScoutPreRunCopy('tma_hosted').toLowerCase()).toContain('no api key');
     expect(hostedScoutPreRunCopy('signed_in_hosted').toLowerCase()).not.toContain('sign in');
     for (const hostedGateOpen of [true, false, undefined]) {
