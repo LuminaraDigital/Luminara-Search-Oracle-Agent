@@ -222,7 +222,7 @@ fun WorkbenchCard(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "plateScale",
     )
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(14.dp)
     val press =
         if (onClick != null) {
             Modifier.clickable(
@@ -337,7 +337,7 @@ fun FoundryButton(
             onClick()
         },
         enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(12.dp),
         colors =
         ButtonDefaults.buttonColors(
             containerColor = LuminaraColors.GoldAccent,

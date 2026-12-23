@@ -330,7 +330,10 @@ fun AskScreen(
     }
     LaunchedEffect(seedPrompt) {
         if (!seedPrompt.isNullOrBlank()) {
-            viewModel.updatePrompt(seedPrompt)
+            val draft = state.promptInput
+            if (!draft.contains(seedPrompt)) {
+                viewModel.updatePrompt(if (draft.isBlank()) seedPrompt else draft + "\n\n" + seedPrompt)
+            }
             onSeedConsumed()
         }
     }
@@ -454,10 +457,10 @@ private fun AskIntro(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CrewPortrait(bot, 112.dp)
+        CrewPortrait(bot, 64.dp)
         Text(
             bot.job,
-            style = LuminaraTextStyles.HeadlineSerif,
+            style = LuminaraTextStyles.SectionTitle,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         (listOf(bot.starter) + STARTERS).distinct().take(3).forEach { starter ->

@@ -35,7 +35,7 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
     }
   }, [showDraftNotice]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setInputValue(val);
     // A cleared box starts a new message, so earlier pastes no longer count.
@@ -93,17 +93,12 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
       </div>
       <form 
         onSubmit={handleSubmit}
-        className={`glass-morphism rounded-[24px] p-2 flex items-center gap-2 transition-all duration-700 shadow-2xl relative overflow-hidden ${
+        className={`bg-surface-2 border rounded-2xl p-2 flex items-end gap-1 transition-colors relative focus-within:border-gold ${
           isThinking 
             ? 'opacity-40 grayscale-[40%] cursor-not-allowed pointer-events-none scale-[0.985] border-gold/10 ring-1 ring-gold/5' 
             : 'border-gold/20 hover:border-gold/40'
         }`}
       >
-        {/* Subtle background pulse for thinking state */}
-        {isThinking && (
-          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-gold/5 to-transparent animate-[shimmer_2s_infinite] pointer-events-none" />
-        )}
-
         <div className="relative z-10 pl-1">
           <ComposerModelPicker disabled={isThinking} />
         </div>
@@ -124,13 +119,19 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
           <ICONS.Mic />
         </button>
         
-        <div className="flex-1 flex items-center relative z-10">
+        <div className="min-w-0 flex-1 flex items-center relative z-10">
           <label htmlFor="chat-query-input" className="sr-only">
             Ask a question or paste your website address
           </label>
-          <input
+          <textarea
             id="chat-query-input"
-            type="text"
+            rows={Math.min(6, inputValue.split('\n').length)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             value={inputValue}
             onChange={handleInputChange}
             onPaste={(e) => {
@@ -145,7 +146,7 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
                   ? "Listening…" 
                   : "Ask a question, or paste your website address"
             }
-            className={`w-full bg-transparent border-none outline-none text-gray-100 py-3.5 px-3 placeholder-gray-500 text-sm tracking-wide transition-all focus-visible:ring-1 focus-visible:ring-gold/50 rounded-lg ${
+            className={`w-full resize-none bg-transparent border-none outline-none text-gray-100 py-3 px-2 placeholder-gray-400 text-base leading-6 focus-visible:ring-1 focus-visible:ring-gold/50 rounded-lg ${
               isThinking ? 'cursor-not-allowed italic text-gray-400' : ''
             }`}
           />
@@ -163,7 +164,7 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
               type="submit"
               disabled={isThinking}
               aria-label="Send message"
-              className="p-3.5 bg-gradient-to-br from-gold to-gold-dark text-black rounded-xl hover:opacity-90 active:scale-[0.98] transition-all shadow-lg gold-glow outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:opacity-50"
+              className="p-3.5 bg-gold text-black rounded-xl hover:opacity-90 active:scale-[0.98] transition-all outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:opacity-50"
             >
               <ICONS.Send />
             </button>
@@ -187,8 +188,8 @@ const InputBar: React.FC<InputBarProps> = ({ assistant, draftKey = DRAFT_KEYS.CH
         </div>
       </form>
       <div className="mt-2 text-center">
-        <p className={`text-[10px] uppercase tracking-[0.2em] transition-all duration-500 ${isThinking ? 'text-gray-500' : 'text-gray-400'}`}>
-          Answers can be wrong. Check important facts before acting. &copy; Luminara Suite
+        <p className={`text-xs ${isThinking ? 'text-gray-500' : 'text-gray-400'}`}>
+          Answers can be wrong. Check important facts before acting.
         </p>
       </div>
     </div>

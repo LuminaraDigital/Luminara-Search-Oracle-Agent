@@ -478,6 +478,11 @@ private fun AccountWorkbench(
                                     browserStatus = browserStatus,
                                     onRunAudit = ::auditHost,
                                     onAskAbout = ::askAbout,
+                                    onDraftFix = { prompt ->
+                                        bot = CrewBot.Fixer
+                                        askSeed = prompt
+                                        selectedTab = LuminaraTab.ASK
+                                    },
                                     onOpenCrew = { selectedTab = LuminaraTab.CREW },
                                     onOpenMemory = { overlay = Overlay.MEMORY },
                                     onOpenScout = { selectedTab = LuminaraTab.SCOUT },
