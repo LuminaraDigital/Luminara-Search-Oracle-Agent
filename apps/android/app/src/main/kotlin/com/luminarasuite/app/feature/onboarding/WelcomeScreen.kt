@@ -97,7 +97,10 @@ fun WelcomeScreen(
                 CrewBot.Fixer to "Choose a fix and draft the change.",
                 CrewBot.Sentinel to "Recheck the site and compare saved reports.",
             ).forEach { (bot, task) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     CrewPortrait(bot, 40.dp)
                     Column(Modifier.weight(1f)) {
                         Text(bot.title, style = LuminaraTextStyles.SectionTitle)

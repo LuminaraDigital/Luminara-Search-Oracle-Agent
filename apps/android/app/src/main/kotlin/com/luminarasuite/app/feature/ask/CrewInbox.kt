@@ -46,7 +46,11 @@ internal fun CrewInbox(threads: Map<CrewBot, AskViewModel>, open: (CrewBot) -> U
     val rows = threads.map { (member, model) -> member to model.uiState.collectAsState().value }
         .sortedByDescending { it.second.turns.firstOrNull()?.timestampMs ?: 0L }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = ScreenGutter)) {
-        Text("Your crew", style = LuminaraTextStyles.SectionTitle.copy(fontSize = 24.sp), modifier = Modifier.padding(vertical = 12.dp))
+        Text(
+            "Your crew",
+            style = LuminaraTextStyles.SectionTitle.copy(fontSize = 24.sp),
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
         OutlinedTextField(
             query,
             { query = it },
