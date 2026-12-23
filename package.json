@@ -96,7 +96,7 @@
     "electron-updater": "^6.8.11",
     "firebase": "^12.18.0",
     "jose": "^6.3.1",
-    "marked": "^15.0.0",
+    "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "viem": "^2.58.13"
