@@ -23,7 +23,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
@@ -31,6 +30,7 @@ import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ReportAiOutput
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.AppointmentRecord
 import com.luminarasuite.app.core.model.CrmBridgeStatus
 import com.luminarasuite.app.core.model.EnquiryCreateRequest
@@ -227,7 +227,7 @@ fun EnquiryDeskScreen(viewModel: EnquiryDeskViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         EyebrowKicker("Your enquiries")
-        Text(text = "Enquiry Desk", style = LuminaraTextStyles.DisplaySerif)
+        Text(text = "Enquiry Desk", style = LuminaraTextStyles.PageTitle)
         if (state.isBusy) LiveTrack()
         state.errorMessage?.let {
             WorkbenchCard(railColor = LuminaraColors.ErrorRed) {
@@ -287,7 +287,7 @@ private fun EnquiryDetail(
 ) {
     GhostPillButton(text = "All enquiries", onClick = { viewModel.select(null) })
     WorkbenchCard(emphasized = true) {
-        Text(text = enquiry.contactName, style = LuminaraTextStyles.HeadlineSerif)
+        Text(text = enquiry.contactName, style = LuminaraTextStyles.Headline)
         listOfNotNull(enquiry.contactEmail, enquiry.contactPhone, enquiry.propertyAddress).forEach {
             Text(text = it, style = LuminaraTextStyles.Body)
         }
@@ -378,7 +378,7 @@ private fun DeskField(
         onValueChange = onChange,
         label = { Text(label) },
         shape = RoundedCornerShape(16.dp),
-        colors = FoundryFieldColors(),
+        colors = foundryFieldColors(),
         modifier = Modifier.fillMaxWidth().testTag(testTag),
     )
 }

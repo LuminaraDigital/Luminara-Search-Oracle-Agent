@@ -77,7 +77,7 @@ class OrbitViewModelsTest {
         id = id,
         toolName = "some_tool",
         domain = "example.com",
-        args = "{\"title\":\"x\"}",
+        args = """{"title":"x"}""",
         argsTruncated = truncated,
         consequence = "Does a thing",
         status = "pending",

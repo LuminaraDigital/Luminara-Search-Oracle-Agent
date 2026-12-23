@@ -4,15 +4,20 @@ import com.luminarasuite.app.core.auth.InMemoryVaultStorage
 import com.luminarasuite.app.core.model.AuthTokenResponse
 import com.luminarasuite.app.core.model.ByokKeyBag
 import com.luminarasuite.app.core.model.CrawlerFilesSnapshot
+import com.luminarasuite.app.core.model.OracleTurn
 import com.luminarasuite.app.core.network.DefaultLuminaraRepository
 import com.luminarasuite.app.core.network.FakeLuminaraApi
 import com.luminarasuite.app.core.network.FakeLuminaraDao
+import com.luminarasuite.app.core.network.LuminaraRepository
+import com.luminarasuite.app.core.network.OracleEvent
 import com.luminarasuite.app.feature.ask.AskViewModel
 import com.luminarasuite.app.feature.audit.AuditViewModel
 import com.luminarasuite.app.feature.dashboard.DashboardViewModel
 import com.luminarasuite.app.feature.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -83,6 +88,44 @@ class ViewModelsTest {
 
             vm.reportAuditVerdict()
             assertTrue(vm.uiState.value.isVerdictReported)
+        }
+
+    @Test
+    fun askIgnoresDuplicatesAndRecoversFromStopAndFailure() =
+        runTest {
+            val base = DefaultLuminaraRepository(FakeLuminaraApi(), FakeLuminaraDao(), InMemoryVaultStorage())
+            var requests = 0
+            var cancelled = false
+            val repo = object : LuminaraRepository by base {
+                override fun streamOracle(
+                    question: String,
+                    earlierTurns: List<OracleTurn>,
+                    attachment: String?,
+                ) = flow<OracleEvent> {
+                    requests++
+                    emit(OracleEvent.Partial("Draft"))
+                    if (requests > 1) error("Interrupted")
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled = true
+                    }
+                }
+            }
+            val vm = AskViewModel(repo)
+            vm.submitQuestion("First")
+            vm.submitQuestion("Duplicate")
+            assertEquals(1, requests)
+            vm.stopReply()
+            assertTrue(cancelled)
+            assertEquals("First", vm.uiState.value.promptInput)
+            assertEquals("", vm.uiState.value.partialAnswer)
+            vm.submitQuestion()
+            assertEquals(2, requests)
+            assertEquals("Interrupted", vm.uiState.value.errorMessage)
+            assertEquals("First", vm.uiState.value.promptInput)
+            assertFalse(vm.uiState.value.isLoading)
+            assertTrue(vm.uiState.value.turns.isEmpty())
         }
 
     @Test

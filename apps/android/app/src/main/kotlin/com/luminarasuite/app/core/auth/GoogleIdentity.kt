@@ -7,6 +7,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.gms.common.api.ApiException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -32,6 +33,8 @@ private suspend fun loadGoogleCredential(
 ): Credential? {
     try {
         return manager.getCredential(activityContext, googleAccountsRequest(webClientId)).credential
+    } catch (_: NoCredentialException) {
+        return explicitGoogleAccount(manager, activityContext, webClientId)
     } catch (err: GetCredentialException) {
         logGoogleFailure(err)
         // 28433 / no saved credential: Google's own account screen still works.
@@ -52,6 +55,8 @@ private suspend fun explicitGoogleAccount(
         val option = GetSignInWithGoogleOption.Builder(webClientId).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         manager.getCredential(activityContext, request).credential
+    } catch (err: NoCredentialException) {
+        throw IllegalStateException(NO_GOOGLE_ACCOUNT, err)
     } catch (err: GetCredentialException) {
         logGoogleFailure(err)
         raiseUnlessClosed(err)

@@ -1,0 +1,132 @@
+.ob-app--stage {
+  --ob-rule: color-mix(in srgb, var(--ob-ink) 12%, transparent);
+  --ob-rule-strong: color-mix(in srgb, var(--ob-ink) 22%, transparent);
+  --ob-r-xl: 16px;
+  --desk-surface: color-mix(in srgb, var(--ob-ink) 5%, var(--ob-paper));
+  background: var(--ob-paper);
+}
+.ob-app--stage.ob-app--workspace { height: 100dvh; }
+.ob-app--stage .ob-rail { background: color-mix(in srgb, var(--ob-ink) 3%, var(--ob-paper)); }
+.ob-app--stage .ob-brand { font-weight: 600; letter-spacing: -.03em; }
+.ob-app--stage .ob-nav button, .ob-app--stage .ob-tabbar button { border-radius: 10px; border: 0; font-size: 15px; gap: 12px; }
+.ob-app--stage .ob-nav button[aria-current], .ob-app--stage .ob-tabbar button[aria-current] { color: var(--ob-gold-hi); background: var(--desk-surface); }
+.ob-app--stage .ob-btn { border-radius: 11px; min-height: 44px; }
+.ob-app--stage .ob-btn--gold { background: var(--ob-gold); color: var(--ob-paper); font-weight: 600; }
+.ob-app--stage .ob-btn--gold:hover { background: var(--ob-gold-hi); }
+.ob-app--stage .ob-main > * { flex-shrink: 0; }
+.ob-app--stage .ob-card { background: var(--desk-surface); box-shadow: none; }
+.ob-app--stage .ob-list-page h1, .ob-app--stage .ob-card h2 { font-family: inherit; font-weight: 550; letter-spacing: -.025em; }
+.ob-app--stage .ob-teammate { border: 0; border-bottom: 1px solid var(--ob-rule); background: transparent; border-radius: 0; padding: 16px 0; }
+.ob-app--stage .ob-pill { background: var(--desk-surface); border: 1px solid var(--ob-rule-strong); border-radius: 16px; box-shadow: none; }
+.ob-app--stage .ob-pill:focus-within { border-color: var(--ob-gold); outline: 2px solid var(--ob-rule); }
+.ob-app--stage .ob-pill input { font-size: 16px; }
+.ob-app--stage .ob-send { padding: 0 20px; min-height: 48px; }
+.ob-app--stage[data-desk="start"] :is(.ob-stage,.ob-week-home,.ob-result,.ob-command-hint,.ob-pill .ob-crew) { display: none; }
+.ob-app--stage .ob-command--first { position: relative; margin: 0 auto; padding: 0; gap: 0; }
+.ob-command--first::before { display: none; }
+.ob-app--stage .ob-command--first .ob-command-label { font: inherit; font-size: 14px; padding: 0 0 8px; color: var(--ob-ink-2); }
+.desk-head { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+.desk-head h1 { font-size: clamp(32px,4vw,46px); font-weight: 550; letter-spacing: -.045em; line-height: 1.14; margin: 0 0 10px; }
+.desk-head p { color: var(--ob-ink-2); max-width: 36ch; margin: 0; font-size: 16px; line-height: 1.5; }
+.desk-head svg { width: 34%; color: var(--ob-gold); margin-left: auto; }
+.desk-shortcuts { font-size: 14px; color: var(--ob-ink-2); }
+.desk-shortcuts summary { cursor: pointer; width: fit-content; line-height: 44px; }
+.desk-shortcuts .ob-chips { flex-wrap: wrap; }
+.desk-shortcuts .ob-chip { min-height: 44px; }
+.desk-agents,.desk-recent,.desk-ideas { width: 100%; max-width: 720px; margin: 22px auto 0; }
+.ob-app--stage :is(.desk-agents,.desk-recent,.desk-ideas) h2 { font: inherit; color: var(--ob-ink-2); font-size: 14px; font-weight: 500; margin: 0; padding: 8px 0; }
+.ob-app--stage :is(.desk-agents,.desk-recent,.desk-ideas) button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--ob-rule); padding: 12px 0; cursor: pointer; transition: background .16s; }
+.ob-app--stage :is(.desk-agents,.desk-recent,.desk-ideas) button:hover { background: var(--desk-surface); color: var(--ob-gold-hi); }
+.desk-agents img { object-fit: contain; }
+.desk-agents strong,.desk-recent strong { font-weight: 550; overflow-wrap: anywhere; }
+.desk-agents small,.desk-recent small,.desk-recent time { display: block; font-size: 14px; color: var(--ob-ink-2); }
+.desk-agents button span:last-child,.desk-ideas button span:last-child { margin-left: auto; color: var(--ob-ink-2); }
+.desk-recent article { border-block: 1px solid var(--ob-rule); padding: 20px 0; margin-bottom: 16px; overflow-wrap: anywhere; }
+.desk-recent h3 { margin: 0; font-size: 24px; font-weight: 550; letter-spacing: -.025em; }
+.desk-recent p { font-size: 16px; line-height: 1.55; margin: 6px 0; }
+.desk-caption,.desk-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.desk-row time { margin-left: auto; flex-shrink: 0; }
+.desk-fix { padding-left: 16px; border-left: 2px solid var(--ob-gold); margin: 20px 0; }
+.desk-fix strong { color: var(--ob-gold-hi); font-size: 14px; }
+.desk-actions { justify-content: flex-start; margin-top: 14px; }
+.ob-app--stage .desk-recent .desk-actions button { width: auto; font-size: 14px; border: 1px solid var(--ob-rule-strong); border-radius: 10px; min-height: 44px; padding: 8px 14px; }
+.ob-app--stage .desk-recent .desk-actions button:first-child { background: var(--ob-gold); color: var(--ob-paper); font-weight: 600; }
+@media(min-width:1024px) {
+  .ob-app--stage:not([data-desk="active"]) { grid-template-columns: 252px minmax(0,1fr); grid-template-areas: 'rail main'; grid-template-rows: minmax(0,1fr); }
+  .ob-app--stage .ob-work--idle { display: none; }
+  .ob-app--stage .ob-rail { overflow-y: auto; padding: 26px 18px; }
+  .ob-app--stage .ob-main > .desk-agents { display: none; }
+  .ob-rail .desk-agents { margin: 0; }
+  .ob-app--stage .ob-rail .desk-agents button { min-height: 48px; border: 0; padding: 5px 8px; border-radius: 10px; font-size: 15px; }
+  .ob-rail .desk-agents img { width: 32px; height: 32px; }
+  .ob-rail .desk-agents small,.ob-rail .desk-agents button span:last-child { display: none; }
+  .ob-app--stage .ob-rail-foot { padding-top: 12px; border-top: 1px solid var(--ob-rule); }
+  .ob-app--stage[data-desk="start"] .ob-main { padding-top: clamp(42px,10vh,112px); }
+}
+@media(max-width:1023px) {
+  .ob-rail .desk-agents,.desk-ideas { display: none; }
+  .ob-app--stage .ob-main { padding: 20px 18px 28px; min-height: 0; }
+  .ob-app--stage .ob-rail { padding: 6px 18px; }
+  .ob-app--stage .ob-tabbar button { flex-direction: column; font-size: 12px; gap: 3px; padding: 4px; min-height: 48px; }
+  .ob-app--stage .ob-tabbar button[aria-current] { background: none; }
+  .desk-agents { margin-top: 8px; }
+}
+@media(max-width:560px) {
+  .desk-head { margin-bottom: 18px; }
+  .desk-head p { font-size: 15px; }
+  .desk-head svg { width: 26%; position: absolute; top: 0; right: 0; }
+  .ob-app--stage .ob-command--first .ob-send { padding: 0 12px; font-size: 14px; min-height: 44px; }
+  .ob-app--stage .ob-command--first .ob-pill input { min-height: 44px; }
+  .ob-app--stage .ob-pill { gap: 6px; padding: 5px 5px 5px 12px; }
+  .desk-recent { margin-top: 4px; }
+}
+
+.ob-app--stage .ob-rail-foot .ob-link { text-decoration: none; min-height: 44px; padding-inline: 10px; }
+.ob-app--stage .ob-rail-foot .ob-link:hover { background: var(--desk-surface); border-radius: 10px; }
+.ob-app--stage .ob-brand b { font-weight: 600; font-size: 20px; }
+.ob-app--stage .ob-home { gap: 12px; }
+.ob-app--stage .desk-offline { color: var(--ob-ink-2); margin: 8px auto; width: min(100%,720px); font-size: 14px; }
+.ob-app--stage[data-returning] .ob-command--first { margin-top: 28px; }
+
+.ob-app--stage[data-returning] .desk-recent { margin-top: 0; }
+.ob-app--stage[data-returning] .desk-recent article { padding-block: 24px; }
+.ob-app--stage[data-returning] .desk-recent h3 { font-size: clamp(26px,3vw,38px); line-height: 1.25; letter-spacing: -.04em; margin-bottom: 0; }
+.desk-title { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.desk-title img { flex: none; width: 44px; height: 44px; }
+.desk-title h3 { min-width: 0; }
+.ob-app--stage[data-returning] .ob-send { color: var(--ob-ink); background: var(--ob-rule); }
+.ob-app--stage .desk-actions button:first-child:hover { background: var(--ob-gold-hi); }
+.desk-changes { margin-top: 20px; }
+.desk-changes p { color: var(--ob-ink-2); font-size: 14px; }
+@media(max-width:560px) {
+  .desk-recent .desk-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ob-app--stage .desk-recent .desk-actions button { justify-content: center; padding-inline: 6px; }
+  .desk-actions button:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+}
+
+.ob-app--stage .ob-list-page { width:100%; gap:18px; }
+.ob-app--stage :is(.ob-list-page,.ob-report) :is(h1,h2,h3) { font-family:inherit; font-weight:600; letter-spacing:-.025em; overflow-wrap:anywhere; }
+.ob-app--stage :is(.ob-list-page,.ob-report) h1 { font-size:clamp(28px,4vw,38px); line-height:1.2; margin-bottom:8px; }
+.ob-app--stage .ob-list { gap:0; }
+.ob-app--stage .ob-list > .ob-card, .ob-app--stage .ob-finding:not(.ob-finding--next) { border:0; border-radius:0; border-top:1px solid var(--ob-rule); padding:18px 0; background:transparent; }
+.ob-app--stage .ob-teammate h2 { font-size:18px; margin-bottom:4px; }
+.ob-app--stage .ob-teammate .ob-crew-state { font-size:13px; font-weight:400; letter-spacing:0; }
+.ob-app--stage .ob-teammate .ob-btn { min-width:122px; }
+.ob-app--stage .ob-list-page .ob-muted { font-size:15px; line-height:1.5; }
+.ob-app--stage .ob-finding--next { border:0; border-left:2px solid var(--ob-gold); border-radius:0; padding:4px 0 4px 18px; background:transparent; }
+@media(max-width:560px) {
+  .ob-app--stage .ob-teammate { gap:8px 14px; grid-template-columns:44px minmax(0,1fr); }
+  .ob-app--stage .ob-teammate .ob-btn { grid-column:2; justify-self:start; min-height:44px; }
+  .ob-app--stage .ob-teammate > :first-child { width:44px; align-self:start; }
+}
+
+/* Keep the draft mounted while browsing, without covering another page. */
+.ob-app--stage:not([data-place="home"]) .ob-command { display:none; }
+.desk-recent :is(.desk-verdict,.desk-fix p,article > small) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.desk-recent article > small { margin-top:14px; }
+@media(max-width:560px) {
+  .ob-app--stage[data-returning] .desk-recent article { padding-block:14px; }
+  .desk-recent .desk-fix { margin-block:12px; padding-left:12px; }
+  .desk-recent .desk-fix p { -webkit-line-clamp:2; }
+  .desk-recent p { font-size:15px; line-height:1.45; }
+}

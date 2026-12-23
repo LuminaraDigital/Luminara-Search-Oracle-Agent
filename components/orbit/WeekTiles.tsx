@@ -7,14 +7,18 @@ import { parseFindingsBoard, weekTiles, type WeekTile } from './orbitStage';
 
 export type WeekSync = 'loading' | 'ready' | 'failed';
 
-function readTiles(): WeekTile[] {
+function readActivity() {
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(FINDINGS_BOARD_KEY);
   } catch {
     /* storage blocked: the fixes tile reads "not measured" */
   }
-  return weekTiles({ audits: listAudits(), board: parseFindingsBoard(raw), now: Date.now() });
+  const audits = workspaceHistoryReady() ? listAudits() : [];
+  return {
+    tiles: weekTiles({ audits, board: parseFindingsBoard(raw), now: Date.now() }),
+    recent: audits.slice(0, 5),
+  };
 }
 
 /**
@@ -45,9 +49,9 @@ export function syncOnceReady(deps: {
  * that fails, what this browser has is shown.
  */
 export function useWeekTiles(enabled: boolean) {
-  const [tiles, setTiles] = useState<WeekTile[]>(() => (enabled ? readTiles() : []));
+  const [activity, setActivity] = useState(() => enabled ? readActivity() : { tiles: [], recent: [] });
   const [sync, setSync] = useState<WeekSync>('loading');
-  const recompute = useCallback(() => setTiles(readTiles()), []);
+  const recompute = useCallback(() => setActivity(readActivity()), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -63,7 +67,7 @@ export function useWeekTiles(enabled: boolean) {
     return () => { live = false; stop(); window.removeEventListener(AUDIT_ACTIVITY_EVENT, recompute); };
   }, [enabled, recompute]);
 
-  return { tiles, sync };
+  return { tiles: activity.tiles, sync, recent: sync === 'ready' ? activity.recent : [] };
 }
 
 /**

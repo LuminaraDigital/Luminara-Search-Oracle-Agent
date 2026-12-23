@@ -3,31 +3,27 @@ package com.luminarasuite.app.feature.share
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ReportAiOutput
 import com.luminarasuite.app.core.designsystem.ScreenGutter
+import com.luminarasuite.app.core.designsystem.SecretField
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
 import com.luminarasuite.app.core.model.ShareLink
 import com.luminarasuite.app.core.model.SharedDocument
@@ -116,21 +112,12 @@ fun SharedReportScreen(viewModel: SharedViewModel) {
         }
         if (state.needsPassword) {
             WorkbenchCard {
-                OutlinedTextField(
-                    value = state.password,
-                    onValueChange = viewModel::updatePassword,
-                    label = { Text("Report password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = FoundryFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("share_password_input"),
-                )
+                SecretField(state.password, viewModel::updatePassword, "Report password", "share_password_input")
                 FoundryButton(text = "Open report", onClick = viewModel::load, testTag = "share_password_button")
             }
         }
         state.document?.let { doc ->
-            Text(text = doc.title, style = LuminaraTextStyles.DisplaySerif)
+            Text(text = doc.title, style = LuminaraTextStyles.PageTitle)
             WorkbenchCard(emphasized = true) {
                 Text(text = doc.body, style = LuminaraTextStyles.Body, modifier = Modifier.testTag("share_body"))
                 ReportAiOutput(reported = state.isReported, onReport = viewModel::report)

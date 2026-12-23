@@ -345,7 +345,6 @@ class BrowserVmViewModel(
 
     override fun onCleared() {
         stopLiveStream()
-        super.onCleared()
     }
 
     private fun friendlyError(

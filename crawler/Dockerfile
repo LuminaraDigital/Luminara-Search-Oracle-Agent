@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim
+FROM node:24-bookworm-slim
 
 WORKDIR /app
 
@@ -36,7 +36,7 @@ RUN npx patchright install chromium || true
 RUN chmod -R a+rX /ms-playwright 2>/dev/null || true
 
 # Every local module server.mjs imports. Add new ones here or the container fails to start.
-COPY server.mjs ssrf.mjs limits.mjs actionSnapshot.mjs sessionStore.mjs ./
+COPY server.mjs parseSerp.mjs ssrf.mjs limits.mjs actionSnapshot.mjs sessionStore.mjs ./
 
 # Run as the unprivileged `node` user (uid 1000). Chromium keeps --no-sandbox because user
 # namespaces are usually unavailable in containers; the container itself is the sandbox.

@@ -125,10 +125,10 @@ export const ReportView: React.FC<{
 
       <footer className="ob-report-foot">
         <div className="ob-actions">
-          <button type="button" className="ob-btn ob-btn--gold" onClick={onDraftFix}>Draft a fix in the classic workspace</button>
+          <button type="button" className="ob-btn ob-btn--gold" onClick={onDraftFix}>Draft with Fixer</button>
           <button type="button" className="ob-btn" onClick={onBack}>Back to Home</button>
         </div>
-        <p className="ob-muted ob-report-note">Drafting a fix leaves Orbit and opens the classic workspace. Orbit is back when you reload the page.</p>
+        <p className="ob-muted ob-report-note">This opens a draft in Fixer chat. Review it before sending.</p>
       </footer>
     </article>
   );

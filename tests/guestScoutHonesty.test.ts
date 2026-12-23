@@ -426,6 +426,7 @@ describe('hosted scout rail', () => {
     expect(hostedScoutPreRunCopy('byok_or_signin')).toBe(
       'Sign in for a free full audit.',
     );
+    expect(hostedScoutPreRunCopy('tma_hosted')).toContain('your Telegram plan');
     expect(hostedScoutPreRunCopy('tma_hosted').toLowerCase()).toContain('no api key');
     expect(hostedScoutPreRunCopy('signed_in_hosted').toLowerCase()).not.toContain('sign in');
     for (const hostedGateOpen of [true, false, undefined]) {
@@ -434,6 +435,8 @@ describe('hosted scout rail', () => {
     expect(hostedAuthRecoveryHint({ rail: 'signed_in_hosted' }).toLowerCase()).not.toContain('key');
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: false })).toMatch(/paused right now/i);
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: false }).toLowerCase()).not.toContain('sign in');
+    expect(hostedScoutPreRunCopy('signed_in_hosted', { paid: true })).toBe('Instant Audit is included in your plan.');
+    expect(hostedScoutPreRunCopy('signed_in_hosted', { paid: true, hostedGateOpen: false })).toMatch(/paused right now/i);
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: true })).toMatch(/Free daily audits/);
   });
 

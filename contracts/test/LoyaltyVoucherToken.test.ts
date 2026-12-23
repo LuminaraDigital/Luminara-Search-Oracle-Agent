@@ -1,6 +1,7 @@
 import { expect } from "chai";
-import { ethers } from "hardhat";
-import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
+import { network } from "hardhat";
+const { ethers, networkHelpers } = await network.create();
+const { loadFixture } = networkHelpers;
 
 const E = (n: string | number) => ethers.parseEther(String(n));
 

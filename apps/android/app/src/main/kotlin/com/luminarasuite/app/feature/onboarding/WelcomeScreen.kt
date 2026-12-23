@@ -1,8 +1,8 @@
 package com.luminarasuite.app.feature.onboarding
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,15 +29,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.luminarasuite.app.core.designsystem.AccentHeadline
+import androidx.compose.ui.unit.sp
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewPortrait
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LuminaraColors
-import com.luminarasuite.app.core.designsystem.LuminaraOrb
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ObsidianBackdrop
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 
 /** First run asks one thing: which site. The first answer is the product, not a tour of it. */
 @Composable
@@ -54,34 +54,32 @@ fun WelcomeScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Spacer(modifier = Modifier.height(36.dp))
-            LuminaraOrb(size = 200.dp, thinking = false)
-            Spacer(modifier = Modifier.height(8.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                AccentHeadline(
-                    lead = "Will AI mention ",
-                    accent = "your brand",
-                    trail = "?",
-                    align = TextAlign.Center,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CrewPortrait(CrewBot.Audit, 42.dp)
+                Text("Luminara", style = LuminaraTextStyles.SectionTitle)
             }
+            Spacer(modifier = Modifier.height(18.dp))
             Text(
-                text = "Paste your site. Get a plain answer, the evidence behind it, and one thing to fix this week.",
-                style = LuminaraTextStyles.Body.copy(textAlign = TextAlign.Center),
+                "Site review",
+                style = LuminaraTextStyles.SectionTitle.copy(fontSize = 30.sp, lineHeight = 36.sp),
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Check what search engines can read and get the first fix to make.",
+                style = LuminaraTextStyles.Body,
+            )
             OutlinedTextField(
+                label = { Text("Website") },
                 value = host,
                 onValueChange = { host = it },
                 placeholder = { Text("yoursite.com", color = LuminaraColors.Ink3) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (host.isNotBlank()) onCheckSite(host) }),
-                colors = FoundryFieldColors(),
+                keyboardActions = KeyboardActions(onGo = { if (host.isNotBlank()) onCheckSite(host.trim()) }),
+                colors = foundryFieldColors(),
                 modifier =
                 Modifier
                     .fillMaxWidth()
@@ -89,18 +87,35 @@ fun WelcomeScreen(
             )
             FoundryButton(
                 text = "Check my site",
-                onClick = { onCheckSite(host) },
+                onClick = { onCheckSite(host.trim()) },
                 enabled = host.isNotBlank(),
                 testTag = "welcome_check_button",
             )
+            Text("Your review", style = LuminaraTextStyles.SectionTitle)
+            listOf(
+                CrewBot.Audit to "Check access and cite the pages we could read.",
+                CrewBot.Fixer to "Choose a fix and draft the change.",
+                CrewBot.Sentinel to "Recheck the site and compare saved reports.",
+            ).forEach { (bot, task) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    CrewPortrait(bot, 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(bot.title, style = LuminaraTextStyles.SectionTitle)
+                        Text(task, style = LuminaraTextStyles.Body.copy(fontSize = 13.sp))
+                    }
+                }
+            }
             TextButton(onClick = onSkip, modifier = Modifier.testTag("welcome_skip_button")) {
-                Text(text = "Look around first", color = LuminaraColors.Ink2)
+                Text(text = "Explore the workspace", color = LuminaraColors.Ink2)
             }
             Text(
                 text =
-                "No account needed for this check. " +
-                    "AI answers can be wrong, and we say when something is not measured.",
-                style = LuminaraTextStyles.Body.copy(color = LuminaraColors.Ink3, textAlign = TextAlign.Center),
+                "First check without an account. " +
+                    "Verify AI answers against the linked evidence.",
+                style = LuminaraTextStyles.Body.copy(color = LuminaraColors.Ink3),
             )
         }
     }

@@ -12,7 +12,8 @@
  * 11. FAQ (1:1 with FAQPage JSON-LD)
  * 12. Trust strip, then the closing call to action and the footer
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { dismissFirstPaint } from '../services/marketing/releaseFirstPaint';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './marketing/space.css';
 import { MarketingNav } from './MarketingNav';
 import { MarketingFooter } from './marketing/MarketingFooter';
@@ -65,6 +66,29 @@ interface LandingPageProps {
 const MCP_COMMAND =
   'claude mcp add --transport http luminara https://www.luminarasuite.com/api/mcp --header "Authorization: Bearer lm_live_YOUR_KEY"';
 
+import { CREW } from '../services/chat/crew';
+
+function CrewPreview() {
+  const [selected, setSelected] = useState(0);
+  const bot = CREW[selected];
+  return (
+    <aside className="lx-crew" aria-label="Meet the Luminara crew">
+      <img className="lx-crew-portrait" src={`/crew/${bot.id}.webp`} alt="" width="440" height="440" fetchPriority="high" />
+      <div className="lx-crew-picker">
+        <div className="lx-crew-options">
+          {CREW.map(({ id, name }, index) => (
+            <button type="button" key={id} onClick={() => setSelected(index)} aria-pressed={selected === index}>
+              <img src={`/crew/${id}.webp`} width="44" height="44" alt="" />
+              {name}
+            </button>
+          ))}
+        </div>
+        <p aria-live="polite" aria-atomic="true"><span className="sr-only">{bot.name}. </span>{bot.task}</p>
+      </div>
+    </aside>
+  );
+}
+
 const PAGE_LEAKS = [
   {
     step: 'Leak 01',
@@ -114,6 +138,8 @@ const LandingPage: React.FC<LandingPageProps> = ({
   onSignUpClick,
 }) => {
   const chrome = useMarketingChrome();
+  // The centered server hero cannot remain over the interactive crew grid.
+  useLayoutEffect(dismissFirstPaint, []);
   // A /check/<host> link opens the landing with the check already running on that host.
   const [sharedCheckHost] = useState(() =>
     typeof window === 'undefined' ? undefined : checkHostFromPath(window.location.pathname) ?? undefined,
@@ -224,42 +250,42 @@ const LandingPage: React.FC<LandingPageProps> = ({
         <section
           ref={anchorRefs[0]}
           aria-labelledby="hero-heading"
-          // Bottom room for the scroll arrow (5svh up, 3.5rem tall), so an open check result never runs under it.
-          className="relative z-10 flex min-h-[100svh] flex-col items-center px-5 pb-[calc(5svh+5.5rem)] pt-[max(6.5rem,13svh)] text-center sm:px-8"
+          className="lx-crew-hero relative z-10"
         >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute left-1/2 top-[8svh] -z-10 h-[78svh] w-[min(1100px,130vw)] -translate-x-1/2 bg-[radial-gradient(ellipse_at_center,rgb(0_0_0/0.62)_0%,rgb(0_0_0/0.35)_45%,transparent_70%)]"
-          />
-          <p className="lx-eyebrow lx-enter-rise lx-d1 lx-fp-text">{hero.eyebrow}</p>
-          <h1 id="hero-heading" className="lx-display lx-h1 mt-6 max-w-5xl lx-fp-text">
-            <span className="lx-enter-mask">
-              <span className="lx-enter-line lx-d2">{hero.titleLead}</span>
-            </span>{' '}
-            <span className="lx-enter-mask">
-              <span className="lx-enter-line lx-d3 italic lx-gold-text pr-[0.08em]">{hero.titleEm}</span>
-            </span>
-          </h1>
-          <span aria-hidden className="lx-rule lx-enter-draw lx-d4 mt-8 lx-fp-text" />
-          <p className="lx-lede lx-enter-rise lx-d4 mt-7 max-w-2xl lx-fp-text">
-            {hero.lede}
-          </p>
-          <div className="lx-enter-rise lx-d5 mt-9 w-full">
-            <DomainCheck
-              inputId="hero-domain"
-              isAuthenticated={isAuthenticated}
-              onFullAudit={fullAudit}
-              autoRunHost={sharedCheckHost}
-            />
+          <div className="lx-crew-grid">
+            <div className="lx-crew-copy">
+            <p className="lx-eyebrow lx-enter-rise lx-d1 lx-fp-text">{hero.eyebrow}</p>
+            <h1 id="hero-heading" className="lx-display lx-h1 mt-6 max-w-5xl lx-fp-text">
+              <span className="lx-enter-mask">
+                <span className="lx-enter-line lx-d2">{hero.titleLead}</span>
+              </span>{' '}
+              <span className="lx-enter-mask">
+                <span className="lx-enter-line lx-d3 italic lx-gold-text pr-[0.08em]">{hero.titleEm}</span>
+              </span>
+            </h1>
+            <span aria-hidden className="lx-rule lx-enter-draw lx-d4 mt-8 lx-fp-text" />
+            <p className="lx-lede lx-enter-rise lx-d4 mt-7 max-w-2xl lx-fp-text">
+              {hero.lede}
+            </p>
+            <div className="lx-enter-rise lx-d5 mt-9 w-full">
+              <DomainCheck
+                inputId="hero-domain"
+                isAuthenticated={isAuthenticated}
+                onFullAudit={fullAudit}
+                autoRunHost={sharedCheckHost}
+              />
+            </div>
+            {/* As wide as the field above, so it wraps clear of the planet's bright edge. */}
+            <p className="lx-enter-rise lx-d6 mx-auto mt-5 max-w-2xl text-sm text-[var(--color-ink-2)] [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]">
+              {GUEST_HERO_NOTE}{' '}
+              <button type="button" onClick={onNavigateSampleReport} className="lx-link">
+                See a sample report
+              </button>
+            </p>
+            <PlatformHeroLinks className="lx-enter-rise lx-d6 mt-5" />
+            </div>
+          <CrewPreview />
           </div>
-          {/* As wide as the field above, so it wraps clear of the planet's bright edge. */}
-          <p className="lx-enter-rise lx-d6 mx-auto mt-5 max-w-2xl text-sm text-[var(--color-ink-2)] [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]">
-            {GUEST_HERO_NOTE}{' '}
-            <button type="button" onClick={onNavigateSampleReport} className="lx-link">
-              See a sample report
-            </button>
-          </p>
-          <PlatformHeroLinks className="lx-enter-rise lx-d6 mt-5" />
 
           <a
             href="#how-it-works"

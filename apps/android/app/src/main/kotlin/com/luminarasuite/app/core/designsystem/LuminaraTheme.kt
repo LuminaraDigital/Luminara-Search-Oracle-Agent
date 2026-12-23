@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -55,19 +56,19 @@ import androidx.compose.ui.unit.sp
 import com.luminarasuite.app.R
 
 object LuminaraColors {
-    val Paper = Color(0xFF08080A)
-    val Paper2 = Color(0xFF0F0F12)
-    val Paper3 = Color(0xFF16161B)
+    val Paper = Color(0xFF090909)
+    val Paper2 = Color(0xFF141312)
+    val Paper3 = Color(0xFF201E1B)
     val Ink = Color(0xFFFFFFFF)
-    val Ink2 = Color(0xFFA1A1AA)
-    val Ink3 = Color(0xFF71717A)
-    val GoldAccent = Color(0xFFF5A623)
-    val GoldLight = Color(0xFFFFD166)
+    val Ink2 = Color(0xFFD1CCC4)
+    val Ink3 = Color(0xFFAAA59D)
+    val GoldAccent = Color(0xFFD4AF58)
+    val GoldLight = Color(0xFFFFDB8B)
     val GoldDark = Color(0xFFAA771C)
-    val AccentInk = Color(0xFF08080A)
-    val RuleBorder = Color(0x14FFFFFF)
-    val RuleStrong = Color(0x1FFFFFFF)
-    val GoldRule = Color(0x59F5A623)
+    val AccentInk = Color(0xFF090909)
+    val RuleBorder = Color(0x25EFD9AE)
+    val RuleStrong = Color(0x40EFD9AE)
+    val GoldRule = Color(0x59F4BF58)
     val PassGreen = Color(0xFF10B981)
     val WarnAmber = Color(0xFFE2A23A)
     val ErrorRed = Color(0xFFF87171)
@@ -120,19 +121,19 @@ private val NightFoundryColorScheme =
     )
 
 object LuminaraTextStyles {
-    val DisplaySerif =
+    val PageTitle =
         TextStyle(
-            fontFamily = PlayfairFamily,
+            fontFamily = JakartaFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
+            fontSize = 28.sp,
+            lineHeight = 36.sp,
             letterSpacing = (-0.3).sp,
             color = LuminaraColors.Ink,
         )
 
-    val HeadlineSerif =
+    val Headline =
         TextStyle(
-            fontFamily = PlayfairFamily,
+            fontFamily = JakartaFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 22.sp,
             lineHeight = 28.sp,
@@ -153,8 +154,8 @@ object LuminaraTextStyles {
         TextStyle(
             fontFamily = JakartaFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
             color = LuminaraColors.Ink2,
         )
 
@@ -164,7 +165,7 @@ object LuminaraTextStyles {
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
             lineHeight = 14.sp,
-            letterSpacing = 0.9.sp,
+            letterSpacing = 0.2.sp,
             color = LuminaraColors.GoldAccent,
         )
 
@@ -222,7 +223,7 @@ fun WorkbenchCard(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "plateScale",
     )
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(10.dp)
     val press =
         if (onClick != null) {
             Modifier.clickable(
@@ -244,7 +245,7 @@ fun WorkbenchCard(
             }
             .clip(shape)
             .then(press),
-        color = LuminaraColors.Paper2,
+        color = if (emphasized || onClick != null) LuminaraColors.Paper2 else LuminaraColors.Paper,
         shape = shape,
         border = BorderStroke(1.dp, if (emphasized) LuminaraColors.GoldRule else LuminaraColors.RuleBorder),
     ) {
@@ -279,7 +280,7 @@ fun WorkbenchCard(
 @Composable
 fun EyebrowKicker(text: String) {
     Text(
-        text = text.uppercase(),
+        text = text,
         style = LuminaraTextStyles.EyebrowMono,
     )
 }
@@ -304,8 +305,8 @@ fun MeasurementStatusBadge(status: String) {
                 .background(color, CircleShape),
         )
         Text(
-            text = status.replace('_', ' ').uppercase(),
-            style = LuminaraTextStyles.EyebrowMono.copy(fontSize = 10.sp, color = color),
+            text = status.replace('_', ' '),
+            style = LuminaraTextStyles.EyebrowMono.copy(fontSize = 12.sp, color = color),
         )
     }
 }
@@ -337,7 +338,7 @@ fun FoundryButton(
             onClick()
         },
         enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(12.dp),
         colors =
         ButtonDefaults.buttonColors(
             containerColor = LuminaraColors.GoldAccent,
@@ -348,7 +349,7 @@ fun FoundryButton(
         modifier =
         modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
     ) {
         Text(text = text, fontFamily = JakartaFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -356,7 +357,7 @@ fun FoundryButton(
 }
 
 @Composable
-fun FoundryFieldColors() =
+fun foundryFieldColors() =
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = LuminaraColors.Ink,
         unfocusedTextColor = LuminaraColors.Ink,
@@ -364,7 +365,7 @@ fun FoundryFieldColors() =
         unfocusedBorderColor = LuminaraColors.RuleBorder,
         cursorColor = LuminaraColors.GoldAccent,
         focusedLabelColor = LuminaraColors.GoldLight,
-        unfocusedLabelColor = LuminaraColors.GoldLight,
+        unfocusedLabelColor = LuminaraColors.Ink2,
         focusedContainerColor = LuminaraColors.Paper3,
-        unfocusedContainerColor = LuminaraColors.Paper3,
+        unfocusedContainerColor = LuminaraColors.Paper2,
     )

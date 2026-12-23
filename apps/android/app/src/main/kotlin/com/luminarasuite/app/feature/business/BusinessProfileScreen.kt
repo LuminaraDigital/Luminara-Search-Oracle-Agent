@@ -21,12 +21,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.LiveTrack
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.BusinessDna
 import com.luminarasuite.app.core.network.WorkspaceGateway
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,7 +104,7 @@ fun BusinessProfileScreen(viewModel: BusinessProfileViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         EyebrowKicker("Your business")
-        Text(text = "Business Profile", style = LuminaraTextStyles.DisplaySerif)
+        Text(text = "Business Profile", style = LuminaraTextStyles.PageTitle)
         Text(
             text = "The same profile your web and Telegram workspaces use.",
             style = LuminaraTextStyles.Body,
@@ -154,7 +154,7 @@ private fun ProfileField(
         onValueChange = onChange,
         label = { Text(label) },
         shape = RoundedCornerShape(16.dp),
-        colors = FoundryFieldColors(),
+        colors = foundryFieldColors(),
         modifier = Modifier.fillMaxWidth().testTag(testTag),
     )
 }

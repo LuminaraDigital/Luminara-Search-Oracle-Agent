@@ -17,14 +17,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,15 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
 import com.luminarasuite.app.core.designsystem.ChipStrip
-import com.luminarasuite.app.core.designsystem.EmptyStateCard
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.EyebrowKicker
 import com.luminarasuite.app.core.designsystem.FoundryButton
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
 import com.luminarasuite.app.core.designsystem.GhostPillButton
-import com.luminarasuite.app.core.designsystem.LiveEyebrow
 import com.luminarasuite.app.core.designsystem.LuminaraColors
 import com.luminarasuite.app.core.designsystem.LuminaraOrb
 import com.luminarasuite.app.core.designsystem.LuminaraTextStyles
@@ -52,6 +52,7 @@ import com.luminarasuite.app.core.designsystem.ReportAiOutput
 import com.luminarasuite.app.core.designsystem.ScreenGutter
 import com.luminarasuite.app.core.designsystem.SectionHeader
 import com.luminarasuite.app.core.designsystem.WorkbenchCard
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.model.IdeaCard
 import com.luminarasuite.app.core.model.IdeaCreateRequest
 import com.luminarasuite.app.core.model.IdeaSummary
@@ -262,24 +263,20 @@ fun ScoutScreen(
             .padding(horizontal = ScreenGutter, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LiveEyebrow("Idea Scout")
-        AccentHeadline(lead = "Start from an ", accent = "idea")
-        Text(
-            text =
-            "Describe the concept. You get an early hypothesis, not a ranking. " +
-                "You get 2 cards a UTC day.",
-            style = LuminaraTextStyles.Body,
+        CrewHeader(
+            CrewBot.Scout,
+            "Idea Scout",
+            "Explore an ",
+            "idea",
+            "Turn a concept into a hypothesis to test. Create two cards per UTC day.",
         )
         if (!isSignedIn) {
-            EmptyStateCard(
-                title = "Sign in to scout",
-                body = "Idea cards are saved to your account. It is free.",
-                icon = Icons.Outlined.PersonAdd,
-                action = "Sign in",
-                onAction = onSignIn,
-            )
+            FoundryButton(text = "Sign in to save ideas", onClick = onSignIn)
         } else {
             IdeaForm(state = state, viewModel = viewModel)
+        }
+        if (!state.isBuilding && state.idea.isBlank()) {
+            ScoutExamples()
         }
 
         PairedBrowserCheckCard(
@@ -357,7 +354,7 @@ private fun IdeaForm(
             onValueChange = viewModel::updateIdea,
             placeholder = { Text("A suburb page that answers who sells homes here.", color = LuminaraColors.Ink3) },
             shape = RoundedCornerShape(16.dp),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier =
             Modifier
                 .fillMaxWidth()
@@ -370,7 +367,7 @@ private fun IdeaForm(
             onValueChange = viewModel::updateNiche,
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
         ChipStrip {
@@ -389,7 +386,7 @@ private fun IdeaForm(
             placeholder = { Text("competitor.com, another.com", color = LuminaraColors.Ink3) },
             shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            colors = FoundryFieldColors(),
+            colors = foundryFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
         FoundryButton(
@@ -431,7 +428,7 @@ private fun IdeaCardView(
 ) {
     WorkbenchCard(emphasized = true) {
         EyebrowKicker("Hypothesis card")
-        Text(text = card.problem, style = LuminaraTextStyles.HeadlineSerif)
+        Text(text = card.problem, style = LuminaraTextStyles.Headline)
         if (card.whoAsksAi.persona.isNotBlank()) {
             EyebrowKicker("Who asks AI (model inference)")
             Text(text = card.whoAsksAi.persona, style = LuminaraTextStyles.Body)
@@ -498,5 +495,25 @@ private fun IdeaCardView(
         }
         GhostPillButton(text = "Share card", onClick = onShare, testTag = "scout_share_button")
         ReportAiOutput(reported = isReported, onReport = onReport)
+    }
+}
+
+@Composable
+private fun ScoutExamples() {
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val examples = listOf(
+        "Local services" to "Would a suburb guide help homeowners find an emergency plumber nearby?",
+        "Software" to "Would a migration checklist help teams comparing two project tools?",
+        "Online store" to "Would a size guide answer the questions shoppers ask before ordering?",
+    )
+    SectionHeader(title = "Explore examples")
+    examples.forEachIndexed { index, (label, question) ->
+        WorkbenchCard(emphasized = selected == index, onClick = { selected = index }) {
+            Text(label, style = LuminaraTextStyles.SectionTitle)
+            if (selected == index) {
+                Text(question, style = LuminaraTextStyles.Body)
+                EyebrowKicker("Sample hypothesis")
+            }
+        }
     }
 }

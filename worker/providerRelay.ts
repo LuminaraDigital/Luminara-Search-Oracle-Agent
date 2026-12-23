@@ -851,6 +851,8 @@ export async function proxyProvider(
         let usagePrompt = 0;
         let usageCompletion = 0;
         let streamText = '';
+        let sawDone = false;
+        let invalidStream = false;
         let isFallbackStream = response.headers.has('x-provider-fallback');
         const toolCallAcc = new Map<
           number,
@@ -861,14 +863,21 @@ export async function proxyProvider(
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) return;
           const rawJson = trimmed.slice(5).trim();
-          if (!rawJson || rawJson === '[DONE]') return;
+          if (rawJson === '[DONE]') {
+            sawDone = true;
+            return;
+          }
+          if (!rawJson) return;
+          if (sawDone) invalidStream = true;
           charsSeen += rawJson.length;
           try {
             const ev = JSON.parse(rawJson) as {
+              error?: unknown;
               model?: unknown;
               x_fallback?: unknown;
               usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
               choices?: Array<{
+                finish_reason?: unknown;
                 delta?: {
                   content?: unknown;
                   tool_calls?: Array<{
@@ -880,6 +889,8 @@ export async function proxyProvider(
                 };
               }>;
             };
+            const finish = ev.choices?.[0]?.finish_reason;
+            if (ev.error || (finish != null && finish !== 'stop' && finish !== 'tool_calls')) invalidStream = true;
             if (typeof ev.model === 'string' && ev.model) streamModel = ev.model;
             if (ev.x_fallback) isFallbackStream = true;
             const pt = Number(ev.usage?.prompt_tokens ?? 0);
@@ -911,7 +922,7 @@ export async function proxyProvider(
               }
             }
           } catch {
-            /* ignore partial/non-JSON SSE frames */
+            invalidStream = true;
           }
         };
         let streamFinalized = false;
@@ -941,6 +952,8 @@ export async function proxyProvider(
             .map(([, v]) => v);
           if (
             completedNormally &&
+            sawDone &&
+            !invalidStream &&
             !isFallbackStream &&
             (streamText.trim().length > 0 || assistantToolCalls.length > 0) &&
             streamModel &&

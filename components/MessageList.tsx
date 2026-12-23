@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CREW, type CrewMember } from '../services/chat/crew';
 import { Message } from '../types';
 import { ICONS } from '../constants';
 import { isWebUrl } from '../utils/webUrl';
@@ -11,6 +12,7 @@ import { LIVE_ANSWER_CHECKS } from '../services/marketing/engineCoverage';
 import { OracleTurnExtras } from './oracle/OracleTurnExtras';
 
 interface MessageListProps {
+  member?: CrewMember;
   messages: Message[];
   isThinking?: boolean;
   activeTool?: { name: string; stage: string; output?: string } | null;
@@ -30,7 +32,7 @@ export function chatMessageText(msg: Pick<Message, 'role' | 'content'>): string 
     : msg.content;
 }
 
-const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeTool, onSimplify, onDecideAction }) => {
+const MessageList: React.FC<MessageListProps> = ({ member = CREW[0], messages, isThinking, activeTool, onSimplify, onDecideAction }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -49,46 +51,21 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-8 sm:space-y-12">
+    <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-6 sm:space-y-9">
       {messages.length === 0 && (
-        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-5xl mx-auto space-y-12 py-12">
-          <div className="w-24 h-24 mb-4">
-            <ICONS.LuminaraLogo isThinking={isThinking} className="w-full h-full" />
-          </div>
+        <div className="min-h-full flex flex-col items-center justify-center text-center max-w-xl mx-auto space-y-4 py-6">
+          <img src={'/crew/' + member.id + '.webp'} alt="" width="80" height="80" className="w-16 sm:w-20" />
           <div className="space-y-6">
-            <h1 className="text-4xl md:text-5xl lg:text-6xl font-display tracking-tight text-gold-light pb-2">
-              Ask Luminara
+            <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-gray-100">
+              Ask {member.name}
             </h1>
-            <p className="text-gray-400 text-lg max-w-2xl mx-auto leading-relaxed px-4">
-              Ask about your site and live web search. Paste your website address to start. {LIVE_ANSWER_CHECKS}
+            <p className="text-gray-300 text-base leading-relaxed">
+              {member.task}
             </p>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 w-full px-4">
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">Live</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Search results</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">Every answer is grounded in real search results when a search key is configured.</div>
-            </div>
-            
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">3</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Audit lenses</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">SEO, AEO and GEO audits with visibility radar, competitor map and schema gaps.</div>
-            </div>
-            
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">DNA</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">Business profile</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">Link your business profile once and every audit is personalised to your offer and competitors.</div>
-            </div>
-
-            <div className="p-6 rounded-[24px] text-center border border-gold/20 bg-black/50 hover:border-gold/40 transition-all group">
-              <div className="text-3xl font-semibold text-gold-light mb-2">Plain</div>
-              <div className="text-[10px] text-gold font-semibold tracking-wide mb-3">English mode</div>
-              <div className="text-[10px] text-gray-400 leading-relaxed">One click rewrites any report at an 8th-grade reading level for non-technical stakeholders.</div>
-            </div>
-          </div>
+          <p className="text-sm text-gray-400">{LIVE_ANSWER_CHECKS}</p>
+          <p className="text-sm text-gold-light">Mention up to three assistants, like @Auditor and @Fixer.</p>
         </div>
       )}
 
@@ -104,27 +81,23 @@ const MessageList: React.FC<MessageListProps> = ({ messages, isThinking, activeT
         return (
           <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div className={`w-full ${msg.role === 'user' ? 'max-w-[90%] md:max-w-[75%]' : 'max-w-full'}`}>
-              <div className={`flex items-start gap-3 sm:gap-6 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                <div className={`w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-2xl flex items-center justify-center shadow-xl border ${msg.role === 'user' ? 'bg-surface-2 border-white/10' : 'glass-morphism mt-2 sm:mt-4'}`}>
-                  {msg.role === 'user' ? (
-                     <span className="text-[9px] font-black text-gray-400 tracking-widest">USR</span>
-                  ) : (
-                    <ICONS.LuminaraLogo className="w-8 h-8 sm:w-10 sm:h-10" isThinking={showStreamingIndicator} />
-                  )}
-                </div>
+              <div className={`flex items-start gap-2 sm:gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
+                {msg.role === 'model' && (
+                  <img src={'/crew/' + member.id + '.webp'} width="36" height="36" alt={member.name} className="shrink-0" />
+                )}
                 
-                <div className={`flex-1 min-w-0 transition-all duration-500 ${
+                <div className={`flex-1 min-w-0 ${
                   msg.role === 'user' 
-                    ? 'p-4 sm:p-6 rounded-[24px] sm:rounded-[28px] bg-surface-2 text-gray-300 border border-white/5 shadow-2xl whitespace-pre-wrap leading-relaxed' 
+                    ? 'px-4 py-3 rounded-2xl bg-white/5 text-gray-100 whitespace-pre-wrap leading-relaxed'
                     : isError 
-                      ? 'p-5 sm:p-8 md:p-10 rounded-[28px] sm:rounded-[40px] bg-danger-950/20 text-danger-200 border border-danger-500/30 shadow-2xl'
-                      : 'p-5 sm:p-8 md:p-12 lg:p-14 rounded-[28px] sm:rounded-[44px] glass-morphism border-gold/15 shadow-[0_25px_80px_rgba(0,0,0,0.8)]'
-                } ${showStreamingIndicator && msg.role === 'model' ? 'border-gold/40 ring-1 ring-gold/20' : ''}`}>
+                      ? 'p-4 rounded-xl bg-danger-950/20 text-danger-200 border border-danger-500/30'
+                      : 'pt-1 leading-relaxed'
+                } ${showStreamingIndicator && msg.role === 'model' ? 'text-gray-100' : ''}`}>
                   
                   {isError && (
                     <div className="flex items-center gap-3 mb-4 sm:mb-6 text-danger-400">
                       <ICONS.AlertCircle />
-                      <span className="text-[10px] font-black uppercase tracking-[0.4em]">Strategic Breach Intercepted</span>
+                      <span className="text-sm font-semibold">Could not finish this reply</span>
                     </div>
                   )}
 

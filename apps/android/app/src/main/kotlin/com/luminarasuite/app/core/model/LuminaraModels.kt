@@ -353,6 +353,8 @@ data class GroqChatResponse(
 @Serializable
 data class GroqChoice(
     val message: GroqMessage = GroqMessage(role = "assistant", content = ""),
+    @SerialName("finish_reason")
+    val finishReason: String? = null,
 )
 
 @Serializable
@@ -389,6 +391,7 @@ data class ByokKeyBag(
         get() = groqKey.isNotBlank() || nimKey.isNotBlank() || geminiKey.isNotBlank()
 }
 
+@Serializable
 data class OracleTurn(
     val id: String,
     val question: String,
@@ -399,16 +402,20 @@ data class OracleTurn(
     val measurementStatus: String,
     val timestampMs: Long,
     val isReported: Boolean = false,
+    val speaker: String = "Oracle",
 )
 
 @Serializable
 data class GroqStreamChunk(
+    val error: JsonElement? = null,
     val choices: List<GroqStreamChoice> = emptyList(),
 )
 
 @Serializable
 data class GroqStreamChoice(
     val delta: GroqStreamDelta = GroqStreamDelta(),
+    @SerialName("finish_reason")
+    val finishReason: String? = null,
 )
 
 @Serializable
