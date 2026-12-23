@@ -12,7 +12,8 @@
  * 11. FAQ (1:1 with FAQPage JSON-LD)
  * 12. Trust strip, then the closing call to action and the footer
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { dismissFirstPaint } from '../services/marketing/releaseFirstPaint';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './marketing/space.css';
 import { MarketingNav } from './MarketingNav';
 import { MarketingFooter } from './marketing/MarketingFooter';
@@ -137,6 +138,8 @@ const LandingPage: React.FC<LandingPageProps> = ({
   onSignUpClick,
 }) => {
   const chrome = useMarketingChrome();
+  // The centered server hero cannot remain over the interactive crew grid.
+  useLayoutEffect(dismissFirstPaint, []);
   // A /check/<host> link opens the landing with the check already running on that host.
   const [sharedCheckHost] = useState(() =>
     typeof window === 'undefined' ? undefined : checkHostFromPath(window.location.pathname) ?? undefined,
