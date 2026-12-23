@@ -144,6 +144,20 @@ The first proposal with nonce `nonce_replay_1` returned HTTP 200. The same envel
 
 Checked-in wrangler: `SUPERVISED_ACTION_ENABLED` is default `false`, staging `true`, production `false`. Production still returns 404 when the flag is flipped on in process. Staging `TOOL_GATEWAY_ENABLED` is `true` and `TOOL_GATEWAY_URL` is `https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev`. Default and production keep the gateway flag `false` and the URL empty.
 
+### Session tenant on gateway calls
+
+Suite derives `tenant_id` from the authenticated session (`billingId`) and writes it on every gateway lease, proposal, and receipt call. A caller-supplied `tenant_id` is overwritten.
+
+Local Browser gateway: `wrangler dev --env staging --local` on `http://127.0.0.1:8788`, Browser head `7306920cbd4b0d943c33a553f665c1486129d40f`. Suite `TOOL_GATEWAY_URL` stayed on an allowed staging host. `fetch` forwarded those calls to the local Worker.
+
+`POST /supervised/leases` as `user_owner` with no body `tenant_id`: HTTP 200. Suite sent `X-Luminara-Tenant-Binding` with `sender_id` `user_owner` and `tenant_id` `acct_1`. Gateway `GET /gw/v1/leases/:id` as the bound sender returned `tenant_id` `acct_1`. The same issue with body `tenant_id` `ten_attacker` still stored `acct_1`.
+
+A fresh sender `user_fresh` who posted `tenant_id` `acct_1` with no binding: HTTP 403 `tenant_binding_required`.
+
+A later Suite proposal with body `tenant_id` `ten_attacker` returned HTTP 200 `preview`. The gateway proposal used the session tenant.
+
+Command: `BROWSER_LOCAL_GATEWAY_URL=http://127.0.0.1:8788 npx vitest run tests/supervisedAction.test.ts`. 12 passed.
+
 ## What remains speculative
 
-Staging deploy was not run. Live Browser gateway routes were not called. Desktop control is out of scope.
+Staging deploy was not run. A deployed Suite staging proof against the live staging gateway host was not run. Desktop control is out of scope.

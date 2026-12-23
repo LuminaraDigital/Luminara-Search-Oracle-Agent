@@ -66,3 +66,31 @@ export async function buildGatewayProvenance(opts: {
 export function encodeProvenanceHeader(envelope: ProvenanceEnvelope): string {
   return canonicalJson(envelope);
 }
+
+export type TenantBinding = {
+  version: '1.0.0';
+  app: 'suite';
+  sender_id: string;
+  tenant_id: string;
+  issued_at: string;
+  expires_at: string;
+  signature: string;
+};
+
+export async function buildTenantBinding(opts: {
+  secret: string;
+  senderId: string;
+  tenantId: string;
+  nowSec: number;
+}): Promise<TenantBinding> {
+  const unsigned = {
+    version: '1.0.0' as const,
+    app: 'suite' as const,
+    sender_id: opts.senderId.trim(),
+    tenant_id: opts.tenantId.trim(),
+    issued_at: iso(opts.nowSec),
+    expires_at: iso(opts.nowSec + 300),
+  };
+  const signature = await signContract(opts.secret, unsigned, opts.nowSec);
+  return { ...unsigned, signature };
+}

@@ -140,6 +140,7 @@ export async function handleSupervisedActionRoute(
       fetchImpl: deps.fetchImpl ?? fetch,
       now: deps.now ?? (() => Math.floor(Date.now() / 1000)),
       actorId: actor,
+      tenantId: accountId,
     });
   };
 
@@ -147,7 +148,11 @@ export async function handleSupervisedActionRoute(
     const client = gatewayClient(actor);
     if (!client) return null;
     if (!('supervisedCall' in client)) return client;
-    const result = await client.supervisedCall(method, gwPath, body);
+    const pathWithTenant = method === 'GET'
+      ? `${gwPath}${gwPath.includes('?') ? '&' : '?'}tenant_id=${encodeURIComponent(accountId)}`
+      : gwPath;
+    const payload = method === 'POST' ? { ...(body ?? {}), tenant_id: accountId } : body;
+    const result = await client.supervisedCall(method, pathWithTenant, payload);
     if ('ok' in result && result.ok === false) return result;
     if (!('json' in result)) {
       return { ok: false as const, status: 502, code: 'bad_response', message: 'The gateway response was not usable.' };

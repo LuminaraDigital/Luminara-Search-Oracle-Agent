@@ -134,7 +134,7 @@ async function fakeBrowser(url: string, init: RequestInit, opts: { fail?: boolea
   if (!header) {
     return new Response(JSON.stringify({ error: { code: 'provenance_required', message: 'A signed provenance envelope is required.' } }), { status: 401, headers: { 'content-type': 'application/json' } });
   }
-  const envelope = JSON.parse(header) as { signature: string; body_sha256: string; sender_app: string };
+  const envelope = JSON.parse(header) as { signature: string; body_sha256: string; sender_app: string; sender_id: string };
   const fields: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(envelope)) {
     if (key === 'signature') continue;
@@ -148,12 +148,32 @@ async function fakeBrowser(url: string, init: RequestInit, opts: { fail?: boolea
   if (opts.fail) {
     return new Response(JSON.stringify({ error: { code: 'gateway_error', message: 'The gateway refused the call.' } }), { status: 502, headers: { 'content-type': 'application/json' } });
   }
-  const pathName = new URL(url).pathname;
+  const parsed = new URL(url);
+  const pathName = parsed.pathname;
+  const posted = raw ? JSON.parse(raw) as { tenant_id?: unknown } : {};
+  const bodyTenant = typeof posted.tenant_id === 'string' ? posted.tenant_id : '';
+  if (init.method === 'POST' && !bodyTenant) {
+    const code = pathName === '/gw/v1/leases' ? 'invalid_lease' : 'invalid_caller';
+    return new Response(JSON.stringify({ error: { code, message: 'tenant_id is required.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+  }
   if (pathName === '/gw/v1/leases' && init.method === 'POST') {
-    return new Response(JSON.stringify({ lease: gatewayLease() }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const bindingHeader = headers.get('X-Luminara-Tenant-Binding');
+    if (!bindingHeader) {
+      return new Response(JSON.stringify({ error: { code: 'tenant_binding_required', message: 'A signed app tenant binding is required to issue a lease.' } }), { status: 403, headers: { 'content-type': 'application/json' } });
+    }
+    const binding = JSON.parse(bindingHeader) as { app?: string; sender_id?: string; tenant_id?: string; signature?: string };
+    const fields: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(binding)) {
+      if (key === 'signature') continue;
+      fields[key] = item;
+    }
+    if (binding.app !== 'suite' || binding.sender_id !== envelope.sender_id || binding.tenant_id !== bodyTenant || binding.signature !== signature(HMAC, fields)) {
+      return new Response(JSON.stringify({ error: { code: 'tenant_binding_rejected', message: 'The tenant binding was rejected.' } }), { status: 403, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ lease: gatewayLease(), tenant_id: bodyTenant }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (pathName.startsWith('/gw/v1/leases/') && init.method === 'GET') {
-    return new Response(JSON.stringify({ lease: gatewayLease() }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ lease: gatewayLease(), tenant_id: 'acct_1' }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (pathName === '/gw/v1/proposals' && init.method === 'POST') {
     return new Response(JSON.stringify({
@@ -504,13 +524,13 @@ describe('supervised action routes', () => {
         return fakeBrowser(url, init);
       },
     });
-    const result = await client.supervisedCall('POST', '/gw/v1/proposals', { mode: 'dry_run' });
+    const result = await client.supervisedCall('POST', '/gw/v1/proposals', { mode: 'dry_run', tenant_id: 'acct_1' });
     expect('status' in result && result.status).toBe(200);
     expect(seen).toHaveLength(1);
     const envelope = JSON.parse(seen[0] ?? '{}') as { sender_app: string; sender_id: string; body_sha256: string; signature: string };
     expect(envelope.sender_app).toBe('suite');
     expect(envelope.sender_id).toBe('agent_suite_1');
-    expect(envelope.body_sha256).toBe(createHash('sha256').update(JSON.stringify({ mode: 'dry_run' })).digest('hex'));
+    expect(envelope.body_sha256).toBe(createHash('sha256').update(JSON.stringify({ mode: 'dry_run', tenant_id: 'acct_1' })).digest('hex'));
     expect(envelope.signature).toMatch(/^t=1700000000,v1=[0-9a-f]{64}$/);
   });
 
@@ -550,6 +570,180 @@ describe('supervised action routes', () => {
     expect(failed.status).toBe(502);
     expect(failed.json).toMatchObject({ error: { code: 'gateway_error' } });
     expect(failed.json.lease).toBeUndefined();
+  });
+
+  it('sends the session tenant on gateway lease issue and ignores a caller tenant_id', async () => {
+    const runtime = env({ TOOL_GATEWAY_ENABLED: 'true' });
+    const seen: string[] = [];
+    const leased = await call(runtime, 'user_owner', 'POST', '/supervised/leases', {
+      grantee_app: 'suite',
+      grantee_agent_id: 'agent_suite_1',
+      tenant_id: 'ten_attacker',
+      scope: { targets: ['suite:seo:lst_1'], effect_classes: ['read', 'write'] },
+    }, NOW, ids(), async (url, init) => {
+      const raw = typeof init.body === 'string' ? init.body : '';
+      if (new URL(url).pathname === '/gw/v1/leases' && init.method === 'POST') {
+        seen.push((JSON.parse(raw) as { tenant_id: string }).tenant_id);
+      }
+      return fakeBrowser(url, init);
+    });
+    expect(leased.status).toBe(200);
+    expect(seen).toEqual(['acct_1']);
+    expect((leased.json.lease as { lease_id: string }).lease_id).toBe('lea_gateway_shared_1');
+
+    const bindings: Array<{ version: string; app: string; sender_id: string; tenant_id: string; issued_at: string; expires_at: string; signature: string }> = [];
+    resetSupervisedMemory();
+    const bound = await call(runtime, 'user_owner', 'POST', '/supervised/leases', {
+      grantee_app: 'suite',
+      grantee_agent_id: 'agent_suite_1',
+      tenant_id: 'ten_attacker',
+      scope: { targets: ['suite:seo:lst_1'], effect_classes: ['read', 'write'] },
+    }, NOW, ids(), async (url, init) => {
+      const header = new Headers(init.headers).get('X-Luminara-Tenant-Binding');
+      if (header) bindings.push(JSON.parse(header) as typeof bindings[number]);
+      return fakeBrowser(url, init);
+    });
+    expect(bound.status).toBe(200);
+    expect(bindings).toHaveLength(1);
+    expect(bindings[0]).toMatchObject({
+      version: '1.0.0',
+      app: 'suite',
+      sender_id: 'user_owner',
+      tenant_id: 'acct_1',
+      issued_at: '2023-11-14T22:13:20.000Z',
+      expires_at: '2023-11-14T22:18:20.000Z',
+    });
+    expect(bindings[0]?.signature).toBe(signature(HMAC, {
+      version: '1.0.0',
+      app: 'suite',
+      sender_id: 'user_owner',
+      tenant_id: 'acct_1',
+      issued_at: '2023-11-14T22:13:20.000Z',
+      expires_at: '2023-11-14T22:18:20.000Z',
+    }));
+
+    const envelope = await provenance();
+    const proposalTenants: string[] = [];
+    const preview = await call(runtime, 'agent_suite_1', 'POST', '/supervised/proposals', {
+      actor_id: 'agent_suite_1',
+      provenance: envelope,
+      tenant_id: 'ten_attacker',
+      target: { app: 'suite', surface: 'record', locator: 'suite:seo:lst_1' },
+      effect_class: 'write',
+      mode: 'dry_run',
+      payload: { kind: 'seo', field: 'meta_title', value: 'Harbour flat for sale' },
+      lease_id: 'lea_gateway_shared_1',
+      epoch: 1,
+      job_id: 'job_gateway_shared_1',
+    }, NOW, ids(), async (url, init) => {
+      const raw = typeof init.body === 'string' ? init.body : '';
+      if (new URL(url).pathname === '/gw/v1/proposals' && init.method === 'POST') {
+        proposalTenants.push((JSON.parse(raw) as { tenant_id: string }).tenant_id);
+      }
+      return fakeBrowser(url, init);
+    });
+    expect(preview.status).toBe(200);
+    expect(proposalTenants).toEqual(['acct_1']);
+  });
+
+  it.skipIf(!process.env.BROWSER_LOCAL_GATEWAY_URL)('issues a Suite lease without body tenant_id on the real local Browser gateway', async () => {
+    const local = process.env.BROWSER_LOCAL_GATEWAY_URL!.replace(/\/$/, '');
+    const now = Math.floor(Date.now() / 1000);
+    const runtime = env({ TOOL_GATEWAY_ENABLED: 'true' });
+    const forward: typeof fetch = (url, init) => {
+      const target = String(url).replace(ORIGIN, local);
+      return fetch(target, init);
+    };
+    const leased = await call(runtime, 'user_owner', 'POST', '/supervised/leases', {
+      grantee_app: 'suite',
+      grantee_agent_id: 'agent_suite_1',
+      scope: { targets: ['suite:seo:lst_1'], effect_classes: ['read', 'write'] },
+    }, now, ids(), forward);
+    expect(leased.status).toBe(200);
+    const lease = leased.json.lease as { lease_id: string; epoch: number };
+    expect(lease.lease_id).toMatch(/^lea_/);
+    expect(lease.epoch).toBe(1);
+
+    const client = createGatewayClient({
+      origin: ORIGIN,
+      requestSecret: HMAC,
+      signingSecret: SECRET,
+      fetchImpl: forward,
+      now: () => now,
+      actorId: 'user_owner',
+    });
+    const stored = await client.supervisedCall('GET', `/gw/v1/leases/${encodeURIComponent(lease.lease_id)}`);
+    expect('json' in stored).toBe(true);
+    if (!('json' in stored)) return;
+    expect(stored.status).toBe(200);
+    expect(stored.json).toMatchObject({ tenant_id: 'acct_1' });
+
+    resetSupervisedMemory();
+    const spoofed = await call(runtime, 'user_owner', 'POST', '/supervised/leases', {
+      grantee_app: 'suite',
+      grantee_agent_id: 'agent_suite_1',
+      tenant_id: 'ten_attacker',
+      scope: { targets: ['suite:seo:lst_1'], effect_classes: ['read'] },
+    }, now, ids(), forward);
+    expect(spoofed.status).toBe(200);
+    const spoofedLease = spoofed.json.lease as { lease_id: string };
+    const spoofedStored = await client.supervisedCall('GET', `/gw/v1/leases/${encodeURIComponent(spoofedLease.lease_id)}`);
+    expect('json' in spoofedStored).toBe(true);
+    if (!('json' in spoofedStored)) return;
+    expect(spoofedStored.status).toBe(200);
+    expect(spoofedStored.json).toMatchObject({ tenant_id: 'acct_1' });
+
+    const unboundBody = {
+      grantor_id: 'user_fresh',
+      grantee_app: 'suite',
+      grantee_agent_id: 'agent_suite_fresh',
+      tenant_id: 'acct_1',
+      scope: { targets: ['suite:seo:lst_1'], effect_classes: ['read'] },
+    };
+    const unboundRaw = JSON.stringify(unboundBody);
+    const unboundEnvelope = {
+      version: '1.0.0',
+      id: 'prv_suite_fresh',
+      sender_app: 'suite',
+      sender_id: 'user_fresh',
+      origin: 'person',
+      trust_tier: 'owner',
+      authority_class: 'human_owner',
+      carries_human_owner_authority: true,
+      issued_at: new Date(now * 1000).toISOString(),
+      expires_at: new Date((now + 300) * 1000).toISOString(),
+      nonce: 'nonce_suite_fresh',
+      body_sha256: createHash('sha256').update(unboundRaw).digest('hex'),
+    };
+    const unbound = await fetch(`${local}/gw/v1/leases`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'X-Luminara-App': 'suite',
+        'X-Luminara-Signature': `t=${now},v1=${createHmac('sha256', HMAC).update(`${now}.${unboundRaw}`).digest('hex')}`,
+        'X-Luminara-Provenance': canonicalJson({ ...unboundEnvelope, signature: signature(HMAC, unboundEnvelope, now) }),
+      },
+      body: unboundRaw,
+    });
+    expect(unbound.status).toBe(403);
+    expect(await unbound.json()).toMatchObject({ error: { code: 'tenant_binding_required' } });
+
+    resetSupervisedMemory();
+    const envelope = await provenance('agent_suite_1');
+    const preview = await call(runtime, 'agent_suite_1', 'POST', '/supervised/proposals', {
+      actor_id: 'agent_suite_1',
+      provenance: envelope,
+      tenant_id: 'ten_attacker',
+      target: { app: 'suite', surface: 'record', locator: 'suite:seo:lst_1' },
+      effect_class: 'read',
+      mode: 'dry_run',
+      payload: { kind: 'seo', field: 'meta_title', value: 'Harbour flat for sale' },
+      lease_id: lease.lease_id,
+      epoch: 1,
+      job_id: (leased.json.lease as { job_id: string }).job_id,
+    }, now, ids(), forward);
+    expect(preview.status).toBe(200);
+    expect(preview.json.status).toBe('preview');
   });
 
   it('refuses a replayed provenance envelope', async () => {
