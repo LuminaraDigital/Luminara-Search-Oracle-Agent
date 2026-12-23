@@ -76,7 +76,7 @@ export function hostedAuthRecoveryHint(input: { signedIn: boolean } | { rail: Ho
 
 export function hostedScoutPreRunCopy(
   rail: HostedScoutRail,
-  options?: { hostedGateOpen?: boolean },
+  options?: { hostedGateOpen?: boolean; paid?: boolean },
 ): string {
   if (rail === 'tma_hosted') {
     return 'Instant Audit uses your Telegram plan. No API key is required. Free allowances reset at midnight UTC.';
@@ -85,6 +85,7 @@ export function hostedScoutPreRunCopy(
     if (options?.hostedGateOpen === false) {
       return 'Full audits are paused right now. Please try again in a few minutes.';
     }
+    if (options?.paid) return 'Instant Audit is included in your plan.';
     return 'Free daily audits are included with your account. Some deeper checks need a paid plan.';
   }
   return 'Sign in for a free full audit.';
