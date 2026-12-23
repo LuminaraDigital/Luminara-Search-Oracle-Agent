@@ -277,6 +277,12 @@ export class AIProviderService {
     this.circuits.clear();
   }
 
+  /** A newly chosen model should not inherit the previous model's cooldown. */
+  public clearProviderCooldown(providerId: string): void {
+    this.cooldowns.delete(providerId);
+    this.circuits.delete(providerId);
+  }
+
   private isCoolingDown(providerId: string): boolean {
     const circuit = this.circuits.get(providerId);
     if (circuit && !isCircuitAvailable(circuit)) {

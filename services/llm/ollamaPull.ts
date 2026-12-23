@@ -1,4 +1,5 @@
 import { configService } from '../configService';
+import { aiProviderService } from '../aiProviderService';
 import { isChatCapableOllamaModel } from './localModelCatalog';
 
 const PULL_NAME_RE = /^(?:hf\.co\/)?[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
@@ -15,17 +16,10 @@ export type OllamaPullEvent =
   | { kind: 'error'; message: string };
 
 export function readableOllamaPullError(message: string): string {
-  const cleaned = message
-    .replace(/https?:\/\/\S+/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (/no such host|lookup |dns|connection refused|network is unreachable|i\/o timeout/i.test(message)) {
-    return 'Ollama could not download that model. Check the network and try again.';
-  }
-  if (/403|forbidden|origin/i.test(message)) {
+  if (/403|forbidden|OLLAMA_ORIGINS|browser origin/i.test(message)) {
     return 'Ollama blocked this browser origin. Allow it with OLLAMA_ORIGINS, or use the Luminara Desktop app.';
   }
-  return (cleaned || 'Ollama pull failed.').slice(0, 160);
+  return 'Ollama could not download that model. Check the network and try again.';
 }
 
 export function selectOllamaChatModel(name: string): void {
@@ -33,6 +27,7 @@ export function selectOllamaChatModel(name: string): void {
   if (!isChatCapableOllamaModel(model)) return;
   configService.setOllamaModel(model);
   configService.setChatModelPreference({ mode: 'manual', provider: 'ollama', model });
+  aiProviderService.clearProviderCooldown('ollama');
 }
 
 export function isOllamaPullName(name: string): boolean {

@@ -14,7 +14,7 @@ import {
   ollamaPullCommand,
   RAM_TIER_LABEL,
 } from '../services/llm/localModelCatalog';
-import { resolveReportedActiveModel } from '../services/aiProviderService';
+import { aiProviderService, resolveReportedActiveModel } from '../services/aiProviderService';
 import {
   huggingFaceGgufSearchUrl,
   ollamaHfPullCommand,
@@ -243,13 +243,17 @@ describe('Ollama pull stream', () => {
       snapshot: { status: 'downloading', completedBytes: 50, totalBytes: 50, percent: 99 },
     });
     const signed = 'pull model manifest: Get "https://dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com/ollama/docker/registry/v2/blobs/sha256/aa/data?X-Amz-Signature=secret": dial tcp: lookup registry.ollama.ai: no such host';
+    const live = 'max retries exceeded: Get " redirect target not allowed: dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com resolves to non-public 198.18.128.15';
     expect(readableOllamaPullError(signed)).toBe('Ollama could not download that model. Check the network and try again.');
+    expect(readableOllamaPullError(live)).toBe('Ollama could not download that model. Check the network and try again.');
+    expect(readableOllamaPullError(live)).not.toContain('r2.cloudflarestorage.com');
+    expect(readableOllamaPullError(live)).not.toContain('198.18.128.15');
     expect(readableOllamaPullError(signed)).not.toContain('https://');
     expect(readableOllamaPullError(signed)).not.toContain('X-Amz-Signature');
 
     const fetchMock = vi.fn(async () => new Response(ndjsonStream([
       '{"status":"downloading","digest":"sha256:aaa","total":50,"completed":50}',
-      `{"error":${JSON.stringify(signed)}}`,
+      `{"error":${JSON.stringify(live)}}`,
     ]), { status: 200 }));
     const seen: number[] = [];
     const result = await pullOllamaModel({
@@ -344,6 +348,32 @@ describe('Ollama chat pin and active engine report', () => {
     configService.setOllamaModel('qwen2.5');
     expect(resolveReportedActiveModel('ollama', undefined, 'llama3.2')).toBe('qwen2.5');
     expect(resolveReportedActiveModel('groq', undefined, 'llama-3.3-70b-versatile')).toBe('llama-3.3-70b-versatile');
+  });
+
+  it('clears the Ollama cooldown when the user picks an installed model', async () => {
+    installBrowser({ hostname: 'localhost' });
+    aiProviderService.clearCooldowns();
+    for (const id of ['nim', 'groq', 'openrouter', 'localopenai', 'freellm'] as const) {
+      vi.spyOn(aiProviderService.getProvider(id)!, 'isAvailable').mockResolvedValue(false);
+    }
+    const ollama = aiProviderService.getProvider('ollama')!;
+    vi.spyOn(ollama, 'isAvailable').mockResolvedValue(true);
+    const generate = vi.spyOn(ollama, 'generateText')
+      .mockRejectedValueOnce(new Error('Local Ollama error (404): model "llama3.2" not found'))
+      .mockResolvedValueOnce({
+        text: 'ready',
+        tokenUsage: { prompt: 1, completion: 1, total: 2 },
+        finishReason: 'stop',
+      });
+
+    await expect(aiProviderService.generateWithFailover('first')).rejects.toThrow(/llama3.2/);
+    expect(aiProviderService.getCooldownRemainingMs('ollama')).toBeGreaterThan(0);
+
+    selectOllamaChatModel('qwen2.5');
+    expect(aiProviderService.getCooldownRemainingMs('ollama')).toBe(0);
+    await expect(aiProviderService.generateWithFailover('second')).resolves.toMatchObject({ text: 'ready' });
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[1]?.[1]).toMatchObject({ model: 'qwen2.5' });
   });
 });
 

@@ -10,6 +10,7 @@ import {
 import { mergeLiveProviderModels } from '../../services/llm/liveModelCatalog';
 import type { NativeEngineId } from '../../types';
 import { setLocalOpenAiModel } from '../../services/llm/localOpenAiCompat';
+import { aiProviderService } from '../../services/aiProviderService';
 import { LocalOpenAiProvider } from '../../services/llm/providers/LocalOpenAiProvider';
 
 interface ComposerModelPickerProps {
@@ -95,6 +96,9 @@ export const ComposerModelPicker: React.FC<ComposerModelPickerProps> = ({ disabl
     }
     if (provider === 'localopenai') {
       setLocalOpenAiModel(model);
+    }
+    if (provider === 'ollama' || provider === 'localopenai') {
+      aiProviderService.clearProviderCooldown(provider);
     }
     setIsOpen(false);
   };
