@@ -201,10 +201,9 @@
   .ob-app--stage:not(.ob-app--tg) .ob-tabbar { display: none; }
   .ob-app--stage:not(.ob-app--tg) .ob-main { padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
-/* Phones: the stage is about a third of the screen so the page and the command bar fit
-   below it. Crew, one speech line each and the horizon stay; the horizon text is a single line. */
+/* Let the stage grow around speech and the horizon in short Telegram windows. */
 @media (max-width: 639px) {
-  .ob-stage { min-height: 0; box-sizing: border-box; height: min(26dvh, 220px); padding: 12px 6px 0; }
+  .ob-stage { box-sizing: border-box; min-height: min(26dvh, 220px); padding: 12px 6px 0; }
   .ob-app--stage .ob-home { gap: 12px; }
   /* The bar sits on the tab bar: no spare padding under it. */
   .ob-app--stage .ob-main { padding-bottom: 0; }
