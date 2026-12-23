@@ -1447,21 +1447,13 @@ const App: React.FC = () => {
   }
 
   // Main App Shell (Oracle Agent, Instant Audit, Command Suite, Harness)
+  const showOrbitReturn = inTelegram && orbit.eligible;
   return (
     <>
     {introOverlay}
     {loginWallModal}
     {mcpApprovalDialog}
       {gatewayApprovalDialog}
-    {inTelegram && orbit.eligible && (
-      <button
-        type="button"
-        onClick={orbit.backToOrbit}
-        className="fixed z-[60] right-4 bottom-4 min-h-11 px-4 rounded-full bg-gold text-black font-semibold shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        Back to Orbit
-      </button>
-    )}
     <div
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
       style={{
@@ -1486,13 +1478,14 @@ const App: React.FC = () => {
         <button
           type="button"
           onClick={() => {
+            if (showOrbitReturn) return orbit.backToOrbit();
             if (!skipMarketing) setView(AppView.LANDING);
             else setView(appAuth.authenticated ? AppView.DASHBOARD : AppView.INSTANT_AUDIT);
           }}
           data-header-item="brand"
           className="flex items-center gap-2 sm:gap-3 shrink-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-gold rounded p-1 -m-1 transition-all"
-          title={skipMarketing ? 'Home' : 'Back to luminarasuite.com'}
-          aria-label={skipMarketing ? 'Luminara home' : 'Back to the Luminara Suite website'}
+          title={showOrbitReturn ? 'Back to Orbit' : skipMarketing ? 'Home' : 'Back to luminarasuite.com'}
+          aria-label={showOrbitReturn ? 'Back to Orbit' : skipMarketing ? 'Luminara home' : 'Back to the Luminara Suite website'}
         >
           <div className="w-8 h-8 sm:w-9 sm:h-9 shrink-0">
             <ICONS.LuminaraLogo 
@@ -1501,11 +1494,15 @@ const App: React.FC = () => {
               isVoice={isVoiceActive} 
             />
           </div>
-          <div className="hidden xl:block">
-            <h2 className="text-sm sm:text-base font-display text-gold-light leading-none tracking-tight">
-              Luminara
-            </h2>
-          </div>
+          {showOrbitReturn ? (
+            <span className="text-sm font-semibold text-gold-light">Orbit</span>
+          ) : (
+            <div className="hidden xl:block">
+              <h2 className="text-sm sm:text-base font-display text-gold-light leading-none tracking-tight">
+                Luminara
+              </h2>
+            </div>
+          )}
         </button>
 
         {/* Center: Suite Switcher & Quick Navigation */}

@@ -182,6 +182,13 @@ describe('never mix designs: no classic Telegram chrome inside Orbit', () => {
   const app = read('App.tsx');
   const orbitBranch = app.slice(app.indexOf('if (orbit.active) {'), app.indexOf('// Main App Shell'));
 
+  it('keeps the return to Orbit inside the header, clear of Tools and Plan', () => {
+    const header = app.slice(app.indexOf('<header data-testid="app-header"'), app.indexOf('</header>'));
+    expect(header).toContain('if (showOrbitReturn) return orbit.backToOrbit()');
+    expect(header).toContain("aria-label={showOrbitReturn ? 'Back to Orbit'");
+    expect(app).not.toContain('onClick={orbit.backToOrbit}');
+  });
+
   it('the Orbit branch of App returns before the classic shell, and holds no TelegramBottomNav or classic header', () => {
     expect(orbitBranch.length).toBeGreaterThan(200);
     expect(orbitBranch).not.toContain('TelegramBottomNav');

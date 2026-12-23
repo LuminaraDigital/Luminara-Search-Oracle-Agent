@@ -656,9 +656,9 @@ describe('typing, flight and flag-off cost', () => {
     expect(css).toMatch(/\.ob-chips \{ flex-wrap: nowrap; overflow-x: auto/);
     // The week tiles are Home's at every width: nothing hides them on wide screens any more.
     expect(css).not.toMatch(/\.ob-week-home \{[^}]*display: none/);
-    // Phones: the stage is capped to about a third of the screen so the page and the bar fit under it.
+    // Short Telegram windows need room for the crew and speech above the horizon.
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
-    expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; height: min\(26dvh, 220px\)/);
+    expect(phone).toMatch(/\.ob-stage \{[^}]*box-sizing: border-box; min-height: min\(26dvh, 220px\)/);
     // The stage has no first-audit card of its own any more: the command bar is the audit field, at a full-height target.
     expect(css).not.toContain('.ob-start');
     expect(phone).toMatch(/\.ob-command--first \.ob-pill input, \.ob-command--first \.ob-send \{ min-height: 48px; \}/);
