@@ -1470,6 +1470,7 @@ const App: React.FC = () => {
     {mcpApprovalDialog}
       {gatewayApprovalDialog}
     <div
+      data-workspace={view}
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
       style={{
         // Prefer stable height; fall back to 100dvh when viewport CSS vars never bind (macOS hang path).
@@ -1987,7 +1988,9 @@ const App: React.FC = () => {
           )}
         </div>
       </header>
+      <div className="workspace-body">
       {crewBar}
+      <div className="workspace-content">
       {appAuth.authenticated ? <WorkspaceInviteBanner /> : null}
 
       {/* Main App Container - min-h-0 ensures flex child heights and scrollbars calculate cleanly */}
@@ -2310,6 +2313,9 @@ const App: React.FC = () => {
           onOpenTools={() => setShowSuiteMenu(prev => !prev)}
         />
       )}
+
+      </div>
+      </div>
 
       {/* Global Modals */}
       <Suspense fallback={null}>

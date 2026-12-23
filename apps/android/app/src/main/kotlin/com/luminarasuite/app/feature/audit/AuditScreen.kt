@@ -559,7 +559,7 @@ private fun AuditReportContent(
                 EyebrowKicker(report.domain)
                 MeasurementStatusBadge(evaluation.measurementStatus)
             }
-            Text(text = report.verdict, style = LuminaraTextStyles.HeadlineSerif)
+            Text(text = report.verdict, style = LuminaraTextStyles.Headline)
             if (report.oneMoveThisWeek.isNotBlank()) {
                 EyebrowKicker("One move this week")
                 Text(

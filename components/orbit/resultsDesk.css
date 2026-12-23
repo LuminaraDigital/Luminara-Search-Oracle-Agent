@@ -103,3 +103,30 @@
   .ob-app--stage .desk-recent .desk-actions button { justify-content: center; padding-inline: 6px; }
   .desk-actions button:first-child:nth-last-child(3) { grid-column: 1 / -1; }
 }
+
+.ob-app--stage .ob-list-page { width:100%; gap:18px; }
+.ob-app--stage :is(.ob-list-page,.ob-report) :is(h1,h2,h3) { font-family:inherit; font-weight:600; letter-spacing:-.025em; overflow-wrap:anywhere; }
+.ob-app--stage :is(.ob-list-page,.ob-report) h1 { font-size:clamp(28px,4vw,38px); line-height:1.2; margin-bottom:8px; }
+.ob-app--stage .ob-list { gap:0; }
+.ob-app--stage .ob-list > .ob-card, .ob-app--stage .ob-finding:not(.ob-finding--next) { border:0; border-radius:0; border-top:1px solid var(--ob-rule); padding:18px 0; background:transparent; }
+.ob-app--stage .ob-teammate h2 { font-size:18px; margin-bottom:4px; }
+.ob-app--stage .ob-teammate .ob-crew-state { font-size:13px; font-weight:400; letter-spacing:0; }
+.ob-app--stage .ob-teammate .ob-btn { min-width:122px; }
+.ob-app--stage .ob-list-page .ob-muted { font-size:15px; line-height:1.5; }
+.ob-app--stage .ob-finding--next { border:0; border-left:2px solid var(--ob-gold); border-radius:0; padding:4px 0 4px 18px; background:transparent; }
+@media(max-width:560px) {
+  .ob-app--stage .ob-teammate { gap:8px 14px; grid-template-columns:44px minmax(0,1fr); }
+  .ob-app--stage .ob-teammate .ob-btn { grid-column:2; justify-self:start; min-height:44px; }
+  .ob-app--stage .ob-teammate > :first-child { width:44px; align-self:start; }
+}
+
+/* Keep the draft mounted while browsing, without covering another page. */
+.ob-app--stage:not([data-place="home"]) .ob-command { display:none; }
+.desk-recent :is(.desk-verdict,.desk-fix p,article > small) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.desk-recent article > small { margin-top:14px; }
+@media(max-width:560px) {
+  .ob-app--stage[data-returning] .desk-recent article { padding-block:14px; }
+  .desk-recent .desk-fix { margin-block:12px; padding-left:12px; }
+  .desk-recent .desk-fix p { -webkit-line-clamp:2; }
+  .desk-recent p { font-size:15px; line-height:1.45; }
+}

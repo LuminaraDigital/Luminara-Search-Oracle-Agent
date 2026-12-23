@@ -192,6 +192,7 @@ export const OrbitShell: React.FC<OrbitShellProps> = ({
   return (
     <div
       className={`ob-app${inTelegram ? '' : ' ob-app--workspace'}${stage ? ' ob-app--stage' : ''}${motion.calm ? ' ob-app--calm' : ''}${motion.hidden ? ' ob-app--hidden' : ''}${inTelegram ? ' ob-app--tg' : ''}`}
+      data-place={place}
       data-returning={returning || undefined}
       data-desk={firstRun ? 'start' : audit ? 'active' : 'browse'}
       {...(inTelegram ? { 'data-tg-focus': focus ?? 'none' } : {})}
@@ -433,7 +434,10 @@ export const Home: React.FC<{
 
 const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates>; onAudit: () => void; onChat: (member: CrewMember) => void }> = ({ stage, states, onAudit, onChat }) => (
   <div className="ob-list-page">
-    <h1 className="ob-serif">Teammates</h1>
+    <header>
+      <h1 className="ob-serif">Teammates</h1>
+      <p className="ob-muted">Choose a specialist to start a task or continue a conversation.</p>
+    </header>
     <ul className="ob-list">
       {CREW.map(member => {
         const role = member.id === 'oracle' ? 'coach' : member.id === 'audit' ? 'auditor' : member.id === 'fixer' ? 'fixer' : null;
@@ -459,12 +463,11 @@ const Teammates: React.FC<{ stage: boolean; states: ReturnType<typeof crewStates
 const Inbox: React.FC<{ inbox: ReturnType<typeof useActionRequests>; onReview: (id: string) => void }> = ({ inbox: { open, state }, onReview }) => (
   <div className="ob-list-page">
     <h1 className="ob-serif">Inbox</h1>
-    <RulesPanel />
     {state === 'error' && <p className="ob-warn" role="alert">The Inbox could not load. It tries again every minute.</p>}
     {open.length === 0 && state !== 'error' && (
       <p className="ob-muted">
         {state === 'ready'
-          ? 'Inbox zero. When a teammate or a connected agent wants to change your site or run something on your behalf, it waits here for your OK.'
+          ? 'No pending requests. Changes that need your approval will appear here.'
           : 'Loading…'}
       </p>
     )}
@@ -483,5 +486,6 @@ const Inbox: React.FC<{ inbox: ReturnType<typeof useActionRequests>; onReview: (
         ))}
       </ul>
     )}
+    <RulesPanel />
   </div>
 );
