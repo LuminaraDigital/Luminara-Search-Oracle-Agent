@@ -408,6 +408,13 @@ export interface Env extends DataPlaneEnv {
    */
   TOOL_GATEWAY_ENABLED?: string;
   /**
+   * Supervised SEO, AEO, and GEO actions. Staging and test only.
+   * Absent and "false" keep the routes at 404. Production refuses the routes even if this is flipped.
+   */
+  SUPERVISED_ACTION_ENABLED?: string;
+  /** Cancel window in seconds for approved sends and publishes. Default 30. */
+  SUPERVISED_CANCEL_WINDOW_SEC?: string;
+  /**
    * Gateway origin. Empty disables calls. Staging accepts only
    * https://luminara-gateway-staging.<account>.workers.dev; production accepts only
    * https://luminara-gateway.<account>.workers.dev or https://gateway.luminarasuite.com.

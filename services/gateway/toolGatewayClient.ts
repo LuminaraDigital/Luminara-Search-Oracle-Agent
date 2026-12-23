@@ -83,6 +83,7 @@ export type GatewayClient = {
   quote: (id: string) => Promise<{ ok: true; quote: SignedQuote } | GatewayFailure>;
   run: (id: string, body: Record<string, unknown>) => Promise<GatewayRun>;
   decide: (id: string, body: { decision: DecisionKind; decided_by_user_id: string }) => Promise<GatewayRun | GatewayFailure>;
+  supervisedCall: (method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<{ status: number; json: unknown } | GatewayFailure>;
 };
 
 /**
@@ -214,6 +215,12 @@ export function createGatewayClient(opts: {
       if ('ok' in decided) return decided;
       if (decided.status === 202 || decided.status === 200) return parseRun(decided.status, decided.json, opts.signingSecret);
       return failure(decided.status, decided.json);
+    },
+    async supervisedCall(method, path, body) {
+      if (!path.startsWith('/gw/v1/')) {
+        return { ok: false, status: 400, code: 'bad_path', message: 'Supervised gateway calls stay on /gw/v1/.' };
+      }
+      return call(method, path, body);
     },
   };
 }

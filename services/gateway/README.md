@@ -11,3 +11,5 @@ A paid run that needs approval returns an approval card. Suite stores it for the
 Proxy, CAPTCHA, and robots-override parameters are refused before a call. Page reads stay on Browser. This client does not crawl around a block.
 
 The gateway catalog on the current Browser draft does not yet list DataForSEO, Search Console, or an AI answer provider. With the flag on, a job that is not allowlisted returns not measured and does not call the old provider.
+
+Supervised action routes on the gateway (`/gw/v1/leases`, `/gw/v1/proposals`, `/gw/v1/stop`) use the same client through `supervisedCall`. Those calls run only when `TOOL_GATEWAY_ENABLED` is on. Suite's own supervised routes also need `SUPERVISED_ACTION_ENABLED`, which stays off in production.
