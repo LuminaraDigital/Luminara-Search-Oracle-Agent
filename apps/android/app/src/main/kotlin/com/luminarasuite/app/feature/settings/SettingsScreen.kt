@@ -307,7 +307,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         EyebrowKicker("Account and privacy")
-        Text(text = "Settings", style = LuminaraTextStyles.DisplaySerif)
+        Text(text = "Settings", style = LuminaraTextStyles.PageTitle)
         if (state.isBusy) {
             LiveTrack()
         }

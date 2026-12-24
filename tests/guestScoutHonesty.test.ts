@@ -435,6 +435,8 @@ describe('hosted scout rail', () => {
     expect(hostedAuthRecoveryHint({ rail: 'signed_in_hosted' }).toLowerCase()).not.toContain('key');
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: false })).toMatch(/paused right now/i);
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: false }).toLowerCase()).not.toContain('sign in');
+    expect(hostedScoutPreRunCopy('signed_in_hosted', { paid: true })).toBe('Instant Audit is included in your plan.');
+    expect(hostedScoutPreRunCopy('signed_in_hosted', { paid: true, hostedGateOpen: false })).toMatch(/paused right now/i);
     expect(hostedScoutPreRunCopy('signed_in_hosted', { hostedGateOpen: true })).toMatch(/Free daily audits/);
   });
 

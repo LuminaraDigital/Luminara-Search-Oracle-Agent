@@ -40,7 +40,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.AiEvidenceDisclosureBar
 import com.luminarasuite.app.core.designsystem.ChipStrip
 import com.luminarasuite.app.core.designsystem.EmptyStateCard
@@ -100,8 +99,8 @@ fun BrowserVmScreen(
             .padding(horizontal = ScreenGutter, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LiveEyebrow("Cloudflare Browser Mesh")
-        AccentHeadline(lead = "Watchable ", accent = "Browser VM")
+        LiveEyebrow("Browser session")
+        Text(text = "Remote browser", style = LuminaraTextStyles.PageTitle)
         Text(
             text = "Pair your Luminara Browser node over Cloudflare Durable Objects with zero AWS or Azure setup.",
             style = LuminaraTextStyles.Body,
@@ -300,7 +299,7 @@ private fun PairingCodeBox(
             EyebrowKicker("6-digit pairing code")
             Text(
                 text = code,
-                style = LuminaraTextStyles.DisplaySerif.copy(fontSize = 24.sp, color = LuminaraColors.GoldLight),
+                style = LuminaraTextStyles.PageTitle.copy(fontSize = 24.sp, color = LuminaraColors.GoldLight),
                 modifier = Modifier.testTag("browser_pairing_code"),
             )
         }

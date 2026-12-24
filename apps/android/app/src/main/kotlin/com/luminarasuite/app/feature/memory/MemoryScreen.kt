@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.luminarasuite.app.core.designsystem.AccentHeadline
 import com.luminarasuite.app.core.designsystem.ChipStrip
 import com.luminarasuite.app.core.designsystem.EmptyStateCard
 import com.luminarasuite.app.core.designsystem.GhostPillButton
@@ -68,7 +67,7 @@ fun MemoryScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         LiveEyebrow("Brand memory")
-        AccentHeadline(lead = "What this workspace ", accent = "remembers")
+        Text(text = "Saved brand details", style = LuminaraTextStyles.PageTitle)
         Text(
             text = "Audits stay on this phone and sync to your account when you sign in.",
             style = LuminaraTextStyles.Body,
@@ -117,7 +116,7 @@ private fun ChangedTab(
             }
         WorkbenchCard(railColor = color) {
             Text(text = change.domain, style = LuminaraTextStyles.EyebrowMono)
-            Text(text = change.headline, style = LuminaraTextStyles.HeadlineSerif.copy(color = color))
+            Text(text = change.headline, style = LuminaraTextStyles.Headline.copy(color = color))
             Text(text = change.detail, style = LuminaraTextStyles.Body)
         }
     }

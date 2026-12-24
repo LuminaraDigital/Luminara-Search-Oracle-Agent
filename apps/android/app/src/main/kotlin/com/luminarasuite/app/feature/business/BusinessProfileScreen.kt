@@ -104,7 +104,7 @@ fun BusinessProfileScreen(viewModel: BusinessProfileViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         EyebrowKicker("Your business")
-        Text(text = "Business Profile", style = LuminaraTextStyles.DisplaySerif)
+        Text(text = "Business Profile", style = LuminaraTextStyles.PageTitle)
         Text(
             text = "The same profile your web and Telegram workspaces use.",
             style = LuminaraTextStyles.Body,

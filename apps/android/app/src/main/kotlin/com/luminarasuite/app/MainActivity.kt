@@ -478,6 +478,11 @@ private fun AccountWorkbench(
                                     browserStatus = browserStatus,
                                     onRunAudit = ::auditHost,
                                     onAskAbout = ::askAbout,
+                                    onDraftFix = { prompt ->
+                                        bot = CrewBot.Fixer
+                                        askSeed = prompt
+                                        selectedTab = LuminaraTab.ASK
+                                    },
                                     onOpenCrew = { selectedTab = LuminaraTab.CREW },
                                     onOpenMemory = { overlay = Overlay.MEMORY },
                                     onOpenScout = { selectedTab = LuminaraTab.SCOUT },
@@ -529,7 +534,7 @@ private fun TopBar(
             LuminaraMark(size = 38.dp)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = "Luminara", style = LuminaraTextStyles.HeadlineSerif.copy(fontSize = 19.sp))
+        Text(text = "Luminara", style = LuminaraTextStyles.Headline.copy(fontSize = 19.sp))
         Spacer(modifier = Modifier.weight(1f))
         quotaLabel(quota)?.let { label ->
             Row(

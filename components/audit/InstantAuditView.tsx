@@ -669,7 +669,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       {guestResultFirst && scoutPanel}
 
       <div className="mb-4 rounded-xl border border-gold/25 bg-gold/5 px-4 py-3 text-xs text-gray-300 leading-relaxed">
-        {hostedScoutPreRunCopy(hostedRail, { hostedGateOpen: preRunGate })}
+        {hostedScoutPreRunCopy(hostedRail, { hostedGateOpen: preRunGate, paid: hasActivePaidPlanSync() })}
         {isGuest && hostedRail === 'byok_or_signin' && (
           <p className="mt-2 text-gray-400">Saving a project strategy and share links need a free account.</p>
         )}
