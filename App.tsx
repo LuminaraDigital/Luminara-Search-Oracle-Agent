@@ -6,6 +6,8 @@ import { CREW, type CrewMember, inThread, participants, crewPrompt } from './ser
 import { auditReportHash } from './services/audit/auditReportUrl';
 import { CrewBar } from './components/chat/CrewBar';
 import { toChatHistory } from './services/chat/messages';
+import { ASK_SITE_REPLY } from './services/chat/askSiteCheck';
+import { useAskSiteCheck } from './hooks/useAskSiteCheck';
 import { addStreamChunk, completeReply, newStreamedReply, showReplyProgress, type ReplyEffects } from './services/chat/streamedReply';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Button } from './components/ui/Button';
@@ -44,7 +46,7 @@ import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } fr
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
 import { useGatewayApproval } from './components/gateway/GatewayApprovalCard';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
-import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
+import { PhoneJumpLink, PhoneToolLink } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
 import { entitlementsFor } from './services/plans/planEntitlements';
 import { createOracleTurnCollector, useOracleAgent } from './hooks/useOracleAgent';
@@ -186,6 +188,12 @@ function readTelegramAuditUrl(): string | undefined {
   if (auditUrl) draftPersistenceService.setDraft(DRAFT_KEYS.AUDIT_URL, auditUrl);
   return auditUrl;
 }
+
+
+/** One of the four groups in the signed-in app menu. */
+const SuiteMenuHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="px-3 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-gray-500">{children}</p>
+);
 
 const App: React.FC = () => {
   const [inTelegram, setInTelegram] = useState(() => isInTelegram());
@@ -428,6 +436,10 @@ const App: React.FC = () => {
   logoutRef.current = logoutToLanding;
   const { requestConfirm, confirmModal } = useConfirm();
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
+  const openFromSuiteMenu = (next: AppView) => {
+    setView(next);
+    setShowSuiteMenu(false);
+  };
   const moreBtnContainerRef = useRef<HTMLDivElement>(null);
   const [suiteMenuPos, setSuiteMenuPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -622,6 +634,7 @@ const App: React.FC = () => {
       : { label: 'Sign in', onClick: () => openLoginWall('signin') },
     onHome: () => setView(AppView.LANDING),
     userLabel: appAuth.authenticated ? appAuth.label || null : null,
+    onSignOut: navSignedIn ? () => void logoutToLanding() : undefined,
   };
 
   /** Shared chrome for marketing early returns (paywall + auth must mount here). */
@@ -770,10 +783,15 @@ const App: React.FC = () => {
   const limit = limits[member.id] ?? 0;
   const atLimit = limit > 0 && used >= limit;
   const oracleAgent = useOracleAgent({ authenticated: appAuth.authenticated, setMessages });
+  const { resolveProjectId } = oracleAgent;
+  const hasProject = useCallback(
+    async () => appAuth.authenticated && Boolean(await resolveProjectId()),
+    [appAuth.authenticated, resolveProjectId],
+  );
+  const { asksWhichSite, reset: resetAskSite } = useAskSiteCheck({ profileNamed: Boolean(dna?.name), hasProject });
 
   const handleSendMessage = useCallback(async (content: string, opts: SendOptions = {}) => {
     if (isThinking || !content.trim() || (atLimit && !opts.continueAfterAction)) return;
-    if (!opts.continueAfterAction) setUsage(prev => ({ ...prev, [usageKey]: (prev[usageKey] ?? 0) + 1 }));
 
     if (view !== AppView.ORACLE_AGENT) {
       setView(AppView.ORACLE_AGENT);
@@ -793,6 +811,19 @@ const App: React.FC = () => {
       displayContent: opts.displayContent,
       timestamp: Date.now(),
     };
+
+    // No site known and none in the question: ask which site here, before any metered call, so a
+    // "which site?" reply never costs an Ask question. Once per chat; a resend goes to the model.
+    // It also runs before this turn is counted against the teammate's daily limit.
+    if (!opts.skipSearch && !opts.continueAfterAction && (await asksWhichSite(content, thread.length))) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        { thread: member.id, id: (Date.now() + 1).toString(), role: 'model', content: ASK_SITE_REPLY, timestamp: Date.now(), mode },
+      ]);
+      return;
+    }
+    if (!opts.continueAfterAction) setUsage(prev => ({ ...prev, [usageKey]: (prev[usageKey] ?? 0) + 1 }));
 
     // History is captured before appending this turn so the model sees prior turns + the new prompt once.
     const history = toChatHistory(messages.filter(m => inThread(m, member) && !m.isError));
@@ -992,7 +1023,7 @@ const App: React.FC = () => {
       setProgress(0);
       setHeaderSearch('');
     }
-  }, [mode, isThinking, dna, view, messages, member, atLimit, usageKey, setView, appAuth.authenticated, oracleAgent]);
+  }, [mode, isThinking, dna, view, messages, thread.length, member, atLimit, usageKey, setView, appAuth.authenticated, oracleAgent, asksWhichSite]);
 
   const handleDecideAction = useCallback(
     (messageId: string, actionId: string, approved: boolean) =>
@@ -1018,9 +1049,12 @@ const App: React.FC = () => {
         confirmLabel: 'Clear chat',
         variant: 'danger',
       },
-      () => setMessages(prev => prev.filter(m => !inThread(m, member))),
+      () => {
+        resetAskSite();
+        setMessages(prev => prev.filter(m => !inThread(m, member)));
+      },
     );
-  }, [messages.length, member, requestConfirm]);
+  }, [messages.length, member, requestConfirm, resetAskSite]);
 
   const toggleVoice = useCallback(async () => {
     if (!liveServiceRef.current) return;
@@ -1658,10 +1692,9 @@ const App: React.FC = () => {
                     {inDesktop && <span className="sr-only"> (opens in browser)</span>}
                   </a>
                   {!skipMarketing && <a href="/how-it-works" className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold">How Luminara works</a>}
-                  <PhoneToolLinks
-                    onOpen={(next) => { setView(next); setShowSuiteMenu(false); }}
-                    onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }}
-                  />
+                  <SuiteMenuHeading>Audit</SuiteMenuHeading>
+                  <PhoneToolLink view={AppView.INSTANT_AUDIT} onOpen={openFromSuiteMenu} />
+                  <PhoneJumpLink onJump={() => { setShowSuiteMenu(false); setIsOmnibarOpen(true); }} />
                   <button
                     type="button"
                     onClick={() => { setView(AppView.IDEA_SCOUT); setShowSuiteMenu(false); }}
@@ -1680,6 +1713,15 @@ const App: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => { setView(AppView.ENQUIRY_DESK); setShowSuiteMenu(false); }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <ICONS.Organizer className="w-3.5 h-3.5 text-gold-light" />
+                    <span>Enquiry Desk</span>
+                  </button>
+                  <SuiteMenuHeading>Monitor</SuiteMenuHeading>
+                  <button
+                    type="button"
                     onClick={() => { setView(AppView.DASHBOARD); setShowSuiteMenu(false); }}
                     className="w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
@@ -1696,6 +1738,16 @@ const App: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => { setView(AppView.BUSINESS_DNA); setShowSuiteMenu(false); }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <ICONS.DNA className="w-3.5 h-3.5 text-gold-light" />
+                    <span>Business profile</span>
+                  </button>
+                  <SuiteMenuHeading>Ask</SuiteMenuHeading>
+                  <PhoneToolLink view={AppView.ORACLE_AGENT} onOpen={openFromSuiteMenu} />
+                  <button
+                    type="button"
                     onClick={() => { setView(AppView.NOTEBOOK); setShowSuiteMenu(false); }}
                     className="2xl:hidden w-full text-left px-3 py-2.5 min-h-11 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/15 border border-gold/40 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
@@ -1705,45 +1757,7 @@ const App: React.FC = () => {
                       <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-gold/20 text-gold-light font-bold shrink-0">STUDIO</span>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.BUSINESS_DNA); setShowSuiteMenu(false); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.DNA className="w-3.5 h-3.5 text-gold-light" />
-                    <span>Business profile</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.BROWSER_VM); setShowSuiteMenu(false); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/10 border border-gold/30 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.Network className="w-3.5 h-3.5 text-gold-light" />
-                    <div className="flex items-center justify-between flex-1 gap-2 min-w-0">
-                      <span className="font-bold truncate">Browser VM Studio</span>
-                      <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-gold/20 text-gold-light font-bold shrink-0">MESH</span>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.ENQUIRY_DESK); setShowSuiteMenu(false); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.Organizer className="w-3.5 h-3.5 text-gold-light" />
-                    <span>Enquiry Desk</span>
-                  </button>
                   {advancedUi && (<>
-                  <button
-                    type="button"
-                    onClick={() => { setView(AppView.HARNESS); setShowSuiteMenu(false); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/15 border border-gold/40 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                  >
-                    <ICONS.Terminal className="w-3.5 h-3.5 text-gold-light" />
-                    <div className="flex items-center justify-between flex-1">
-                      <span className="font-bold">Developer harness</span>
-                      <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-warning-500/20 text-warning-300 font-bold">LAB</span>
-                    </div>
-                  </button>
                   <button
                     type="button"
                     onClick={() => { setView(AppView.ORACLE_MIND); setShowSuiteMenu(false); }}
@@ -1793,14 +1807,31 @@ const App: React.FC = () => {
                     <span>Research the market</span>
                   </button>
                   </>)}
-                  {!skipMarketing && <button
+                  <SuiteMenuHeading>Connect</SuiteMenuHeading>
+                  <button
                     type="button"
-                    onClick={() => { setView(AppView.INFRASTRUCTURE); setShowSuiteMenu(false); }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gray-300 hover:text-white hover:bg-gold/10 transition-colors flex items-center gap-2 border-t border-white/5 mt-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    onClick={() => { setView(AppView.BROWSER_VM); setShowSuiteMenu(false); }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/10 border border-gold/30 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
                   >
-                    <ICONS.Sparkle className="w-3.5 h-3.5 text-gold-light" />
-                    <span>How Luminara works</span>
-                  </button>}
+                    <ICONS.Network className="w-3.5 h-3.5 text-gold-light" />
+                    <div className="flex items-center justify-between flex-1 gap-2 min-w-0">
+                      <span className="font-bold truncate">Browser VM Studio</span>
+                      <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-gold/20 text-gold-light font-bold shrink-0">MESH</span>
+                    </div>
+                  </button>
+                  {advancedUi && (
+                  <button
+                    type="button"
+                    onClick={() => { setView(AppView.HARNESS); setShowSuiteMenu(false); }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-gold-light hover:text-white hover:bg-gold/20 transition-colors flex items-center gap-2 bg-gold/15 border border-gold/40 my-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    <ICONS.Terminal className="w-3.5 h-3.5 text-gold-light" />
+                    <div className="flex items-center justify-between flex-1">
+                      <span className="font-bold">Developer harness</span>
+                      <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-warning-500/20 text-warning-300 font-bold">LAB</span>
+                    </div>
+                  </button>
+                  )}
                   {!inTelegram && appAuth.authenticated && <ReplayTourButton onDone={() => setShowSuiteMenu(false)} goToAudit={() => setView(AppView.INSTANT_AUDIT)} />}
                   <button
                     type="button"
@@ -2221,7 +2252,8 @@ const App: React.FC = () => {
                   role="status"
                   aria-live="polite"
                   aria-busy="true"
-                  className="absolute top-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-40 w-full max-w-lg px-6"
+                  // In the flow under the transcript, so it never covers the message it is answering.
+                  className="sticky bottom-2 z-40 mx-auto flex w-full max-w-lg flex-col items-center gap-3 px-4 sm:px-6"
                 >
                   <div className="w-full flex items-center gap-4 px-6 py-4 rounded-[24px] border border-gold/40 bg-black/90 shadow-xl animate-in slide-in-from-top-6 duration-700">
                     <div className="w-6 h-6 flex items-center justify-center shrink-0">
@@ -2255,7 +2287,7 @@ const App: React.FC = () => {
           <div 
             className="flex flex-wrap items-center justify-center gap-2 px-4 transition-all duration-700 overflow-hidden py-1.5 sm:py-2" 
             style={{ 
-              maxHeight: isThinking ? '0px' : '200px', 
+              maxHeight: isThinking ? '0px' : '320px', 
               opacity: isThinking ? 0 : 1,
               transform: isThinking ? 'translateY(20px)' : 'translateY(0px)'
             }}

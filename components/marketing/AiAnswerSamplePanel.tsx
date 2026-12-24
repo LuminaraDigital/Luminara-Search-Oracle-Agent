@@ -4,7 +4,7 @@ import { EvidenceGlyph } from './EvidenceGlyph';
 
 function sampleHeadline(sample: Extract<AiAnswerSample, { status: 'measured' }>): string {
   if (sample.named) return 'The agency name or domain appears in this sample.';
-  if (sample.namesake) return 'This sample is about a different business that shares the name.';
+  if (sample.namesake) return 'This sample found a different business that shares the name, not this one.';
   if (sample.siteIsSource) return 'Your site was a source. The sample does not name this business.';
   return 'The agency name and domain do not appear in this sample.';
 }
@@ -19,9 +19,16 @@ function rowLine(row: AiSamplePrompt): string {
   return 'Not named in this answer.';
 }
 
+/** An answer about another business is not shown, so its text and sources are never read as yours. */
+function rowEvidence(row: AiSamplePrompt): string {
+  if (!row.answer) return 'Its text and sources are left out because they are not about this site.';
+  return `Other domains cited: ${row.citedDomains.length > 0 ? row.citedDomains.join(', ') : 'none'}`;
+}
+
 /**
- * The free check's one live sample. The label is the measurement.
- * Engine chips for named AI products stay Not measured beside this.
+ * The free check's one live sample: answers from live web search, which is what the Search
+ * results chip reports. The label is the measurement. Chips for specific AI products stay
+ * Not measured beside this, because the free check never asks them.
  */
 export const AiAnswerSamplePanel: React.FC<{
   sample: AiAnswerSample;
@@ -38,7 +45,7 @@ export const AiAnswerSamplePanel: React.FC<{
   return (
     <section className={shell} aria-label="AI answer sample">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={night ? 'text-sm font-bold text-gold-light' : 'lx-eyebrow'}>Does AI name this agency?</p>
+        <p className={night ? 'text-sm font-bold text-gold-light' : 'lx-eyebrow'}>Does live web search name this agency?</p>
         <p className={`inline-flex items-center gap-1.5 text-[12px] ${measured ? 'text-gold-light' : muted}`}>
           <EvidenceGlyph state={measured ? 'Measured' : 'Not measured'} />
           {sample.label}
@@ -51,11 +58,9 @@ export const AiAnswerSamplePanel: React.FC<{
             {sample.prompts.map((row) => (
               <li key={row.prompt} className="space-y-1">
                 <p className={`text-xs ${muted}`}>Asked: {row.prompt}</p>
-                <p className={`text-sm whitespace-pre-wrap ${ink}`}>{row.answer}</p>
+                {row.answer && <p className={`text-sm whitespace-pre-wrap ${ink}`}>{row.answer}</p>}
                 <p className={`text-xs ${muted}`}>
-                  {rowLine(row)}
-                  {' '}
-                  Other domains cited: {row.citedDomains.length > 0 ? row.citedDomains.join(', ') : 'none'}
+                  {rowLine(row)} {rowEvidence(row)}
                 </p>
               </li>
             ))}

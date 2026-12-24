@@ -171,6 +171,7 @@ export function useDemoPlayback(): DemoPlayback {
             pageReason: crawl.pageReason ?? null,
             checkedAt: crawl.checkedAt,
             aiSample: crawl.aiSample,
+            crawlFiles: { robotsPresent: crawl.crawl.robotsPresent, llmsPresent: crawl.crawl.llmsPresent },
           }
           : {}),
       };

@@ -111,13 +111,13 @@ describe('honesty surfaces', () => {
     expect(idle.find((row) => row.id === 'web_serp')?.status).toBe('not_measured');
     const measured = engineRowsForProbe('example.com', {
       status: 'measured',
-      label: 'Measured: three samples on 1 Jan 2026 from Tavily',
+      label: 'Measured: three live web-search answers on 1 Jan 2026 (source: Tavily)',
     });
     expect(measured.find((row) => row.id === 'web_serp')).toEqual({
       id: 'web_serp',
       label: 'Search results',
       status: 'measured',
-      note: 'Measured: three samples on 1 Jan 2026 from Tavily',
+      note: 'Measured: three live web-search answers on 1 Jan 2026 (source: Tavily)',
     });
     expect(measured.find((row) => row.id === 'chatgpt')?.status).toBe('not_measured');
   });

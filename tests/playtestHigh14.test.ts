@@ -16,6 +16,8 @@ import {
   GUEST_FULL_AUDIT_CTA,
   GUEST_HERO_NOTE,
   GUEST_REPORT_NOTE,
+  heroNote,
+  reportNote,
   requestGuestFullAuditSignIn,
 } from '../services/audit/hostedScoutRail';
 import { siteEvidencePackService } from '../services/scraping/siteEvidencePack';
@@ -55,6 +57,11 @@ describe('honest guest audit copy', () => {
     expect(GUEST_HERO_NOTE).toMatch(/a free account/i);
     expect(GUEST_HERO_NOTE).not.toMatch(/no signup/i);
     expect(GUEST_REPORT_NOTE).toMatch(/a free account/i);
+    // A signed-in visitor already has the account and is never asked to create one.
+    expect(heroNote(true)).not.toMatch(/free account/i);
+    expect(reportNote(true)).not.toMatch(/free account/i);
+    expect(heroNote(false)).toBe(GUEST_HERO_NOTE);
+    expect(heroNote(false)).toMatch(/one fix included/i);
     expect(GUEST_FULL_AUDIT_CTA).toBe('Sign in to run a full audit');
 
     const html = renderToStaticMarkup(createElement(LandingPage, {

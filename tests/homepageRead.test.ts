@@ -10,6 +10,7 @@ import { injectMarketingMeta } from '../worker/marketingShell';
 import {
   checkHostFromPath,
   checkPathForHost,
+  firstFix,
   snippetChecks,
   type HomepageHead,
 } from '../services/marketing/homepageSnippet';
@@ -455,6 +456,39 @@ describe('snippetChecks', () => {
     expect(snippetChecks({ ...head, jsonLdTypes: types }).find((check) => check.id === 'schema')?.text).toBe(
       'Found: ProfessionalService, Person, FAQPage and 3 more.',
     );
+  });
+});
+
+describe('firstFix', () => {
+  const head: HomepageHead = {
+    finalUrl: 'https://agency.com.au/',
+    title: 'Smith & Co | Hawthorn real estate agents',
+    description: 'Sell your Hawthorn home with a local agent who knows the street and the buyers.',
+    jsonLdTypes: ['RealEstateAgent'],
+    noindex: false,
+  };
+  const files = { robotsPresent: true, llmsPresent: true };
+
+  it('invents no fix when the check found nothing wrong', () => {
+    expect(firstFix(head, files)).toBeNull();
+    expect(firstFix(null)).toBeNull();
+  });
+
+  it('puts a homepage that asks not to be indexed first', () => {
+    expect(firstFix({ ...head, noindex: true, title: null }, files)?.title).toBe('Let search engines index your homepage');
+  });
+
+  it('puts a missing tag before a missing file, and a missing robots.txt before a weak tag', () => {
+    const missingTitle = firstFix({ ...head, title: null }, { robotsPresent: false, llmsPresent: false });
+    expect(missingTitle?.title).toBe('Fix your homepage title');
+    expect(missingTitle?.fixPath).toBe('/free-tools/serp-preview');
+    const noRobots = firstFix({ ...head, title: 'Home' }, { robotsPresent: false, llmsPresent: false });
+    expect(noRobots?.fixPath).toBe('/free-tools/robots-txt-generator');
+  });
+
+  it('offers llms.txt only when nothing else needs fixing', () => {
+    expect(firstFix(head, { robotsPresent: true, llmsPresent: false })?.fixPath).toBe('/free-tools/llms-txt-generator');
+    expect(firstFix(null, { robotsPresent: true, llmsPresent: false })?.title).toBe('Add an llms.txt file');
   });
 });
 

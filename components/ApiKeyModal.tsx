@@ -49,6 +49,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
   const { requestConfirm, confirmModal } = useConfirm();
   const [statuses, setStatuses] = useState<ProviderStatus[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { pending: saving, run: runSave } = useAsyncLock();
 
   // Form values
@@ -165,7 +166,12 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
     };
     window.addEventListener('keydown', onKey);
     // Move keyboard focus into the dialog so Tab does not land on the page behind it.
-    const raf = requestAnimationFrame(() => dialogRef.current?.focus());
+    // preventScroll: focusing a tall dialog otherwise scrolls it, so Settings opened mid-page.
+    const raf = requestAnimationFrame(() => {
+      dialogRef.current?.focus({ preventScroll: true });
+      dialogRef.current?.parentElement?.scrollTo(0, 0);
+      bodyRef.current?.scrollTo(0, 0);
+    });
     return () => {
       window.removeEventListener('keydown', onKey);
       cancelAnimationFrame(raf);
@@ -400,7 +406,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
         </details>
 
         {/* Body Content */}
-        <div className="p-6 overflow-y-auto space-y-4 flex-1">
+        <div ref={bodyRef} className="p-6 overflow-y-auto space-y-4 flex-1">
           {activeTab === 'account' && (
             <>
               <DesktopUpdatesPanel />

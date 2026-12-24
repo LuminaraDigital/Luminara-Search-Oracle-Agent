@@ -1,6 +1,6 @@
 # Luminara MCP
 
-Free MCP on every plan, for Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows 100 calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own search login. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
+A free connector on every plan, using MCP, the standard way AI apps call outside tools. It works with Claude, ChatGPT, Cursor, and Grok when that app can call an HTTP MCP server. Free allows 100 calls a day. The included tools are projects, context, and reports. Paid research needs Agency or your own search login. Live answers from specific AI products stay Not measured unless you are on Agency or you connect your own search login.
 
 - Docs: https://www.luminarasuite.com/docs/mcp.html
 - Endpoint: https://www.luminarasuite.com/api/mcp

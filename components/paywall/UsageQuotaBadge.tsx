@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { subscribeQuota, fetchQuotaStatus, openPaywallModal, type QuotaInfo } from '../../services/apiClient';
+import { subscribeQuota, subscribeAskQuota, fetchQuotaStatus, openPaywallModal, type QuotaInfo, type AskQuotaInfo } from '../../services/apiClient';
 import { dailyCapPaywallLine } from './planCopy';
+import { askLeftLine } from '../../services/account/accountSummary';
 import { useAppAuth } from '../../services/auth/useAppAuth';
 import { labsToggleVisible } from '../../services/ui/labsAccess';
 
@@ -11,11 +12,14 @@ interface Props {
 
 export const UsageQuotaBadge: React.FC<Props> = ({ className = '', showIcon = true }) => {
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  const [ask, setAsk] = useState<AskQuotaInfo | null>(null);
   const auth = useAppAuth();
 
   useEffect(() => {
     if (!auth.loading && auth.authenticated) void fetchQuotaStatus();
-    return subscribeQuota(q => setQuota(q));
+    const offAudit = subscribeQuota(q => setQuota(q));
+    const offAsk = subscribeAskQuota(q => setAsk(q));
+    return () => { offAudit(); offAsk(); };
   }, [auth.loading, auth.authenticated]);
 
   // Dev build only, so a header check can show the free-quota badge without a Firebase session.
@@ -62,6 +66,7 @@ export const UsageQuotaBadge: React.FC<Props> = ({ className = '', showIcon = tr
   }
 
   const bonus = quota.bonusRemaining ?? 0;
+  const askLine = ask && !ask.isUnlimited && ask.limit > 0 ? ` ${askLeftLine(ask.remaining, ask.limit, false)} today.` : '';
   const isLow = quota.remaining + bonus <= 5;
   const isOut = quota.remaining <= 0 && bonus <= 0;
 
@@ -77,14 +82,14 @@ export const UsageQuotaBadge: React.FC<Props> = ({ className = '', showIcon = tr
           ? 'bg-warning-500/10 text-warning-300 border-warning-500/30'
           : 'bg-white/5 text-gray-300 border-white/10 hover:border-gold/40 hover:text-white'
       } ${className}`}
-      title={`${quota.remaining} of ${quota.limit} free daily queries remaining today.${bonus > 0 ? ` Invite credits left: ${bonus}.` : ''} Click to upgrade.`}
-      aria-label={`${isOut ? 0 : quota.remaining} of ${quota.limit} left today. Upgrade.`}
+      title={`${isOut ? 0 : quota.remaining} of ${quota.limit} audit checks left today. Audit checks and Ask questions are counted separately.${askLine}${bonus > 0 ? ` Invite credits left: ${bonus}.` : ''} Click to upgrade.`}
+      aria-label={`${isOut ? 0 : quota.remaining} of ${quota.limit} audit checks left today. Upgrade.`}
     >
       {showIcon && (
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isOut ? 'bg-danger-400' : isLow ? 'bg-warning-400' : 'bg-gold'}`} />
       )}
-      <span className="min-[480px]:hidden">{isOut ? 0 : quota.remaining} of {quota.limit}</span>
-      <span className="hidden min-[480px]:inline">{isOut ? `0 of ${quota.limit} left today` : `${quota.remaining} of ${quota.limit} left today`}{bonus > 0 ? ` + ${bonus} invite` : ''}</span>
+      <span className="min-[480px]:hidden">{isOut ? 0 : quota.remaining} of {quota.limit} checks</span>
+      <span className="hidden min-[480px]:inline">{isOut ? `0 of ${quota.limit} audit checks left today` : `${quota.remaining} of ${quota.limit} audit checks left today`}{bonus > 0 ? ` + ${bonus} invite` : ''}</span>
       <span className="text-[9px] font-black text-gold uppercase tracking-widest ml-0.5">Upgrade</span>
     </button>
   );

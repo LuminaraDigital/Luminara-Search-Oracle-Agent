@@ -21,6 +21,7 @@ import {
   type AiSamplePrompt,
   type AiSampleReasonCode,
 } from '../services/audit/aiAnswerSample';
+import { isNamesakeHost, withoutNamesakes } from '../services/audit/entityMatch';
 import type { Env } from './env';
 import type { HostedIdentity } from './userTypes';
 import { recordAiAnswerSamples } from './aiAnswerSampleStore';
@@ -85,8 +86,8 @@ function answerCache(): AnswerCache | null {
 }
 
 function cacheKey(host: string): string {
-  // v3 drops samples that counted a generic brand word as a name.
-  return `https://ai-sample-cache.invalid/v3/${encodeURIComponent(host)}`;
+  // v4 drops samples that kept the answer and sources of a different business with the same name.
+  return `https://ai-sample-cache.invalid/v4/${encodeURIComponent(host)}`;
 }
 
 function missed(code: AiSampleReasonCode, reason: string, tier: Tier): AiAnswerSample {
@@ -167,21 +168,61 @@ async function callerOf(request: Request, env: Env): Promise<{ tier: Tier; accou
   }
 }
 
-function tavilyHit(value: unknown): { answer: string; urls: string[] } | null {
+type TavilyResult = { url: string; title: string; content: string };
+type TavilyHit = { answer: string; results: TavilyResult[] };
+
+function tavilyHit(value: unknown): TavilyHit | null {
   if (!isRecord(value) || typeof value.answer !== 'string') return null;
   const answer = clipSampleAnswer(value.answer);
   if (!answer) return null;
-  const urls = urlsInText(answer);
+  const results: TavilyResult[] = [];
   if (Array.isArray(value.results)) {
     for (const row of value.results.slice(0, 5)) {
       if (!isRecord(row) || typeof row.url !== 'string' || !row.url.startsWith('https://')) continue;
-      urls.push(row.url);
+      results.push({
+        url: row.url,
+        title: typeof row.title === 'string' ? row.title : '',
+        content: typeof row.content === 'string' ? row.content : '',
+      });
     }
   }
-  return { answer, urls };
+  return { answer, results };
 }
 
-async function askTavily(key: string, query: string): Promise<{ answer: string; urls: string[] } | null> {
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * One buyer question as shown. Sources about a different business that shares the name are
+ * dropped before anything is listed. An answer about that other business keeps its verdict
+ * only: its text and its sources are not evidence for this site.
+ */
+export function sampleRow(
+  input: { host: string; agencyName: string },
+  prompt: string,
+  hit: TavilyHit,
+): AiSamplePrompt {
+  const entity = { domain: input.host, brandName: input.agencyName };
+  const sources = withoutNamesakes(hit.results, entity).kept.map((row) => row.url);
+  const urls = [...urlsInText(hit.answer).filter((url) => !isNamesakeHost(hostOf(url), input.host)), ...sources];
+  const mention = sampleMention({ domain: input.host, agencyName: input.agencyName, answer: hit.answer, urls, prompt });
+  const otherBusiness = mention.namesake && !mention.named;
+  return {
+    prompt,
+    answer: otherBusiness ? '' : hit.answer,
+    named: mention.named,
+    siteIsSource: mention.siteIsSource,
+    namesake: mention.namesake,
+    citedDomains: otherBusiness ? [] : citedDomains(urls, input.host),
+  };
+}
+
+async function askTavily(key: string, query: string): Promise<TavilyHit | null> {
   try {
     const res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
@@ -257,23 +298,9 @@ export async function collectAiAnswerSample(
     if (!spent.ok) break;
     const hit = await askTavily(key, prompt);
     if (!hit) continue;
-    const domains = citedDomains(hit.urls, input.host);
-    for (const domain of domains) cited.add(domain);
-    const mention = sampleMention({
-      domain: input.host,
-      agencyName: input.agencyName,
-      answer: hit.answer,
-      urls: hit.urls,
-      prompt,
-    });
-    rows.push({
-      prompt,
-      answer: hit.answer,
-      named: mention.named,
-      siteIsSource: mention.siteIsSource,
-      namesake: mention.namesake,
-      citedDomains: domains,
-    });
+    const row = sampleRow(input, prompt, hit);
+    for (const domain of row.citedDomains) cited.add(domain);
+    rows.push(row);
   }
   if (rows.length === 0) {
     safeLog('free_ai_sample', { outcome: 'empty' });

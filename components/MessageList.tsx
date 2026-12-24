@@ -51,7 +51,7 @@ const MessageList: React.FC<MessageListProps> = ({ member = CREW[0], messages, i
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-6 sm:space-y-9">
+    <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 md:px-8 py-4 sm:py-6 space-y-6 sm:space-y-9">
       {messages.length === 0 && (
         <div className="min-h-full flex flex-col items-center justify-center text-center max-w-xl mx-auto space-y-4 py-6">
           <img src={'/crew/' + member.id + '.webp'} alt="" width="80" height="80" className="w-16 sm:w-20" />
@@ -283,9 +283,9 @@ const MessageList: React.FC<MessageListProps> = ({ member = CREW[0], messages, i
       })}
 
       {activeTool && (
-        <div className="flex justify-start ml-24 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="flex flex-col gap-4 max-w-[80%]">
-            <div className="flex items-center gap-6 px-8 py-5 rounded-[24px] glass-morphism border border-gold/30 shadow-2xl self-start overflow-hidden relative">
+        <div className="flex justify-start sm:ml-24 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="flex flex-col gap-4 max-w-full sm:max-w-[80%] min-w-0">
+            <div className="flex items-center gap-4 sm:gap-6 px-5 sm:px-8 py-4 sm:py-5 rounded-[24px] glass-morphism border border-gold/30 shadow-2xl self-start overflow-hidden relative">
               <div className="absolute inset-0 bg-gradient-to-r from-transparent via-gold/5 to-transparent animate-[shimmer_3s_infinite] pointer-events-none" />
               
               <div className="relative w-4 h-4">

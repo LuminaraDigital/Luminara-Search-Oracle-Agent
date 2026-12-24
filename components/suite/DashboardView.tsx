@@ -22,6 +22,7 @@ import {
 import { auditHistoryService } from '../../services/audit/auditHistoryService';
 import { AUDIT_ACTIVITY_EVENT } from '../../services/audit/auditActivity';
 import { labsVisible } from '../../services/ui/labsAccess';
+import { onWorkspaceRestored, workspaceHistoryReady } from '../../services/sync/workspaceSyncService';
 
 interface DashboardViewProps {
   crew?: Pick<React.ComponentProps<typeof CrewHome>, 'choose' | 'disabled'>;
@@ -59,15 +60,24 @@ type Door = {
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, crew, dna, advancedUi = false, signedIn = false }) => {
   const telemetrySummary = productTelemetry.getSummary();
   const completedSteps = telemetrySummary.completedOnboardingSteps || [];
-  const [auditCount, setAuditCount] = useState(() => auditCountFromStorage());
-  const [homeSeed, setHomeSeed] = useState(latestAuditSeed);
+  // Until the sign-in pull settles, this browser's storage can hold an earlier session's audits.
+  // Nothing read from it is painted before then, so a stale site never flashes on first load.
+  const [historyReady, setHistoryReady] = useState(workspaceHistoryReady);
+  const [auditCount, setAuditCount] = useState(() => (workspaceHistoryReady() ? auditCountFromStorage() : 0));
+  const [homeSeed, setHomeSeed] = useState(() => (workspaceHistoryReady() ? latestAuditSeed() : null));
   useEffect(() => {
     const bump = () => {
+      if (!workspaceHistoryReady()) return;
+      setHistoryReady(true);
       setAuditCount(auditCountFromStorage());
       setHomeSeed(latestAuditSeed());
     };
     window.addEventListener(AUDIT_ACTIVITY_EVENT, bump);
-    return () => window.removeEventListener(AUDIT_ACTIVITY_EVENT, bump);
+    const offRestored = onWorkspaceRestored(bump);
+    return () => {
+      window.removeEventListener(AUDIT_ACTIVITY_EVENT, bump);
+      offRestored();
+    };
   }, []);
   const hasRunAudit = auditCount > 0;
   const hasProfile = Boolean(dna) || completedSteps.includes('business_dna');
@@ -229,7 +239,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, crew, 
   ];
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-5 motion-safe:animate-in motion-safe:fade-in duration-500">
+    <div className="w-full min-w-0 max-w-5xl mx-auto overflow-x-hidden px-4 py-5 motion-safe:animate-in motion-safe:fade-in duration-500">
       {crew ? <CrewHome {...crew} domain={homeDomain} audit={() => onNavigate(AppView.INSTANT_AUDIT)} /> : (
       <div className="mb-8 mkt-chassis p-6 sm:p-7">
         <span aria-hidden className="pointer-events-none absolute -top-px -left-px h-2.5 w-2.5 border-t-2 border-l-2 border-[var(--color-accent)]" />
@@ -260,7 +270,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, crew, 
       {advancedUi && <DreamingDashboardCard domain={homeDomain} onNavigate={onNavigate} />}
 
       {/* Zero-audit home primary CTA strip */}
-      {!crew && shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
+      {!historyReady && (
+        <div className="mb-10 mkt-chassis p-6" aria-busy="true">
+          <div className="h-4 w-1/2 max-w-full animate-pulse bg-white/10" aria-hidden />
+          <p className="mt-2 text-sm text-[var(--color-ink-2)]">Loading your workspace.</p>
+        </div>
+      )}
+      {historyReady && !crew && shouldShowHomeCta(auditCount) && <HomeCtaStrip onNavigate={onNavigate} />}
 
       <WorkspaceClientsCard signedIn={signedIn} />
       <AgencyPortfolio signedIn={signedIn} />
@@ -287,7 +303,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, crew, 
       )}
 
       {/* Guided Onboarding Tracker */}
-      {!onboardingComplete && (
+      {historyReady && !onboardingComplete && (
         <div className="mb-10 mkt-chassis p-6 relative overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
