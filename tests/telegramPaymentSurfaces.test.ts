@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearQuotaSnapshot, quotaEpoch, subscribePlan, writeQuotaSnapshot } from '../services/plans/quotaSnapshot';
 import { PLANS, publicPlanCatalogue } from '../worker/telegramBot';
 
 /**
@@ -182,4 +183,26 @@ describe('the account panel on the web while TON is open', () => {
   it('shows the wallet button from the TonConnect chunk', () => {
     expect(renderToStaticMarkup(createElement(TelegramAccountTon, {}))).toContain('TON-CONNECT-BUTTON');
   });
+});
+
+it('refreshes the account on activation, extension and sign-out, ignoring usage changes', () => {
+  const refresh = vi.fn();
+  const stop = subscribePlan(refresh);
+  const quota = { limit: 3, used: 0, remaining: 3, resetSec: 60, isUnlimited: false, plan: 'free' };
+  const growth = { ...quota, plan: 'growth', isUnlimited: true, expiresAt: 100 };
+  try {
+    writeQuotaSnapshot(quota, quotaEpoch());
+    refresh.mockClear();
+    writeQuotaSnapshot({ ...quota, used: 1, remaining: 2 }, quotaEpoch());
+    expect(refresh).not.toHaveBeenCalled();
+    writeQuotaSnapshot(growth, quotaEpoch());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    writeQuotaSnapshot({ ...growth, expiresAt: 200 }, quotaEpoch());
+    clearQuotaSnapshot();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  } finally {
+    stop();
+    clearQuotaSnapshot();
+  }
+  expect(refresh).toHaveBeenCalledTimes(3);
 });

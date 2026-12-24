@@ -28,7 +28,7 @@ describe('social brief schedule', () => {
   it('reads 08:00 in the account time zone', () => {
     expect(localSlot(UTC_EIGHT, 'UTC')).toEqual({ date: '2026-12-09', hour: 8, weekday: 'Wed' });
     expect(localSlot(UTC_EIGHT, 'Not/AZone')).toBeNull();
-    expect(jobsForCron(HOURLY_CRON)).toEqual(['social_brief']);
+    expect(jobsForCron(HOURLY_CRON)).toEqual(['social_brief', 'crew_routines']);
   });
 
   it('writes one idea brief at local 08:00 and skips the next fire that day', async () => {

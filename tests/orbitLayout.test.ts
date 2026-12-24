@@ -178,7 +178,8 @@ describe('the top bar is one row', () => {
     expect(html).toContain('aria-expanded="false" aria-controls="ob-account-actions">Account</button>');
     const actions = html.slice(html.indexOf('id="ob-account-actions"'), html.indexOf('</aside>'));
     expect(actions).toMatch(/<button type="button" role="switch" aria-checked="false" class="ob-link ob-calm">Calm mode: off<\/button>/);
-    for (const label of ['All tools', 'Switch to classic', 'Log out']) expect(actions, label).toContain(`>${label}</button>`);
+    expect(actions).not.toContain('Switch to classic');
+    for (const label of ['All tools', 'Log out']) expect(actions, label).toContain(`>${label}</button>`);
     // Closed is the starting state: nothing marks the list as open.
     expect(html).not.toContain('ob-account-actions--open');
   });
@@ -210,8 +211,11 @@ describe('command bar moves', () => {
     expect(stageCss).toContain('.ob-command:not(.ob-command--first):not(:focus-within) .ob-chips { display: none; }');
   });
 
-  it('the shell tells the bar whether an audit has started', () => {
-    expect(read('components/orbit/OrbitShell.tsx')).toContain("firstRun={!audit && place === 'home'}");
+  it('offers a site review with direct access to the agent list at startup', async () => {
+    const html = await renderShell({ stage: true });
+    expect(html).toContain('ob-command--first');
+    expect(html).toContain('Agent chats');
+    expect(html).toContain('Site review');
   });
 });
 
@@ -222,15 +226,15 @@ describe('one place for a website', () => {
     const html = await renderShell({ stage: true });
     expect(textInputs(html)).toHaveLength(1);
     expect(textInputs(html)[0]).toContain('id="ob-command-input"');
-    expect(textInputs(html)[0]).toContain('placeholder="yourbusiness.com"');
+    expect(textInputs(html)[0]).toContain('placeholder="example.com"');
     expect(html).not.toContain('id="ob-site"');
     expect(html).not.toContain('ob-start');
     // A visible label, one primary button, and the words are said once.
-    expect(html).toContain('<label for="ob-command-input" class="ob-serif ob-command-label">Give Auditor your website</label>');
-    expect(html.match(/Give Auditor your website/g)).toHaveLength(1);
+    expect(html).toContain('<label for="ob-command-input" class="ob-serif ob-command-label">Website</label>');
+    expect(html.match(/>Website<\/label>/g)).toHaveLength(1);
     expect(html.match(/>Start the audit<\/button>/g)).toHaveLength(1);
     // What the audit does is still said once, and the field points at it.
-    expect(html.match(/Auditor reads it the way search and AI answer engines do/g)).toHaveLength(1);
+    expect(html.match(/Check what search engines can read/g)).toHaveLength(1);
     expect(textInputs(html)[0]).toContain('aria-describedby="ob-command-hint"');
   });
 

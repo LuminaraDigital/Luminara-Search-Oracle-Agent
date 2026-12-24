@@ -1,8 +1,10 @@
 import { expect } from "chai";
-import { ethers } from "hardhat";
-import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
+import { network } from "hardhat";
 import type { ContractTransactionResponse } from "ethers";
-import type { MerchantLaunchFactory } from "../typechain-types";
+import type { MerchantLaunchFactory } from "../types/ethers-contracts/index.js";
+
+const { ethers, networkHelpers } = await network.create();
+const { loadFixture, time } = networkHelpers;
 
 const E = (n: string | number) => ethers.parseEther(String(n));
 const DAY = 24 * 60 * 60;
@@ -199,7 +201,7 @@ describe("MerchantLaunchFactory", () => {
       await expect(factory.withdrawFees()).to.be.revertedWithCustomError(factory, "TransferFailed");
       expect(await factory.accruedFees()).to.equal(FEE * 2n);
       await factory.connect(owner).setPlatformFeeRecipient(alice.address);
-      await expect(factory.withdrawFees()).to.changeEtherBalance(alice, FEE * 2n);
+      await expect(factory.withdrawFees()).to.changeEtherBalance(ethers, alice, FEE * 2n);
     });
   });
 

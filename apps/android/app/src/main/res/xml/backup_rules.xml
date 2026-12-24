@@ -5,4 +5,6 @@
   <exclude domain="database" path="luminara.db-wal" />
   <exclude domain="database" path="luminara.db-shm" />
   <exclude domain="database" path="luminara.db-journal" />
+  <exclude domain="sharedpref" path="orbit_approvals.xml" />
+  <exclude domain="sharedpref" path="luminara_app.xml" />
 </full-backup-content>

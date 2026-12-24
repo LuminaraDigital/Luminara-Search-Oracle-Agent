@@ -288,7 +288,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
         aria-modal="true"
         aria-labelledby="settings-modal-title"
         tabIndex={-1}
-        className="glass-morphism border border-gold/40 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden relative bg-black/95 flex flex-col my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] outline-none"
+        className="border border-white/15 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden relative bg-black/95 flex flex-col my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] outline-none"
       >
         {/* Header */}
         <div className="bg-gradient-to-r from-gold/20 to-transparent px-6 py-4 border-b border-gold/20 flex items-center justify-between shrink-0">
@@ -297,7 +297,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, onKey
               <ICONS.Settings className="w-4 h-4" />
             </div>
             <div>
-              <h3 id="settings-modal-title" className="text-sm font-bold uppercase tracking-widest text-gold-light">Settings</h3>
+              <h3 id="settings-modal-title" className="text-xl font-semibold tracking-tight text-white">Settings</h3>
               <p className="text-[10px] text-gray-400 font-mono">
                 {(() => {
                   const health = getServerHealthSync();

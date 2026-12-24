@@ -533,7 +533,7 @@ export interface Env extends DataPlaneEnv {
    */
   MEMORY_VECTORS?: VectorizeIndex;
   /**
-   * Optional Workers AI binding. Bound for the hosted Groq chat fallback only
+   * Optional Workers AI binding. Bound for the hosted chat fallback and crew drafts
    * (worker/workersAiFallback.ts). Memory embeddings stay off while no vector index is
    * configured: worker/memoryRag.ts embeds nothing then.
    */
@@ -589,7 +589,8 @@ export interface Ai {
   run(
     model: string,
     input: {
-      messages?: Array<{ role: string; content: string }>;
+      chat_template_kwargs?: { enable_thinking: boolean };
+      messages?: Array<{ role: string; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }>;
       prompt?: string;
       stream?: boolean;
       max_tokens?: number;

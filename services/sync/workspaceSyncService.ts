@@ -65,6 +65,9 @@ const KEY_BAG_KEYS = [
   'luminara_umami_key',
 ] as const;
 
+import { draftPersistenceService, DRAFT_KEYS } from '../state/draftPersistenceService';
+import { CREW } from '../chat/crew';
+
 const CHAT_SESSION_KEY = 'luminara_chat_session';
 const LOCAL_META_KEY = 'luminara_workspace_meta';
 
@@ -221,6 +224,8 @@ export function clearLocalWorkspace(): void {
   for (const key of KEY_BAG_KEYS) {
     try { localStorage.removeItem(key); } catch {}
   }
+  draftPersistenceService.clearDraft(DRAFT_KEYS.CHAT_INPUT);
+  for (const member of CREW) draftPersistenceService.clearDraft(DRAFT_KEYS.CHAT_INPUT + '_' + member.id);
   try { sessionStorage.removeItem(CHAT_SESSION_KEY); } catch {}
   try { localStorage.removeItem(LOCAL_META_KEY); } catch {}
 }

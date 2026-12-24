@@ -19,7 +19,7 @@ object EvaluationEngine {
 
     private val HOST_REGEX =
         Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
-    private val MARKDOWN_LINK_REGEX = Regex("\\[[^]]+]\\(https?://[^)]+\\)")
+    private val MARKDOWN_LINK_REGEX = Regex("""\[[^]]+]\(https?://[^)]+\)""")
 
     fun normalizeDomain(rawInput: String): String? {
         val trimmed = rawInput.trim().lowercase(Locale.ROOT)

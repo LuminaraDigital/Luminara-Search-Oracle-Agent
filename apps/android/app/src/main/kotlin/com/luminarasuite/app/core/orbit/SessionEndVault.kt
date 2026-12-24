@@ -10,8 +10,9 @@ class SessionEndVault(
     private val inner: VaultStorage,
     private val onSessionEnded: () -> Unit,
 ) : VaultStorage by inner {
-    override suspend fun clearSession() {
-        inner.clearSession()
+    override suspend fun clearSession(expectedToken: String?): Boolean {
+        if (!inner.clearSession(expectedToken)) return false
         onSessionEnded()
+        return true
     }
 }

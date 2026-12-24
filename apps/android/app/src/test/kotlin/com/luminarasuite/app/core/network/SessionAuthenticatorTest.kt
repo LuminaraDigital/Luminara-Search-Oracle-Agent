@@ -20,7 +20,10 @@ class SessionAuthenticatorTest {
     private fun unauthorized(token: String): Response =
         Response.Builder()
             .request(
-                Request.Builder().url("https://example.com/api/boot").header("Authorization", "Bearer $token").build(),
+                Request.Builder().url("https://example.com/api/boot")
+                    .tag(RequestAccount::class.java, RequestAccount(signedIn.owner))
+                    .header("Authorization", "Bearer $token")
+                    .build(),
             )
             .protocol(Protocol.HTTP_1_1)
             .code(401)
@@ -55,6 +58,28 @@ class SessionAuthenticatorTest {
 
         assertEquals("Bearer already-new", retried?.header("Authorization"))
         assertEquals(0, calls)
+    }
+
+    @Test
+    fun neverReplaysThePreviousAccountsRequestWithTheNewToken() {
+        val vault = InMemoryVaultStorage(signedIn)
+        val pending = unauthorized("old")
+        runBlocking { vault.saveSession("other", FIREBASE_SDK_REFRESH, "c@d.co", "fb:2") }
+        val authenticator = SessionAuthenticator(vault) { error("Unexpected refresh") }
+        assertNull(authenticator.authenticate(null, pending))
+    }
+
+    @Test
+    fun sdkRefreshCannotClearOrRestoreAnotherAccountWithTheSameRefreshMarker() {
+        for (result in listOf(RefreshOutcome.Rejected, RefreshOutcome.Renewed("new", FIREBASE_SDK_REFRESH))) {
+            val vault = InMemoryVaultStorage(signedIn.copy(refreshToken = FIREBASE_SDK_REFRESH))
+            val authenticator = SessionAuthenticator(vault) {
+                runBlocking { vault.saveSession("other", FIREBASE_SDK_REFRESH, "c@d.co", "fb:2") }
+                result
+            }
+            assertNull(authenticator.authenticate(null, unauthorized("old")))
+            assertEquals("other", runBlocking { vault.getSnapshot() }.idToken)
+        }
     }
 
     @Test

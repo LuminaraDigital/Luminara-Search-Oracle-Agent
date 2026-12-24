@@ -38,9 +38,11 @@ import com.luminarasuite.app.core.cards.OrbitProgressCard
 import com.luminarasuite.app.core.cards.OrbitQuestionCard
 import com.luminarasuite.app.core.cards.OrbitResultCard
 import com.luminarasuite.app.core.cards.OrbitSuggestionCard
-import com.luminarasuite.app.core.designsystem.FoundryFieldColors
+import com.luminarasuite.app.core.designsystem.CrewBot
+import com.luminarasuite.app.core.designsystem.CrewHeader
 import com.luminarasuite.app.core.designsystem.OrbitColors
 import com.luminarasuite.app.core.designsystem.OrbitRadii
+import com.luminarasuite.app.core.designsystem.foundryFieldColors
 import com.luminarasuite.app.core.orbit.CrewState
 import com.luminarasuite.app.core.orbit.HomeFeed
 import com.luminarasuite.app.core.orbit.Teammate
@@ -98,8 +100,13 @@ private fun EmptyHome(onStartAudit: (String) -> Unit) {
             .padding(horizontal = OrbitGutter, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Home", style = OrbitText.Display)
-        Text("Nothing is happening yet. Your crew is ready when you are.", style = OrbitText.Body)
+        CrewHeader(
+            CrewBot.Oracle,
+            "Workspace",
+            "Your ",
+            "crew",
+            "Start an audit to bring findings and approvals into this feed.",
+        )
         OrbitSurface(modifier = Modifier.testTag("orbit_home_empty")) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 CrewCharacter(Teammate.AUDITOR, CrewState.RESTING, animate = true)
@@ -114,7 +121,7 @@ private fun EmptyHome(onStartAudit: (String) -> Unit) {
                 shape = RoundedCornerShape(OrbitRadii.OrbitMd),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (domain.isNotBlank()) onStartAudit(domain.trim()) }),
-                colors = FoundryFieldColors(),
+                colors = foundryFieldColors(),
                 modifier = Modifier.fillMaxWidth().testTag("orbit_domain_input"),
             )
             GoldButton(

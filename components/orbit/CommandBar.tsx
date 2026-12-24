@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { CrewMark } from './Crew';
 import { CHIPS, answeringTeammate, chipNeedsInput, parseCommand, type ChipId } from './orbitCommands';
-import { AUDIT_PROMISE, TEAMMATES, type CrewState } from './orbitActivity';
+import { TEAMMATES, type CrewState } from './orbitActivity';
 
 export interface CommandBarProps {
   /**
@@ -10,6 +10,7 @@ export interface CommandBarProps {
    * while the bar has focus.
    */
   firstRun: boolean;
+  returning?: boolean;
   /** A site to start with (a Telegram bot link carries one). */
   initialText?: string;
   /** The host an audit is running on, or null: a new link waits for it. */
@@ -26,7 +27,7 @@ export const COMMAND_INPUT_ID = 'ob-command-input';
  * The command bar (plan section 5): a pill with the answering teammate's face, the moves that
  * work today as chips, and a place to paste a link. Hold-to-talk and `@teammate` are not here.
  */
-export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, busyHost, onAudit, onFix, onPlan, onWatch }) => {
+export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, returning, initialText, busyHost, onAudit, onFix, onPlan, onWatch }) => {
   const [text, setText] = useState(initialText ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -46,6 +47,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
     if (cmd.kind === 'audit') onAudit(cmd.url);
     else if (cmd.kind === 'fix') onFix();
     else if (cmd.kind === 'plan') onPlan();
+    else if (firstRun) setProblem('Start an audit to follow its progress here.');
     else onWatch();
   };
 
@@ -61,7 +63,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
 
   const moves = (
     <ul className="ob-chips" aria-label="Moves">
-      {CHIPS.map((c) => (
+      {CHIPS.filter(c => !firstRun || c.id !== 'watch').map((c) => (
         <li key={c.id}>
           {/* Keeping focus in the bar keeps the moves on show until the press lands (Safari drops focus on a pressed button). */}
           <button type="button" className="ob-chip" onMouseDown={(e) => e.preventDefault()} onClick={() => chip(c.id, c.label)}>{c.label}</button>
@@ -72,10 +74,17 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
 
   return (
     <form className={`ob-command${firstRun ? ' ob-command--first' : ''}`} onSubmit={(e) => { e.preventDefault(); run(text); }} aria-label="Command bar" noValidate>
+      {firstRun && !returning && <div className="desk-head">
+        <div><h1>Site review</h1><p id="ob-command-hint">Check what search engines can read and get the first fix to make.</p></div>
+        <svg viewBox="0 0 260 112" aria-hidden="true" fill="none" stroke="currentColor">
+          {Array.from({ length: 22 }, (_, i) => (
+            <path key={i} d={`M0 ${83+i} Q42 ${40+i*3} 85 ${61+i*1.9} T158 ${37+i*2.4} T260 ${24+i*3}`} />
+          ))}
+        </svg>
+      </div>}
       <label htmlFor={COMMAND_INPUT_ID} className={firstRun ? 'ob-serif ob-command-label' : 'ob-sr'}>
-        {firstRun ? 'Give Auditor your website' : `Tell ${teammate.name} what to do, or paste a website`}
+        {firstRun ? returning ? 'Review another website' : 'Website' : `Tell ${teammate.name} what to do, or paste a website`}
       </label>
-      {firstRun && <p id="ob-command-hint" className="ob-muted ob-command-hint">{AUDIT_PROMISE}</p>}
       {!firstRun && moves}
       <div className="ob-pill">
         <CrewMark id={teammate.id} name={teammate.name} state={face} size={32} stage />
@@ -85,16 +94,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({ firstRun, initialText, b
           type="text"
           inputMode="url"
           autoComplete="off"
-          placeholder={firstRun ? 'yourbusiness.com' : 'Paste a website, or pick a move'}
+          placeholder={firstRun ? 'example.com' : 'Paste a website, or pick a move'}
           value={text}
           onChange={(e) => { setText(e.target.value); setProblem(null); }}
           aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? 'ob-command-problem' : firstRun ? 'ob-command-hint' : undefined}
+          aria-describedby={problem ? 'ob-command-problem' : firstRun && !returning ? 'ob-command-hint' : undefined}
         />
         <button type="submit" className="ob-btn ob-btn--gold ob-send">{firstRun ? 'Start the audit' : 'Send'}</button>
       </div>
       {problem && <p id="ob-command-problem" className="ob-warn ob-command-problem" role="alert">{problem}</p>}
-      {firstRun && moves}
+      {firstRun && <details className="desk-shortcuts"><summary>Shortcuts</summary>{moves}</details>}
     </form>
   );
 };

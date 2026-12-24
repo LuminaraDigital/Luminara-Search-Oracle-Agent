@@ -4,6 +4,17 @@
 $ErrorActionPreference = "Stop"
 $androidDir = Split-Path -Parent $PSScriptRoot
 
+function Get-ReleaseDigest([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "")
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 Write-Host "=== Luminara Suite Android Release Readiness ===" -ForegroundColor Cyan
 
 $keystore = Join-Path $androidDir "release.jks"
@@ -20,23 +31,47 @@ Write-Host "[OK] Local keystore and keystore.properties exist" -ForegroundColor 
 Push-Location $androidDir
 try {
     Write-Host "Running static analysis, unit tests, and release builds..." -ForegroundColor Cyan
-    & .\gradlew.bat ktlintCheck detekt lintRelease test assembleDebug assembleDebugAndroidTest assembleRelease bundleRelease --no-daemon
+    & .\gradlew.bat ktlintCheck detekt lintRelease test assembleDebug assembleDebugAndroidTest assembleRelease bundleRelease --no-daemon --max-workers=3
     if ($LASTEXITCODE -ne 0) { throw "Gradle verification or release build failed" }
 
-    $apk = Get-ChildItem "app\build\outputs\apk\release\*.apk" | Select-Object -First 1
-    if (-not $apk -or $apk.Name -match "unsigned") { throw "Signed release APK was not produced" }
-    Write-Host "[OK] Signed APK: $($apk.FullName) ($([Math]::Round($apk.Length / 1KB, 1)) KiB)" -ForegroundColor Green
+    $apk = Get-Item "app\build\outputs\apk\release\app-release.apk"
+    $aab = Get-Item "app\build\outputs\bundle\release\app-release.aab"
+    $sdk = $env:ANDROID_HOME
+    if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+    if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+    $tools = Get-ChildItem (Join-Path $sdk "build-tools") -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    $signer = Join-Path $tools.FullName "apksigner.bat"
+    $apkReport = & $signer verify --print-certs $apk.FullName
+    if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed" }
 
-    $aab = Get-ChildItem "app\build\outputs\bundle\release\*.aab" | Select-Object -First 1
-    if (-not $aab) { throw "No AAB produced" }
-    Write-Host "[OK] Signed AAB: $($aab.FullName) ($([Math]::Round($aab.Length / 1KB, 1)) KiB)" -ForegroundColor Green
-
-    $jarsigner = Join-Path $env:JAVA_HOME "bin\jarsigner.exe"
-    $verifyOut = & $jarsigner -verify -strict $aab.FullName 2>&1 | Out-String
-    if ($verifyOut -notmatch "jar verified") {
-        throw "AAB signature verification failed: $verifyOut"
+    # Trust the local upload key only. Do not pass the keystore password on the command line.
+    $props = @{}
+    foreach ($line in Get-Content -LiteralPath $propsFile) {
+        if ($line -match '^(keyAlias|storePassword)=(.+)$') { $props[$Matches[1]] = $Matches[2] }
     }
-    Write-Host "[OK] AAB signature verified via jarsigner" -ForegroundColor Green
+    $aliasName = $props.keyAlias
+    if (-not $aliasName -or -not $props.storePassword) { throw "Missing release key settings" }
+    $cert = Join-Path $androidDir "app\build\upload-cert.der"
+    $env:LUMINARA_VERIFY_PASSWORD = $props.storePassword
+    try {
+        & keytool -exportcert -keystore $keystore -storepass:env LUMINARA_VERIFY_PASSWORD -alias $aliasName -file $cert
+        if ($LASTEXITCODE -ne 0) { throw "Could not read upload certificate" }
+        $expected = Get-ReleaseDigest $cert
+        $digests = @($apkReport | Where-Object { $_ -match '^Signer #\d+ certificate SHA-256 digest:' })
+        if ($digests.Count -ne 1 -or $digests[0] -notmatch "digest: $expected$") {
+            throw "APK signer does not match the upload key"
+        }
+        & jarsigner -verify -strict -keystore $keystore -storepass:env LUMINARA_VERIFY_PASSWORD $aab.FullName $aliasName
+        if ($LASTEXITCODE -ne 0) { throw "AAB signature verification failed" }
+    } finally {
+        Remove-Item Env:LUMINARA_VERIFY_PASSWORD -ErrorAction SilentlyContinue
+    }
+    Write-Host "[OK] APK and AAB verified with upload certificate SHA-256 $expected" -ForegroundColor Green
+    foreach ($file in $apk, $aab) {
+        Write-Host "$($file.Name) SHA-256 $(Get-ReleaseDigest $file.FullName)"
+    }
 } finally {
     Pop-Location
 }

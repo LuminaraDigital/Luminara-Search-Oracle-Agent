@@ -33,6 +33,16 @@ export function subscribeQuota(fn: (q: QuotaInfo | null) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** Refresh account details on mount and on plan changes, including renewals from the paywall. */
+export function subscribePlan(refresh: () => void): () => void {
+  let previous: QuotaInfo | null | undefined;
+  return subscribeQuota(next => {
+    if (previous !== undefined && previous?.plan === next?.plan && previous?.expiresAt === next?.expiresAt) return;
+    previous = next;
+    refresh();
+  });
+}
+
 export function getCurrentQuotaSync(): QuotaInfo | null {
   return current;
 }

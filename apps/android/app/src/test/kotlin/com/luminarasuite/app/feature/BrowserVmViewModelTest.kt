@@ -152,7 +152,7 @@ class BrowserVmViewModelTest {
                     browserMesh = mesh,
                 )
 
-            mesh.refreshStatus().getOrThrow()
+            org.junit.Assert.assertTrue(mesh.refreshStatus().isSuccess)
 
             val auditVm = AuditViewModel(repo, mesh)
             val scoutVm = ScoutViewModel(repo, mesh)
@@ -176,7 +176,7 @@ class BrowserVmViewModelTest {
 
             // Transition node offline: workflows must fall back honestly without fabricated rendered data.
             nodeOnline = false
-            mesh.refreshStatus().getOrThrow()
+            org.junit.Assert.assertTrue(mesh.refreshStatus().isSuccess)
             assertFalse(auditVm.uiState.value.browserNodeOnline)
 
             auditVm.runLiveRenderedCheck("example.com")

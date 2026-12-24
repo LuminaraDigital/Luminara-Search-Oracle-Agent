@@ -642,6 +642,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       <PastReports onOpen={openSavedAudit} />
       {showTour && <FirstRunTour signedInWeb={!isGuest} running={loading} />}
       <div className="text-center mb-6 sm:mb-8">
+        {!report && !loading && <img src="/crew/audit.webp" alt="" width="112" height="112" className="mx-auto mb-2" />}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gold/10 border border-gold/30 mb-4">
           <ICONS.Radar className="w-4 h-4 text-gold-light" />
           <span className="text-[10px] font-semibold tracking-wide text-gold-light">
@@ -668,7 +669,7 @@ export const InstantAuditView: React.FC<InstantAuditViewProps> = ({
       {guestResultFirst && scoutPanel}
 
       <div className="mb-4 rounded-xl border border-gold/25 bg-gold/5 px-4 py-3 text-xs text-gray-300 leading-relaxed">
-        {hostedScoutPreRunCopy(hostedRail, { hostedGateOpen: preRunGate })}
+        {hostedScoutPreRunCopy(hostedRail, { hostedGateOpen: preRunGate, paid: hasActivePaidPlanSync() })}
         {isGuest && hostedRail === 'byok_or_signin' && (
           <p className="mt-2 text-gray-400">Saving a project strategy and share links need a free account.</p>
         )}

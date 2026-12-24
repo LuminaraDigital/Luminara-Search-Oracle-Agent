@@ -70,3 +70,28 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep tools, chat and reports on the same navigation frame as Home. */
+.workspace-body, .workspace-content { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
+.workspace-agents { display:none; }
+[data-workspace] { --color-paper:#080808; --color-paper-2:#131313; --color-rule:#292929; --gold:#cfab5d; }
+[data-workspace] [data-header-item][aria-pressed="true"] { border-color:transparent; background:#20201e; color:#ffdf99; }
+[data-workspace] #main :is(h1,h2,h3) { text-wrap:pretty; overflow-wrap:anywhere; letter-spacing:-.02em; font-family:Outfit,system-ui,sans-serif; }
+[data-workspace] #main h1 { font-size:clamp(1.65rem,3vw,2.3rem); line-height:1.18; font-weight:600; }
+[data-workspace] #main :is(h1,h2,h3).uppercase { text-transform:none; }
+[data-workspace] #main .glass-morphism { backdrop-filter:none; background:#101010; box-shadow:none; border-color:#292929; border-radius:12px; }
+[data-workspace] #main :is(input:not([type]),input[type=text],input[type=url],input[type=search],textarea) { font-size:1rem; caret-color:#ecc477; }
+[data-workspace] :is(button,a,input,textarea,select):focus-visible { outline:2px solid #e3bc68; outline-offset:2px; }
+.workspace-nav nav { overflow-x:auto; }
+.workspace-nav nav button { flex-shrink:0; }
+@media (min-width:1100px) {
+  .workspace-body { flex-direction:row; }
+  .workspace-body .workspace-nav { width:222px; border-right:1px solid #252525; background:#080808; overflow-y:auto; padding:18px 14px; }
+  .workspace-body .workspace-nav nav, .workspace-body .workspace-agents { display:flex; flex-direction:column; align-items:stretch; gap:2px; }
+  .workspace-body .workspace-nav :is(nav,.workspace-agents) button { display:flex; align-items:center; padding:6px 12px; gap:10px; min-height:44px; border-radius:9px; font-size:14px; text-align:left; }
+  .workspace-body .workspace-nav button:is(:hover,[aria-current]) { background:#191919; color:#ffdf99; box-shadow:none; }
+  .workspace-agents h2 { border-top:1px solid #262626; margin:16px 0 4px; padding:18px 12px 6px; font-size:14px; color:#b8b6b1; }
+  .workspace-body .workspace-nav[data-searching] :is(nav,.workspace-agents) { display:none; }
+  .workspace-body .workspace-nav section { top:0; height:100%; max-height:none; border:none; border-radius:0; background:#101010; }
+  .workspace-body .workspace-nav section img { width:34px; }
+}
