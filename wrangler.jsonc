@@ -205,6 +205,9 @@
     // Suite SEO and AEO through luminara-gateway-staging. Off. URL stays empty, never a production host.
     "TOOL_GATEWAY_ENABLED": "false",
     "TOOL_GATEWAY_URL": "",
+    // Supervised SEO, AEO, and GEO actions. Staging and test only. Production stays off.
+    "SUPERVISED_ACTION_ENABLED": "false",
+    "SUPERVISED_CANCEL_WINDOW_SEC": "30",
     // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
     "MK_PROOF_REPORT_ENABLED": "false",
     "GSC_READ_ENABLED": "false",
@@ -416,8 +419,11 @@
         "OTP_SMS_ENABLED": "false",
     // Search Console OAuth stays off until Google verifies webmasters.readonly. See docs/runbooks/gsc-oauth-setup.md.
     "GSC_OAUTH_ENABLED": "false",
-        "TOOL_GATEWAY_ENABLED": "false",
-        "TOOL_GATEWAY_URL": "",
+        "TOOL_GATEWAY_ENABLED": "true",
+        "TOOL_GATEWAY_URL": "https://luminara-gateway-staging.sparkling-fog-be2d.workers.dev",
+        // Supervised SEO, AEO, and GEO actions. On for staging only. Production stays off.
+        "SUPERVISED_ACTION_ENABLED": "true",
+        "SUPERVISED_CANCEL_WINDOW_SEC": "30",
     // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
     "MK_PROOF_REPORT_ENABLED": "false",
     "GSC_READ_ENABLED": "false",
@@ -595,6 +601,9 @@
     "GSC_OAUTH_ENABLED": "false",
         "TOOL_GATEWAY_ENABLED": "false",
         "TOOL_GATEWAY_URL": "",
+        // Supervised actions stay off in production.
+        "SUPERVISED_ACTION_ENABLED": "false",
+        "SUPERVISED_CANCEL_WINDOW_SEC": "30",
     // MK-P: client proof report, and the Search Console read column. Both stay off until staging proves them.
     "MK_PROOF_REPORT_ENABLED": "false",
     "GSC_READ_ENABLED": "false",

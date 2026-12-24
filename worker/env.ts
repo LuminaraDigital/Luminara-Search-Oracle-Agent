@@ -404,9 +404,18 @@ export interface Env extends DataPlaneEnv {
   GSC_READ_ENABLED?: string;
   /**
    * "true" sends Suite SEO and AEO research through the staging tool gateway.
-   * Absent and "false" keep the existing provider path. Off in every checked-in env.
+   * Absent and "false" keep the existing provider path. Staging wrangler sets this true.
+   * Default and production stay false.
    */
   TOOL_GATEWAY_ENABLED?: string;
+  /**
+   * Supervised SEO, AEO, and GEO actions. Staging and test only.
+   * Staging wrangler sets this true. Default and production stay false.
+   * Production refuses the routes even if this is flipped.
+   */
+  SUPERVISED_ACTION_ENABLED?: string;
+  /** Cancel window in seconds for approved sends and publishes. Default 30. */
+  SUPERVISED_CANCEL_WINDOW_SEC?: string;
   /**
    * Gateway origin. Empty disables calls. Staging accepts only
    * https://luminara-gateway-staging.<account>.workers.dev; production accepts only

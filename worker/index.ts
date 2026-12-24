@@ -176,6 +176,7 @@ import { handleWeeklyReportRoute, sendWeeklyVisibilityEmails } from './weeklyVis
 import { handleFixDraftRoute } from './fixDraftRoute';
 import { handleGscRoute } from './gscOAuth';
 import { handleToolGatewayRoute } from './toolGatewayRoute';
+import { handleSupervisedActionRoute } from './supervisedActionRoute';
 import { handleSocialPublishRoute } from './socialPublish';
 import { handleSocialBriefRoute, runSocialBriefTick } from './socialBrief';
 import { handleDreamingRoute } from './dreamingService';
@@ -438,6 +439,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (gscConnect) return withCors(gscConnect);
   const gatewayApproval = await handleToolGatewayRoute(request, env, path);
   if (gatewayApproval) return withCors(gatewayApproval);
+  const supervisedAction = await handleSupervisedActionRoute(request, env, path);
+  if (supervisedAction) return withCors(supervisedAction);
   const socialPublish = await handleSocialPublishRoute(request, env, path);
   if (socialPublish) return withCors(socialPublish);
   const socialBrief = await handleSocialBriefRoute(request, env, path);

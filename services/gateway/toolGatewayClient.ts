@@ -24,6 +24,7 @@ import {
   type ReceiptOutcome,
 } from '../trust/approvalReceipt';
 import { canonicalJson } from '../trust/receiptCrypto';
+import { buildGatewayProvenance, buildTenantBinding, encodeProvenanceHeader } from '../supervised/provenance';
 
 export type {
   ActionKind,
@@ -83,6 +84,7 @@ export type GatewayClient = {
   quote: (id: string) => Promise<{ ok: true; quote: SignedQuote } | GatewayFailure>;
   run: (id: string, body: Record<string, unknown>) => Promise<GatewayRun>;
   decide: (id: string, body: { decision: DecisionKind; decided_by_user_id: string }) => Promise<GatewayRun | GatewayFailure>;
+  supervisedCall: (method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<{ status: number; json: unknown } | GatewayFailure>;
 };
 
 /**
@@ -136,6 +138,8 @@ export function createGatewayClient(opts: {
   signingSecret: string;
   fetchImpl: FetchImpl;
   now: () => number;
+  actorId?: string;
+  tenantId?: string;
 }): GatewayClient {
   async function call(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<{ status: number; json: unknown } | GatewayFailure> {
     const raw = body === undefined ? '' : JSON.stringify(body);
@@ -143,21 +147,46 @@ export function createGatewayClient(opts: {
     if (!Number.isSafeInteger(unix) || unix < 0) {
       return { ok: false, status: 0, code: 'bad_clock', message: 'The gateway clock is not unix seconds.' };
     }
+    const senderId = opts.actorId?.trim() || 'agent_suite';
     let signature: string;
+    let provenance: string;
+    let tenantBinding = '';
     try {
       signature = await signRaw(opts.requestSecret, raw, unix);
+      const envelope = await buildGatewayProvenance({
+        secret: opts.requestSecret,
+        senderId,
+        rawBody: raw,
+        nowSec: unix,
+      });
+      provenance = encodeProvenanceHeader(envelope);
+      if (method === 'POST' && path.split('?')[0] === '/gw/v1/leases') {
+        const tenantId = opts.tenantId?.trim() ?? '';
+        if (!tenantId) {
+          return { ok: false, status: 403, code: 'tenant_binding_required', message: 'A signed app tenant binding is required to issue a lease.' };
+        }
+        tenantBinding = canonicalJson(await buildTenantBinding({
+          secret: opts.requestSecret,
+          senderId,
+          tenantId,
+          nowSec: unix,
+        }));
+      }
     } catch {
       return { ok: false, status: 0, code: 'missing_secret', message: 'LUMINARA_GATEWAY_HMAC_SUITE is not set.' };
     }
     let response: Response;
     try {
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        'X-Luminara-App': 'suite',
+        'X-Luminara-Signature': signature,
+        'X-Luminara-Provenance': provenance,
+      };
+      if (tenantBinding) headers['X-Luminara-Tenant-Binding'] = tenantBinding;
       response = await opts.fetchImpl(`${opts.origin}${path}`, {
         method,
-        headers: {
-          'content-type': 'application/json',
-          'x-luminara-app': 'suite',
-          'X-Luminara-Signature': signature,
-        },
+        headers,
         body: method === 'GET' ? undefined : raw,
       });
     } catch {
@@ -214,6 +243,12 @@ export function createGatewayClient(opts: {
       if ('ok' in decided) return decided;
       if (decided.status === 202 || decided.status === 200) return parseRun(decided.status, decided.json, opts.signingSecret);
       return failure(decided.status, decided.json);
+    },
+    async supervisedCall(method, path, body) {
+      if (!path.startsWith('/gw/v1/')) {
+        return { ok: false, status: 400, code: 'bad_path', message: 'Supervised gateway calls stay on /gw/v1/.' };
+      }
+      return call(method, path, body);
     },
   };
 }

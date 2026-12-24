@@ -43,6 +43,7 @@ import { draftPersistenceService, DRAFT_KEYS } from './services/state/draftPersi
 import { apiBase, getCurrentQuotaSync, setAccountSignedIn, streamOracleChat } from './services/apiClient';
 import { agentConnectTarget, resumeAgentConnect } from './services/auth/agentConnect';
 import { useGatewayApproval } from './components/gateway/GatewayApprovalCard';
+import { useSupervisedApproval } from './components/supervised/SupervisedApprovalCard';
 import { useMcpApproval } from './components/settings/McpApprovalDialog';
 import { PhoneToolLinks } from './components/suite/PhoneToolLinks';
 import { WorkspaceInviteBanner } from './components/suite/WorkspaceInviteBanner';
@@ -478,6 +479,7 @@ const App: React.FC = () => {
 
   const mcpApprovalDialog = useMcpApproval(appAuth, () => openLoginWallMode('signin'));
   const gatewayApprovalDialog = useGatewayApproval(appAuth, () => openLoginWallMode('signin'));
+  const supervisedApprovalDialog = useSupervisedApproval(appAuth, () => openLoginWallMode('signin'));
   const orbit = useOrbitShell(appAuth, inTelegram);
 
   // Before child effects, so a signed-out Instant Audit does not call /api/auth/quota.
@@ -630,6 +632,7 @@ const App: React.FC = () => {
       {loginWallModal}
       {mcpApprovalDialog}
       {gatewayApprovalDialog}
+      {supervisedApprovalDialog}
       <Suspense fallback={null}>
         <PaywallSlot onOpenSettings={() => setIsKeyModalOpen(true)} />
         {isKeyModalOpen && (
@@ -1392,6 +1395,7 @@ const App: React.FC = () => {
       {loginWallModal}
       {mcpApprovalDialog}
       {gatewayApprovalDialog}
+      {supervisedApprovalDialog}
       <ViewLoader label="workspace" />
       </>
     );
@@ -1420,6 +1424,7 @@ const App: React.FC = () => {
       {loginWallModal}
       {mcpApprovalDialog}
       {gatewayApprovalDialog}
+      {supervisedApprovalDialog}
       {!orbit.stage && crewBar}
       <Suspense fallback={<ViewLoader label="Loading activity" />}>
         <OrbitShell
@@ -1469,6 +1474,7 @@ const App: React.FC = () => {
     {loginWallModal}
     {mcpApprovalDialog}
       {gatewayApprovalDialog}
+      {supervisedApprovalDialog}
     <div
       data-workspace={view}
       className="flex flex-col bg-black text-ink overflow-x-clip overflow-y-hidden relative selection:bg-gold selection:text-black font-sans"
