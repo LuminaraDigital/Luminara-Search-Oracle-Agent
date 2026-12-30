@@ -79,6 +79,11 @@ describe('workspace reads with no workspace', () => {
       body: JSON.stringify({ name: 'Ada', domain: 'ada.example' }),
     });
     expect(posted.status).toBe(404);
+    const invites = await call(env, 701, '/workspaces/invites');
+    expect(invites.status).toBe(200);
+    const inviteBody = (await invites.json()) as { ok: boolean; invites: unknown[] };
+    expect(inviteBody.ok).toBe(true);
+    expect(inviteBody.invites).toEqual([]);
   });
 });
 

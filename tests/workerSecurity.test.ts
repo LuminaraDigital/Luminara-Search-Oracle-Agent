@@ -91,6 +91,7 @@ describe('security headers', () => {
     expect(res.status).toBe(301);
     expect(res.headers.get('location')).toBe('https://www.luminarasuite.com/pricing?ref=test');
     expect(res.headers.get('cache-control')).toContain('max-age=3600');
+    expect(res.headers.get('strict-transport-security')).toBe(HSTS_VALUE);
   });
 
   it('allows unauthenticated requests to /api/visibility/crawler-files without 401', async () => {

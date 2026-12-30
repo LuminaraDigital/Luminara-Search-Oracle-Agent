@@ -117,6 +117,20 @@ describe('security.txt', () => {
     expect(res.headers.get('content-type')).toContain('text/plain');
     expect(await res.text()).toContain('Canonical: https://www.luminarasuite.com/.well-known/security.txt');
   });
+
+  it('keeps Contact, Policy, and a host Canonical on the apex well-known path', async () => {
+    const res = await worker.fetch(
+      new Request('https://luminarasuite.com/.well-known/security.txt', { headers: { 'cf-connecting-ip': '10.7.7.2' } }),
+      env({ ENVIRONMENT: 'production' } as Partial<Env>),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain(`Contact: ${SECURITY_CONTACT}`);
+    expect(body).toContain('Canonical: https://luminarasuite.com/.well-known/security.txt');
+    expect(body).toContain('Policy: https://github.com/LuminaraDigital/Luminara-Search-Oracle-Agent/blob/main/SECURITY.md');
+    expect(res.headers.get('strict-transport-security')).toBe(HSTS_VALUE);
+  });
 });
 
 describe('deep health', () => {

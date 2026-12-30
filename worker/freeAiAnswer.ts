@@ -21,6 +21,7 @@ import {
   realEstateAgentFix,
   userIsNamed,
 } from '../services/audit/freeAiAnswer';
+import { withoutNamesakes } from '../services/audit/entityMatch';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -284,7 +285,7 @@ function present(body: CachedAnswer, brand: string, suburb: string, state: strin
     answer: displayAnswer(body),
     agencies: body.agencies,
     userNamed: userIsNamed(body.answer, brand, domain),
-    sources: body.sources.map((source) => ({ title: source.title, url: source.url })),
+    sources: withoutNamesakes(body.sources, { domain, brandName: brand }).kept.map((source) => ({ title: source.title, url: source.url })),
     answeredAt: body.answeredAt,
     fix: realEstateAgentFix(brand, suburb, state),
   });

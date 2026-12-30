@@ -51,11 +51,10 @@ export const AiAnswerSamplePanel: React.FC<{
             {sample.prompts.map((row) => (
               <li key={row.prompt} className="space-y-1">
                 <p className={`text-xs ${muted}`}>Asked: {row.prompt}</p>
-                <p className={`text-sm whitespace-pre-wrap ${ink}`}>{row.answer}</p>
+                {row.answer ? <p className={`text-sm whitespace-pre-wrap ${ink}`}>{row.answer}</p> : null}
                 <p className={`text-xs ${muted}`}>
                   {rowLine(row)}
-                  {' '}
-                  Other domains cited: {row.citedDomains.length > 0 ? row.citedDomains.join(', ') : 'none'}
+                  {row.answer ? ` Other domains cited: ${row.citedDomains.length > 0 ? row.citedDomains.join(', ') : 'none'}` : ' Its text and sources are left out because they are not about this site.'}
                 </p>
               </li>
             ))}

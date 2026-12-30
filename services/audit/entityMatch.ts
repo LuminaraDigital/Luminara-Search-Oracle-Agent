@@ -80,6 +80,20 @@ export function isNamesakeHost(host: string, auditedDomain: string): boolean {
   return labels.some((label, index) => label === stem && index < labels.length - 1);
 }
 
+/**
+ * Host label starts with the compacted brand and then adds more letters.
+ * shortcut: brand compact must be at least 8 letters, so a short brand like Atlas does not match Atlas Copco.
+ */
+function isLookalikeHost(host: string, auditedDomain: string, brand: string): boolean {
+  const left = auditedHost(host);
+  const right = auditedHost(auditedDomain);
+  if (!left || !right || !left.includes('.') || sameSite(left, right)) return false;
+  const compact = brandTokens(brand).join('');
+  if (compact.length < 8) return false;
+  const label = left.split('.')[0] || '';
+  return label.startsWith(compact) && label.length > compact.length;
+}
+
 function textHasHost(text: string, host: string): boolean {
   if (!host) return false;
   // A sentence period after the host still counts. A further label (example.com.evil) does not.
@@ -103,6 +117,28 @@ function phrasePresent(text: string, phrase: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${words.join('(?:\\s+|-)')}(?:$|[^a-z0-9])`, 'i').test(text);
 }
 
+/** "Luminara Digital Store" is a longer name, not the audited "Luminara Digital". */
+const LONGER_NAME_TAILS = new Set(['store', 'shop', 'boutique', 'outlet']);
+
+function longerProperName(text: string, phrase: string): boolean {
+  const lower = text.toLowerCase();
+  const needle = phrase.toLowerCase();
+  let from = 0;
+  while (from < lower.length) {
+    const idx = lower.indexOf(needle, from);
+    if (idx < 0) return false;
+    const before = idx === 0 ? '' : lower[idx - 1] || '';
+    const afterIdx = idx + needle.length;
+    const after = lower[afterIdx] || '';
+    const boundaryBefore = idx === 0 || !/[a-z0-9]/.test(before);
+    const boundaryAfter = !after || !/[a-z0-9]/.test(after);
+    const tail = /^[\s-]+([A-Za-z0-9]+)/.exec(text.slice(afterIdx));
+    if (boundaryBefore && boundaryAfter && tail && LONGER_NAME_TAILS.has(tail[1].toLowerCase())) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
 function stemWordPresent(text: string, stem: string): boolean {
   if (stem.length < MIN_STEM) return false;
   return new RegExp(`(?:^|\\W)${escapeRegExp(stem)}(?:$|\\W)`, 'i').test(text);
@@ -117,9 +153,9 @@ function compoundWordPresent(text: string, brand: string, stem: string): boolean
   ));
 }
 
-function namesakeHostInText(text: string, audited: string): boolean {
+function namesakeHostInText(text: string, audited: string, brand: string): boolean {
   const hosts = text.toLowerCase().match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/g) || [];
-  return hosts.some((host) => isNamesakeHost(host, audited));
+  return hosts.some((host) => isNamesakeHost(host, audited) || isLookalikeHost(host, audited, brand));
 }
 
 function queryKey(value: string): string {
@@ -155,22 +191,23 @@ export function classifyMention(entity: AuditedEntity, row: MentionRow): Mention
   const audited = auditedHost(entity.domain);
   if (!audited || !audited.includes('.')) return 'other';
   const stem = audited.split('.')[0] || '';
+  const brand = entity.brandName || '';
   const urlHost = hostFromUrl(row.url);
   const ownSite = Boolean(urlHost && sameSite(urlHost, audited));
-  const urlNamesake = Boolean(urlHost && isNamesakeHost(urlHost, audited));
+  const urlNamesake = Boolean(urlHost && (isNamesakeHost(urlHost, audited) || isLookalikeHost(urlHost, audited, brand)));
   const title = keepField(row.title, row.query);
   const text = keepField(row.text, row.query);
   const blob = `${title} ${text}`.trim();
   if (textHasHost(blob, audited)) return 'same';
-  if (urlNamesake || namesakeHostInText(blob, audited)) return 'namesake';
+  if (urlNamesake || namesakeHostInText(blob, audited, brand)) return 'namesake';
 
-  const brand = entity.brandName || '';
   const phrase = distinctPhrase(brand, stem);
   const body = echoedLabelBody(blob, phrase, row.query);
   const sharesWord = (value: string): boolean => (
     stemWordPresent(value, stem) || compoundWordPresent(value, brand, stem)
   );
-  if (body && !(phrase && phrasePresent(body, phrase)) && (sharesWord(body) || namesakeHostInText(body, audited))) {
+  if (phrase && longerProperName(blob, phrase)) return 'namesake';
+  if (body && !(phrase && phrasePresent(body, phrase)) && (sharesWord(body) || namesakeHostInText(body, audited, brand))) {
     return 'namesake';
   }
   if (phrase && phrasePresent(blob, phrase) && !urlNamesake) return 'same';
