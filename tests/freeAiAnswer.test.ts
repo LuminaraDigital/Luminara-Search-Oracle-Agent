@@ -124,6 +124,8 @@ describe('free AI answer naming', () => {
       'Luminara Digital',
     )).toBe(false);
     expect(userIsNamed('Luminara candles are sold on QVC.', 'Luminara', 'luminara.digital')).toBe(false);
+    expect(userIsNamed('Luminara Digital Store sells MedSpa templates.', 'Luminara Digital', 'luminara.digital')).toBe(false);
+    expect(userIsNamed('Luminara Digital helps agencies.', 'Luminara Digital', 'luminara.digital')).toBe(true);
     expect(userIsNamed('The agency site is atlas.com.au.', 'Atlas', 'atlas.com.au')).toBe(true);
   });
 });

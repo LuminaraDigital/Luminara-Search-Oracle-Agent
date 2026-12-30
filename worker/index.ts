@@ -76,6 +76,7 @@ import {
   RateLimiter,
   clientIp,
   readBody,
+  HSTS_VALUE,
   withAssetCache,
   withSecurityHeaders,
 } from './security';
@@ -2872,6 +2873,7 @@ const handler = {
         headers: {
           Location: url.toString(),
           'Cache-Control': 'public, max-age=3600',
+          'Strict-Transport-Security': HSTS_VALUE,
         },
       });
     }

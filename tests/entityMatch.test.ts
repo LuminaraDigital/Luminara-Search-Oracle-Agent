@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classifyMention } from '../services/audit/entityMatch';
 import { empiricalCitationService } from '../services/audit/empiricalCitationService';
 import { radarSearchQueries } from '../services/agentCore/agents/serpRadarAgent';
 import { groundCustomerReport } from '../services/audit/reportBlocks';
@@ -32,6 +33,18 @@ function row(partial: Pick<SerpEvidenceItem, 'title' | 'url' | 'snippet'>): Serp
 }
 
 describe('audited entity matching', () => {
+  it('does not count candle pages or Luminara Digital Store as luminara.digital', () => {
+    const entity = { domain: 'luminara.digital', brandName: 'Luminara Digital' };
+    expect(classifyMention(entity, { text: 'Luminara battery-operated candles are popular.' })).toBe('namesake');
+    expect(classifyMention(entity, { url: 'https://luminara.pissedconsumer.com/review.html', title: 'Luminara Reviews', text: 'Flameless candles.' })).toBe('namesake');
+    expect(classifyMention(entity, { url: 'https://raveandreview.com/luminara', title: 'Amazing battery operated candles from Luminara', text: 'Battery operated candles.' })).toBe('namesake');
+    expect(classifyMention(entity, { url: 'https://luminaradigitalstore.com/', title: 'Luminara Digital Store', text: 'MedSpa Canva templates.' })).toBe('namesake');
+    expect(classifyMention(entity, { text: 'Luminara Digital helps agencies in Melbourne.' })).toBe('same');
+    expect(classifyMention(entity, { text: 'The agency site is luminara.digital.' })).toBe('same');
+    expect(classifyMention({ domain: 'luminarasuite.com', brandName: 'Luminara Suite' }, { text: 'Luminara battery-operated candles are popular.' })).toBe('namesake');
+    expect(classifyMention({ domain: 'luminarasuite.com', brandName: 'Luminara Suite' }, { text: 'The check is published at luminarasuite.com.' })).toBe('same');
+  });
+
   it('cites luminara.digital and the legal name, and drops candle and institute namesakes', () => {
     const summary = empiricalCitationService.summarizePrefetchedCitations(
       'https://luminara.digital',

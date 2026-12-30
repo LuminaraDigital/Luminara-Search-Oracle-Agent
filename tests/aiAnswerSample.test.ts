@@ -14,7 +14,7 @@ import {
   sampleNextStep,
 } from '../services/audit/aiAnswerSample';
 import { readBusinessSignals } from '../worker/pageHead';
-import { collectAiAnswerSample } from '../worker/aiAnswerSample';
+import { collectAiAnswerSample, sampleRow } from '../worker/aiAnswerSample';
 import { handleProbeCrawlRoute } from '../worker/probeCrawlRoute';
 import type { Env } from '../worker/env';
 
@@ -312,6 +312,66 @@ describe('AI answer sample labeling', () => {
     expect(html).toContain('Your site was a source.');
     expect(html).not.toContain('Named in this answer.');
     expect(html).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it('hides a namesake answer and its cited domains on the free check panel', () => {
+    const html = renderToStaticMarkup(createElement(AiAnswerSamplePanel, {
+      sample: {
+        status: 'measured',
+        label: 'Measured: one sample on 15 Nov 2026 from Tavily',
+        provider: 'Tavily',
+        answeredAt: '2026-11-15T01:00:00.000Z',
+        named: false,
+        siteIsSource: false,
+        namesake: true,
+        citedDomains: [],
+        prompts: [{
+          prompt: 'Luminara Digital reviews',
+          answer: '',
+          named: false,
+          siteIsSource: false,
+          namesake: true,
+          citedDomains: [],
+        }],
+        nextStep: 'Create a free account.',
+      },
+    }));
+    expect(html).toContain('This answer is about a different business that shares the name.');
+    expect(html).toContain('Its text and sources are left out because they are not about this site.');
+    expect(html).not.toContain('Luminara candles');
+    expect(html).not.toContain('luminara.pissedconsumer.com');
+    expect(html).not.toContain('Other domains cited');
+  });
+});
+
+describe('AI answer sample namesake sources', () => {
+  const site = { host: 'luminara.digital', agencyName: 'Luminara Digital' };
+
+  it('does not show or cite candle-brand pages for luminara.digital', () => {
+    const row = sampleRow(site, 'Luminara Digital reviews', {
+      answer: 'Shoppers discuss Luminara battery-operated candles.',
+      results: [
+        { url: 'https://luminara.pissedconsumer.com/review.html', title: 'Luminara Reviews', content: 'Flameless candle complaints.' },
+        { url: 'https://raveandreview.com/luminara-candles', title: 'Amazing battery operated candles from Luminara', content: 'Luminara candles for dinner.' },
+        { url: 'https://luminaradigitalstore.com/', title: 'Luminara Digital Store', content: 'MedSpa Canva templates.' },
+      ],
+    });
+    expect(row.named).toBe(false);
+    expect(row.namesake).toBe(true);
+    expect(row.answer).toBe('');
+    expect(row.citedDomains).toEqual([]);
+  });
+
+  it('keeps a real mention of the audited site', () => {
+    const row = sampleRow(site, 'Luminara Digital reviews', {
+      answer: 'Luminara Digital publishes at luminara.digital.',
+      results: [{ url: 'https://luminara.digital/about', title: 'About Luminara Digital', content: 'Agency site.' }],
+    });
+    expect(row.named).toBe(true);
+    expect(row.namesake).toBe(false);
+    expect(row.answer).toContain('luminara.digital');
+    expect(row.siteIsSource).toBe(true);
+    expect(row.citedDomains).toEqual([]);
   });
 });
 
